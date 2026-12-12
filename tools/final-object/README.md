@@ -18,11 +18,30 @@ generate the [#666 dependency evidence](../corpus/dependencies/README.md)
 as `$scratch/deps.json` and the [#669 universe report](../corpus/universes/README.md)
 as `$scratch/levels.json`. Use the current compact schema for #666.
 
-The trusted finite elaborator uses two fixed project research helpers.
-In a clean directory `$scratch/helpers`, save the **first Python code block**
-from each original note, without fences, trimmed and terminated by one LF.
-Review these external helpers before executing them. The SHA-256 values
-in `generate.py` identify the exact versions.
+Prepare the trusted finite elaborator's two external inputs in a **new**
+directory under trusted scratch space. Run from the Core root.
+
+```sh
+python -B -m unittest discover -s tools/final-object -p 'test_prepare_helpers.py'
+python -B tools/final-object/prepare_helpers.py "$scratch/helpers"
+```
+
+The preparation command reads the two public GitHub API comments below.
+For an offline run, append `--archive "$archive"` where the directory contains
+the original GitHub REST comment objects as `7630089798.json` and
+`7630452425.json`. The command checks the source IDs, extracts the first
+tilde-fenced Python block from each, normalizes LF endings and verifies
+both SHA-256 digests before writing any helper. It refuses an existing
+destination. If either source changes or disappears, use an independently
+preserved matching archive. Do not refresh digests to silence a mismatch.
+
+Preparation never executes the helpers. Review their contents before the
+following replay steps. The generator retains its own digest checks.
+A matching digest establishes input identity only. To independently
+check replay, use a fresh directory and the pinned sources, regenerate the
+capture and plan independently of the exporter, then check the actual
+request, proof and rejection controls below. Record the exact revisions,
+assumptions and results. The finite elaboration remains trusted.
 
 * [#707, comment 7630089798](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/707#issuecomment-7630089798) as `verify_final_object.py` extracts the 38-definition slice and five supplementary checks.
 * [#703, comment 7630452425](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703#issuecomment-7630452425) as `verify_bridge.py` supplies the finite elaboration, including fresh section slots and implicit applications.
