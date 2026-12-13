@@ -435,3 +435,18 @@ Run `lake env lean -DwarningAsError=true tests/HeightComparison.lean` to
 check substitution of a lower-universe code from the prefix and its
 subsequent lift into the extra level. No comparison of independently
 chosen names in different ambient categories is asserted.
+
+## Direct and lifted lower-universe codes
+
+`OrdinalHierarchy.lift_lower` identifies the actual section naming Uᵢ
+at k with the result of lifting its name at j, for i < j ≤ k.
+The proof uses injectivity of decoding into **selected tables** at
+a fixed level. Equality of displayed types up to isomorphism would
+not suffice. `reindex_lift_lower` compares the substitutions into any
+family over the extended context. Both agree with the original choices.
+
+Run `lake env lean -DwarningAsError=true tests/LowerCoherence.lean` for
+a three-level prefix of the four-level hierarchy, with a change of base.
+The generic [counterexample](../Semantics/Examples/FiniteUniverses.lean)
+explains why the existing laws of a decoded stack alone do not imply
+this equality of sections.

@@ -155,6 +155,25 @@ the conclusion. This gives no uniform height for arbitrary valuations,
 comparison of independent presentations or type-former closure (#696).
 Future rules must preserve the height induction and classifier bounds.
 
+### Names for lower universes (#1280)
+
+A section chosen to name Uᵢ at k and a lift of the name at j can decode
+to the same type while remaining distinguishable by a family over the
+universe. The [finite model](Examples/FiniteUniverses.lean) exhibits this
+using two names for one type. Substitution gives empty and unit fibers.
+
+[LowerCoherence](LowerCoherence.lean) offers a choice for presentations
+free to choose higher names. Lift the existing name from i+1 to every
+higher level. This preserves decoding, commutes with substitution and
+literal prefixes, and leaves the original names unchanged exactly when
+they satisfy the triangle `CoherentLower`. An interpreter already using
+the direct names needs this condition or a separate comparison of its
+dependent operations. No existing interpreter is changed here.
+
+For the [ordinal model](../Bridge/RzkBridge/LowerCoherence.lean) the
+triangle follows from the selected tables at fixed ambient bound.
+These results do not compare independently built ambient categories.
+
 ## Outstanding consumers
 
 * BR-1 (#697) must derive the exact source judgment, including any new
