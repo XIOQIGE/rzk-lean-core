@@ -6,6 +6,7 @@ import Semantics.DependentValidity
 import Semantics.SectionValues
 import Semantics.Examples.DependentTypes
 import Semantics.Soundness
+import Semantics.HeightComparison
 import Semantics.Examples.FiniteUniverses
 import Semantics.Bisimplicial
 import Semantics.ShapeContexts

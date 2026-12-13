@@ -29,6 +29,7 @@ import RzkCore.UnitAndBottom
 import RzkCore.TopeElimination
 import RzkCore.Identity
 import RzkCore.Conversion
+import RzkCore.Height
 import RzkCore.ConversionCertificate
 import RzkCore.Verify
 import RzkCore.FullVerify
