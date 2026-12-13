@@ -576,3 +576,30 @@ arbitrary vertical subobjects.
 Run `lake env lean -DwarningAsError=true tests/TypedBoundary.lean`
 from `Bridge` for a proper Boolean face, two compatible choices
 differing away from it, and an incompatible value on that face.
+
+## Relative Reedy lifting along horizontal faces
+
+[HorizontalFace](RzkBridge/HorizontalFace.lean) shows that membership
+in a pullback of a vertically discrete inclusion is reflected by every
+vertical simplicial operator. This is the geometry of horizontal shapes
+in Riehl–Shulman, Appendix A. Lemma A.6 concerns maps of discrete
+objects. Here the context mapping to the shape may itself be arbitrary.
+
+[HorizontalRestriction](RzkBridge/HorizontalRestriction.lean) uses the
+exterior boundary–horn generators. If a cell above the face lies outside
+the horizontal boundary, its horizontal operator is surjective. Restrict
+along a section of this surjection and use vertical reflection. The
+entire base bisimplex then factors through the face and the prescribed
+value gives the lift. Otherwise every cell on the face is already in
+the generator domain. An ambient lift agrees with the prescribed value
+there, so the section equivalence lifts it to the restricted family.
+
+`TypedBoundary.horizontalDisplay` gives the resulting relative Reedy
+display with the same strict fiber bound. It requires neither a fibrant
+base nor a regular cardinal. Choosing coherent universe names and
+gluing compatible values over a cover are further steps in #696.
+
+Run `lake env lean -DwarningAsError=true tests/HorizontalRestriction.lean`
+from `Bridge`. A horizontal vertex gives a proper face. A vertical vertex
+in the simplicial interval fails the reflection condition. Failure of
+that sufficient condition alone does not decide relative fibrancy.
