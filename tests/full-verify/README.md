@@ -408,3 +408,41 @@ The same application is valid under BOT.
 This command consumes a resolved concrete family. Inferring family
 parameters, inserting bounds in source syntax and reproducing warnings
 remain separate. The local proof uses no declaration references.
+
+## Declaration heights (#1284)
+
+Run these tests under the root lock.
+
+```sh
+lake env lean -DwarningAsError=true tests/full-verify/HistoryHeight.lean
+lake env lean -DwarningAsError=true tests/certificates/HeightBounds.lean
+```
+
+[HistoryHeight](../../RzkCore/HistoryHeight.lean) selects a checked root
+and entries named by its transitive declaration report, including uses
+charged to conversion. Selection tests the full key. The original ordered
+reports and external assumptions are retained. Multiple uses of one
+entry do not increase a maximum.
+
+* `required` is the least joint bound for the **submitted inventories**.
+  Each uses its own assignment, signature levels, raw judgment, telescope
+  and schema arguments. At or above this bound each selected inventory
+  meets its original scope and constraint checks.
+* `recorded` bounds the **checked derivations**. An ordinary import edge
+  requires agreement of all level values and the recorded height. This
+  extends transitively, so the maximum equals the root's recorded height
+  even if an unrelated declaration in the history uses a different assignment.
+  Raising a judgment retains the original keys and requires derivations
+  for authorized external assumptions. It does not rerun a certificate
+  against rewritten keys.
+
+The [semantic comparison](../../Semantics/HistoryHeight.lean) uses the
+same taller partial interpretation for the selected declarations and
+its literal prefix at the recorded height. It transfers validity under
+the original hypotheses without supplying a soundness instance.
+
+An intermediate classifier can be absent from all submitted inventories.
+Computing a smaller sufficient bound from the entire checked proof tree
+still needs an account of such steps (#700). Increasing the height cannot
+resolve a contradictory constraint or yield one finite height for all
+unbounded valuations.
