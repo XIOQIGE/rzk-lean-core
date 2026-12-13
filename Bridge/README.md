@@ -213,10 +213,7 @@ lemma above twice, with the empty subobject.
 For a small display, `SmallReedyDisplay.exists_preliminaryTransport`
 produces the base change along **r**, retaining the strict fiber
 bound. The maps c and p ≫ j together give a comparison into that
-display. [Hub #690](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/690)
-still needs a construction over Y recovering the original display
-by a cartesian square along **j**. In particular, the comparison
-alone does not prove this recovery. The separate
+display. The comparison need not be cartesian over **j**. The separate
 [degreewise approach](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1083#issuecomment-7666114349)
 still needs its small Kan extension.
 
@@ -225,6 +222,27 @@ from `Bridge`. The two 1-horns use the empty horizontal boundary.
 For the inner 2-horn the test exhibits a point on the horizontal
 boundary where the reset moves vertex 0 to 1. It also checks both
 lifted legs and the comparison for a product with a nontrivial fiber.
+
+## Cartesian recovery along the generator
+
+Let c from E to F compare p over X with q over Y along a mono j.
+For every test T, a pair consists of a map a from T to F and a lift
+b from T ×_Y X to E over X. Here T maps to Y by a ≫ q. Require
+b ≫ c = pr₁ ≫ a. Restriction along a test map acts on b via the
+induced map of pullbacks. Evaluating this presheaf on bisimplices
+gives the glued object G with its forgetful map to F.
+
+If a ≫ q factors through X, the first projection of T ×_Y X is
+invertible. Thus b recovers a map into E, and compatibility recovers a.
+`DisplayGluing.isPullback` proves that E is the pullback of G along j.
+`SmallReedyDisplay.exists_generatorGluing` applies this to the transport
+comparison above. [Hub #690](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/690)
+still requires the strict size bound and Reedy lifting for G over Y.
+
+Run `lake env lean -DwarningAsError=true tests/DisplayGluing.lean`
+from `Bridge`. The test distinguishes old lifts with identical images,
+excludes a new point whose proposed lifts all fail compatibility,
+and checks cartesian recovery on a boundary–horn generator.
 
 ## Counting lifts on the part already prescribed
 
