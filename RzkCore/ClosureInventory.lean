@@ -24,7 +24,8 @@ private def collect : List (DeclarationSubmission Certificate) → List CheckedD
     let (report, ls) ← LevelTrace.inspect i.limits prior false i.judgment c.tree
     let args ← checkSchemaReferences prior d.declaration i.args c.schemaReferences
     let rows ← collect ss prior
-    return ⟨d, report, args, HistoryHeight.inventory d ++ ls⟩ :: rows
+    return ⟨d, report, args, HistoryHeight.inventory d ++ ls ++
+      c.schemaReferences.flatMap CertificateReference.schemaLevels⟩ :: rows
   | _, _ => none
 
 /-- Inputs are submitted oldest first. Rows follow the newest-first order of `run`. -/
@@ -46,7 +47,8 @@ inductive Aligned : List (DeclarationSubmission Certificate) → List CheckedDec
         c.schemaReferences = some args)
       (fp : d.footprint = {r.footprint with proofDeps := r.footprint.proofDeps.append args}) :
       Aligned (⟨d.declaration, some c⟩ :: ss) (d :: prior)
-        (⟨d, r, args, HistoryHeight.inventory d ++ ls⟩ :: rows)
+        (⟨d, r, args, HistoryHeight.inventory d ++ ls ++
+          c.schemaReferences.flatMap CertificateReference.schemaLevels⟩ :: rows)
 
 variable {allowed : List ExternalAssumption} {inputs ss : List (DeclarationSubmission Certificate)}
   {ds : List CheckedDeclaration} {rows : List Row} {root row : Row} {n : Nat}
@@ -130,9 +132,13 @@ theorem Aligned.levels (h : Aligned ss ds rows) (hr : row ∈ rows) :
       ∀ l ∈ ls, row.entry.declaration.instanceData.limits.Allows l := by
   induction h with
   | nil => cases hr
-  | cons _ _ trace _ _ ih =>
+  | cons _ _ trace schema _ ih =>
     rcases List.mem_cons.mp hr with rfl | hr
-    · exact ⟨_, rfl, LevelTrace.inspect_allows trace⟩
+    · refine ⟨_, List.append_assoc _ _ _, ?_⟩
+      intro l hl
+      rcases List.mem_append.mp hl with visit | arg
+      · exact LevelTrace.inspect_allows trace l visit
+      · exact checkSchemaReferences_allows schema l arg
     · exact ih hr
 
 private theorem mem_rows (rootOk : root ∈ rows) (hr : row ∈ selected rows root) :
