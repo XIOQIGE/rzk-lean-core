@@ -2,6 +2,7 @@ module
 
 public import Mathlib.AlgebraicTopology.SimplicialSet.Horn
 public import Mathlib.AlgebraicTopology.SimplicialSet.Monoidal
+public import LeanFormalizations.Quasicategories.RightHornTerminalPrism
 
 /-!
 # A contraction zigzag preserving a horn
@@ -10,6 +11,14 @@ On the ordered vertices, both the identity and the reset to the horn index
 `i` are pointwise below `v ↦ max v i`. Interpolating along the simplicial
 interval gives two homotopies. Each output vertex is either its original
 value or `i`, so both homotopies preserve every face used to form the horn.
+
+The identity leg uses Keima Akasaka's `rightHornPrismClamp` and its
+evaluation and lower endpoint theorems from
+[RightHornTerminalPrism](https://github.com/higher-category-formalization/lean-formalizations/blob/b4b82f1af5714721432eeb9dc467bbf7db74385a/LeanFormalizations/Quasicategories/RightHornTerminalPrism.lean#L29-L92).
+The other leg starts at the constant vertex. Only preservation of
+the horn arm is needed, including for index zero. The MIT option
+applies to the shared library. Copyright (c) 2026 The lean-formalizations
+contributors. See `Bridge/tests/LEAN-FORMALIZATIONS-LICENSE-MIT`.
 -/
 
 public section
@@ -22,28 +31,22 @@ namespace RzkBridge
 universe u
 
 open SSet
+open LeanFormalizations.Quasicategories
 
 variable (n : ℕ) (i : Fin (n + 2))
 
-private def clamp : Fin (n + 2) × Fin 2 →o Fin (n + 2) :=
-  ⟨fun x => max x.1 i, fun _ _ h => max_le_max h.1 le_rfl⟩
-
-private def interpolate (f g : Fin (n + 2) × Fin 2 →o Fin (n + 2))
-    (h : f ≤ g) : Fin (n + 2) × Fin 2 →o Fin (n + 2) where
-  toFun x := if x.2 = 0 then f x else g x
+private def fromIndex : Fin (n + 2) × Fin 2 →o Fin (n + 2) where
+  toFun x := if x.2 = 0 then i else max x.1 i
   monotone' a b hab := by
-    by_cases hb : b.2 = 0
-    · have ha : a.2 = 0 := le_antisymm (hb ▸ hab.2) (Fin.zero_le _)
-      simpa only [ha, hb, ite_true] using f.monotone hab
-    · by_cases ha : a.2 = 0
-      · simpa only [ha, hb, ite_true, ite_false] using (h a).trans (g.monotone hab)
-      · simpa only [ha, hb, ite_false] using g.monotone hab
-
-private def interpMap (f : Fin (n + 2) × Fin 2 →o Fin (n + 2)) :
-    (Δ[n + 1] : SSet.{u}) ⊗ Δ[1] ⟶ Δ[n + 1] where
-  app m := ↾fun x => stdSimplex.objMk
-    (f.comp ((stdSimplex.asOrderHom x.1).prod (stdSimplex.asOrderHom x.2)))
-  naturality := by intros; rfl
+    dsimp only
+    split
+    · split
+      · exact le_rfl
+      · exact le_max_right _ _
+    · rename_i ha
+      have hb : b.2 ≠ 0 := fun h => ha (le_antisymm (hab.2.trans h.le) (Fin.zero_le _))
+      rw [ite_eq_right hb]
+      exact max_le_max hab.1 le_rfl
 
 /-- Reset the vertical simplex to its vertex `i`, viewed as a vertex of the horn. -/
 def hornReset : (Δ[n + 1] : SSet.{u}) ⟶ (Λ[n + 1, i] : SSet.{u}) :=
@@ -64,18 +67,20 @@ theorem hornReset_app_apply {d : ℕ} (x : (Δ[n + 1] : SSet.{u}) _⦋d⦌) (k :
 
 /-- At interval vertex `0` this map is the identity. At vertex `1` it clamps below at `i`. -/
 def simplexHornHomotopyH : (Δ[n + 1] : SSet.{u}) ⊗ Δ[1] ⟶ Δ[n + 1] :=
-  interpMap n (interpolate n OrderHom.fst (clamp n i) (fun x => le_max_left x.1 i))
+  rightHornPrismClamp n i
 
 /-- At interval vertex `0` this map is constant at `i`. At vertex `1` it clamps below at `i`. -/
-def simplexHornHomotopyK : (Δ[n + 1] : SSet.{u}) ⊗ Δ[1] ⟶ Δ[n + 1] :=
-  interpMap n (interpolate n (OrderHom.const _ i) (clamp n i) (fun x => le_max_right x.1 i))
+def simplexHornHomotopyK : (Δ[n + 1] : SSet.{u}) ⊗ Δ[1] ⟶ Δ[n + 1] where
+  app m := ↾fun x => stdSimplex.objMk
+    ((fromIndex n i).comp ((stdSimplex.asOrderHom x.1).prod (stdSimplex.asOrderHom x.2)))
+  naturality := by intros; rfl
 
 @[simp]
 theorem simplexHornHomotopyH_app_apply {d : ℕ}
     (x : ((Δ[n + 1] : SSet.{u}) ⊗ Δ[1]) _⦋d⦌) (k : Fin (d + 1)) :
     (simplexHornHomotopyH n i).app (op ⦋d⦌) x k =
       if x.2 k = 0 then x.1 k else max (x.1 k) i := by
-  rfl
+  exact rightHornPrismClamp_app_apply n i x k
 
 @[simp]
 theorem simplexHornHomotopyK_app_apply {d : ℕ}
@@ -133,13 +138,7 @@ theorem hornHomotopyK_ι :
 @[reassoc]
 theorem simplexHornHomotopyH_zero :
     SSet.ι₀ ≫ simplexHornHomotopyH.{u} n i = 𝟙 _ := by
-  ext ⟨⟨d⟩⟩ : 3
-  funext x
-  apply stdSimplex.ext
-  intro k
-  change (simplexHornHomotopyH n i).app (op ⦋d⦌) (SSet.ι₀.app _ x) k = x k
-  rw [simplexHornHomotopyH_app_apply n i (SSet.ι₀.app _ x) k]
-  rfl
+  exact rightHornPrismClamp_lower n i
 
 @[reassoc]
 theorem simplexHornHomotopyK_zero :
