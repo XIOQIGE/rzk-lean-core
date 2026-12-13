@@ -1,6 +1,7 @@
 import RzkCore.Restriction
 import Semantics.HeightComparison
 import Semantics.ImplicitCoercions
+import Semantics.LowerCoherence
 import Semantics.SectionValues
 
 namespace Semantics
@@ -649,4 +650,108 @@ example : tall.Valid highFormation ∧ ¬ short.Valid highFormation ∧
     exact (Nat.lt_irrefl 2) d.formationAllows.2
 
 end PrefixExample
+
+/-! ## Distinct names of the same lower universe -/
+
+namespace LowerCodeExample
+
+-- Codes 0 and 1 name the base families. Each even code from 2 onwards
+-- shares its decoding with the following odd code.
+private def canonical (n : Nat) : Nat := if n < 2 then n else 2 * (n / 2)
+
+private theorem canonical_le (n : Nat) : canonical n ≤ n := by
+  unfold canonical
+  split <;> omega
+
+private theorem canonical_idem (n : Nat) : canonical (canonical n) = canonical n := by
+  by_cases h : n < 2
+  · simp [canonical, h]
+  · rw [show canonical n = 2 * (n / 2) from ite_eq_right h]
+    unfold canonical
+    split <;> omega
+
+private def lowerName (i j : Nat) : Nat := if i + 1 = j then 2 * i + 3 else 2 * i + 2
+
+private theorem canonical_lowerName (i j : Nat) : canonical (lowerName i j) = 2 * i + 2 := by
+  unfold lowerName
+  split <;> unfold canonical <;> split <;> omega
+
+private def duplicateUniverses (height : Nat) : StableUniverseStack finiteModel height where
+  stack := {
+    univCode := fun i _ => .universe (2 * i.val)
+    liftCode := fun h _ a => ⟨a.val, Nat.lt_of_lt_of_le a.isLt (by omega)⟩ }
+  reindexType _ _ := rfl
+
+private def duplicateDecoded (height : Nat) : DecodedUniverses finiteModel finiteComprehension height where
+  universes := duplicateUniverses height
+  Small := fun i A => ∀ x, (A x).encode < 2 * i.val + 2 ∧ canonical (A x).encode = (A x).encode
+  decode := fun _ a x => FiniteType.decode (canonical (a.val x).2.val)
+  decodeSmall := fun _ a x => by
+    rw [FiniteType.encode_decode]
+    exact ⟨Nat.lt_of_le_of_lt (canonical_le _) (a.val x).2.isLt, canonical_idem _⟩
+  classify := fun _ A h => ⟨fun x => ⟨x, ⟨(A x).encode, (h x).1⟩⟩, rfl⟩
+  decode_classify _ A h := funext fun x => by
+    change FiniteType.decode (canonical (A x).encode) = A x
+    rw [(h x).2, FiniteType.decode_encode]
+  lowerCode i j h := ⟨fun x => ⟨x, ⟨lowerName i.val j.val, by unfold lowerName; split <;> omega⟩⟩, rfl⟩
+  decode_lowerCode i j _ := funext fun _ => by
+    change FiniteType.decode (canonical (lowerName i.val j.val)) = .universe (2 * i.val)
+    rw [canonical_lowerName]
+    rfl
+  reindex_lowerCode _ _ _ _ := rfl
+  lift_id _ _ := rfl
+  lift_comp _ _ _ := rfl
+  decode_lift _ _ := rfl
+  decode_reindex _ _ _ := rfl
+  reindex_lift := by intros; rfl
+
+private def tall := duplicateDecoded 4
+private theorem fits : 3 ≤ 4 := by decide
+private def short := tall.prefix fits
+
+private def direct : short.universes.Code Unit 2 := short.lowerCode 0 2 (by decide)
+private def lifted : short.universes.Code Unit 2 :=
+  short.universes.liftCode finiteComprehension (i := 1) (by decide) (short.lowerCode 0 1 (by decide))
+
+example : short.decode 2 direct = short.decode 2 lifted :=
+  (short.decode_lowerCode (Γ := Unit) 0 2 (by decide)).trans
+    (short.decode_viaSuccessor (Γ := Unit) (i := 0) (j := 2) (by decide)).symm
+
+private def family : finiteModel.Ty (finiteModel.ext Unit (short.universes.stack.univCode 2)) :=
+  fun x => if x.2.val = 2 then .empty else .unit
+
+private def substitute (a : short.universes.Code Unit 2) : finiteFamilies.Ty Unit :=
+  finiteFamilies.reindexTy a.val family
+
+example : substitute direct () = .empty := rfl
+example : substitute lifted () = .unit := rfl
+
+private theorem distinct : lifted ≠ direct := by
+  intro h
+  exact FiniteType.noConfusion (congrArg (fun a => substitute a ()) h : FiniteType.unit = .empty)
+
+example : ¬ short.CoherentLower := by
+  intro h
+  exact distinct (h (Γ := Unit) (i := 0) (j := 1) (k := 2) (by decide) (by decide))
+
+private def repairedDirect : short.universes.Code Unit 2 :=
+  short.normalizeLower.lowerCode 0 2 (by decide)
+
+private def repairedLifted : short.universes.Code Unit 2 :=
+  short.normalizeLower.universes.liftCode finiteComprehension (i := 1) (by decide)
+    (short.normalizeLower.lowerCode 0 1 (by decide))
+
+example : repairedLifted = repairedDirect :=
+  short.normalizeLower_coherent (Γ := Unit) (i := 0) (j := 1) (k := 2) (by decide) (by decide)
+
+example : substitute repairedLifted = substitute repairedDirect := by
+  change finiteModel.reindexTy repairedLifted.val family = finiteModel.reindexTy repairedDirect.val family
+  exact DecodedUniverses.CoherentLower.subst (U := short.normalizeLower) (Γ := Unit)
+    (i := 0) (j := 1) (k := 2) short.normalizeLower_coherent (by decide) (by decide) family
+
+example : substitute repairedDirect () = .unit := rfl
+
+example : short.normalizeLower = tall.normalizeLower.prefix fits := tall.normalizeLower_prefix fits
+
+end LowerCodeExample
 end Semantics

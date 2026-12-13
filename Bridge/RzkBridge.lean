@@ -30,3 +30,4 @@ import RzkBridge.OrdinalSplit
 import RzkBridge.OrdinalSections
 import RzkBridge.OrdinalHierarchy
 import RzkBridge.HeightComparison
+import RzkBridge.LowerCoherence
