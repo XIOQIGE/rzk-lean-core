@@ -12,7 +12,28 @@ The parent and downstream commands start from the root of a fresh checkout. The 
 
 Concrete Reedy semantics and comparisons with the analytic realization belong here. The foundation owns reusable theorems about simplicial sets, Reedy fibrations and complete Segal spaces. The parent `Semantics` library owns the abstract split comprehension operations used to specify what the concrete model must implement. The parent package has an empty Lake dependency list.
 
-The analytic foundation's `BisimplicialSet` is `SimplicialObject SSet`. It has the identity and composition laws in each direction. `Semantics.BisimplicialSet` stores bisimplices and restriction operations, with the laws recorded by `IsDiagram`. The Bridge uses the lawful foundation type directly. [Foundation theorem at the pin](https://github.com/higher-category-formalization/lean-formalizations/blob/0bb42177c82e871c4fb893f1091acb0057179442/LeanFormalizations/CompleteSegalSpaces/CompleteSegalPullbacks.lean#L40-L50)
+The analytic foundation's `BisimplicialSet` is `SimplicialObject SSet`. It has the identity and composition laws in each direction. `Semantics.BisimplicialSet` stores bisimplices and restriction operations, with the laws recorded by `IsDiagram`. The Bridge uses the lawful foundation type directly. [Foundation theorem at the pin](https://github.com/higher-category-formalization/lean-formalizations/blob/db44b88b44d9e2020a6b55a57e3ff26b874a93ab/LeanFormalizations/CompleteSegalSpaces/CompleteSegalPullbacks.lean#L40-L50)
+
+## Analytic targets for transport
+
+The former lock `0bb4217` predates both target modules. The published
+foundation `893ee2f` and the selected descendant `db44b88` have identical
+`Finality` and `YonedaEvaluation` sources, Lean toolchain and dependency
+manifest. The Bridge lock uses the latter revision.
+
+From `Bridge`, build the modules before running the standalone test.
+
+```sh
+lake --wfail build LeanFormalizations.CompleteSegalSpaces.Finality LeanFormalizations.CompleteSegalSpaces.YonedaEvaluation
+lake env lean -DwarningAsError=true tests/TransportTargets.lean
+```
+
+The test checks finality of the constant vertex in the functor object.
+It also checks the map from the vertical slice mapping space to the
+strict fiber and its value on the identity section after projection.
+Transporting a checked source proof to these targets remains open in
+[Hub #707](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/707)
+and [Hub #706](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/706).
 
 ## Small Reedy displays
 
