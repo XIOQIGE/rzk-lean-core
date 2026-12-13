@@ -163,6 +163,41 @@ Run `lake env lean tests/ReedyClassifiers.lean` from `Bridge` to
 replay the finite size obstruction and preservation of two distinct
 coordinates in the same fiber.
 
+## Counting lifts on the part already prescribed
+
+Fix an infinite cardinal κ. Let D be a subobject of the bisimplex
+Δ[m] ⊠ Δ[n], let x map D into X, and let every fiber of p over X
+have cardinal strictly below κ. There are strictly fewer than κ maps
+h with h ≫ p = x. In particular, for a boundary–horn generator
+j from X to Y and a bisimplex y in Y, take D to be the pullback of
+j along y and x its projection to X. This counts possible lifts of
+the restriction through a given small display on X. The cardinal
+comparisons lift both sides to a common universe, so the universe
+of κ can differ from the universe of the bisimplicial sets.
+
+In each direction, factor a simplex through its image and choose a
+section of the surjection onto the image. Since D embeds into the
+bisimplex, the same restriction and degeneracy recover the original
+cell of D. Naturality therefore determines h on all cells from its
+values in degrees at most m and n. These degrees contain only finitely
+many cells, so a finite product of the corresponding fibers suffices.
+This estimate uses neither regularity nor a fibrancy assumption.
+
+The estimate does not supply an extension over Y, a Reedy fibration
+there or the required pullback square. Those remain the obligation
+`ExtendsSmallReedyDisplays`. The source result for elegant Reedy
+categories uses a fibrant universe of small Kan fibrations in its
+induction. [Shulman, Lemma 6.3](https://arxiv.org/pdf/1307.6248v2#page=21)
+and the universe hypotheses of Theorem 6.4 remain separate from
+this finite calculation.
+
+Run `lake env lean -DwarningAsError=true tests/BisimplexLiftBound.lean`
+from `Bridge` after the build. The test distinguishes two lifts on a
+square and instantiates the bound on a boundary–horn generator.
+For κ = 1, the empty projection to a point has empty fibers but
+there is exactly one lift from the empty subobject. The strict
+inequality would fail without a condition on κ.
+
 ## Lifts and the size of the lower classifier
 
 Fix one ambient bound μ. Increasing κ preserves the table and its
