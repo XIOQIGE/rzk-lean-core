@@ -14,6 +14,7 @@ import RzkBridge.OrdinalGeneric
 import RzkBridge.ReedyLifting
 import RzkBridge.Endpoints
 import RzkBridge.VerticalLifting
+import RzkBridge.GeneratorTransport
 import RzkBridge.BisimplexLiftBound
 import RzkBridge.OrdinalExtension
 import RzkBridge.OrdinalLift
