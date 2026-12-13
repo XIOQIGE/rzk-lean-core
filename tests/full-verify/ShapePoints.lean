@@ -56,6 +56,65 @@ private def pointEquation (c : Comparison) :=
 #guard !({diagonal with proof := base}).verify L
 #guard !diagonal.verify {L with height := 1}
 
+private theorem diagonalValid : diagonal.Valid L := Comparison.verify_sound rfl
+private theorem diagonalPointsDiffer : diagonal.left ≠ diagonal.right := by decide
+
+example : CheckedContext L diagonal.ctx := diagonalValid.checkedContext
+
+-- The two checked instantiations have the same target telescope and different raw substitutions.
+example : diagonalValid.leftMap.cubes ≠ diagonalValid.rightMap.cubes := by
+  intro same
+  exact diagonalPointsDiffer (congrArg (fun σ => σ.apply 0) same)
+
+-- The conclusion of shapeAppCongr always repeats its single argument.
+example : ¬ ∃ (f g : Expr) (p : CubeTerm), diagonal.termEqJudgment =
+    .termEq diagonal.ctx (.shapeApp f p) (.shapeApp g p) diagonal.result := by
+  rintro ⟨_, _, _, same⟩
+  obtain ⟨_, left, right, _⟩ := Judgment.termEq.inj same
+  exact diagonalPointsDiffer ((Expr.shapeApp.inj left).2.trans (Expr.shapeApp.inj right).2.symm)
+
+private def samePoint : Comparison := {diagonal with right := diagonal.left, equal := .eqRefl}
+private def congrAtLeft (c : Comparison) : Proof :=
+  cmp (.shapeAppCongr c.cube c.guard c.fiber c.fn c.fn c.left c.onLeft)
+    [cmp (.termRefl c.fn c.functionType) [c.proof]]
+
+#guard samePoint.verify L
+#guard (checker L).verify samePoint.termEqJudgment (congrAtLeft samePoint)
+#guard !(checker L).verify diagonal.termEqJudgment (congrAtLeft diagonal)
+
+example : Derivable L samePoint.termEqJudgment :=
+  (Comparison.verify_sound rfl).termEq_of_samePoint rfl
+
+-- Beta reduces a literal shape abstraction. The neutral head of diagonal
+-- cannot match its redex at either point.
+example (p : CubeTerm) : ¬ ∃ (J : Cube) (φ : Tope) (body : Expr) (arg : CubeTerm),
+    Expr.shapeApp diagonal.fn p = .shapeApp (.shapeLam J φ body) arg := by
+  rintro ⟨_, _, _, _, same⟩
+  have head := (Expr.shapeApp.inj same).1
+  change Expr.var 0 = Expr.shapeLam _ _ _ at head
+  cases head
+
+private def constantLambda : Comparison :=
+  { diagonal with
+    ctx := ⟨Ξ, [eq], []⟩, fn := .shapeLam square .top .unitType
+    proof := core (.shapeLam square .top U .unitType (.succ .zero))
+      [base, core (.universe .zero) [base], core (.encode .unitType .zero) [.node .unitType [base]]] }
+
+#guard constantLambda.verify L
+
+private def betaAt (t : CubeTerm) (onGuard : TopeCert) :=
+  cmp (.shapeBeta square .top U .unitType t (.succ .zero) onGuard)
+    [base, core (.universe .zero) [base], core (.encode .unitType .zero) [.node .unitType [base]]]
+
+private def constantEquality : Proof :=
+  cmp (.termTrans (.shapeApp constantLambda.fn constantLambda.left) .unitType
+      (.shapeApp constantLambda.fn constantLambda.right) U)
+    [betaAt constantLambda.left constantLambda.onLeft,
+     cmp (.termSymm (.shapeApp constantLambda.fn constantLambda.right) .unitType U)
+       [betaAt constantLambda.right constantLambda.onRight]]
+
+example : Derivable L constantLambda.termEqJudgment := (checker L).sound (c := constantEquality) rfl
+
 -- The guard t ≡ i is available at i by reflexivity and at j by
 -- symmetry of the local equation. The two restriction fibers are
 -- distinct expressions. Each boundary comparison needs its own face.
@@ -107,6 +166,11 @@ private def unavailable : Comparison :=
 #guard !unavailable.verify L
 
 private theorem valid : dependent.Valid L := Comparison.verify_sound rfl
+
+example : fiber j ≠ fiber i := by decide
+
+example : Derivable L (.typeEq dependent.ctx (fiber j) (fiber i) .zero) :=
+  (checker L).sound (c := change j i forward backward) rfl
 
 example : Derivable L (.hasType dependent.ctx (.shapeApp (.var 0) j) (fiber i)) :=
   valid.typed.2
@@ -167,6 +231,10 @@ example :
 
 #print axioms Comparison.verify_sound
 #print axioms Comparison.Valid.typed
+#print axioms Comparison.Valid.checkedContext
+#print axioms Comparison.Valid.leftMap
+#print axioms Comparison.Valid.rightMap
+#print axioms Comparison.Valid.termEq_of_samePoint
 #print axioms guardedTerm_eq
 #print axioms shapePoints_applyAt
 

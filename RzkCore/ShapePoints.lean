@@ -41,6 +41,10 @@ variable {L : UniverseLimits} {c : Comparison}
 
 def functionType (c : Comparison) := Expr.shapePi c.cube c.guard c.fiber
 
+/-- The kernel term equality sought for a guarded comparison, in the left fiber. -/
+def termEqJudgment (c : Comparison) : Judgment :=
+  .termEq c.ctx (.shapeApp c.fn c.left) (.shapeApp c.fn c.right) c.result
+
 private def checkFiber (L : UniverseLimits) (c : Comparison) (right : Expr) : Bool :=
   match c.conversion with
   | none => decide (right = c.result)
@@ -108,6 +112,24 @@ theorem Valid.typed (ok : Valid L c) :
     rcases ok.atRight with h | ⟨target, _, eq⟩
     · rwa [h] at right
     · exact .transport right eq target
+
+theorem Valid.checkedContext (ok : Valid L c) : CheckedContext L c.ctx :=
+  ok.fn.checkedContext
+
+/-- Instantiate the guarded context at the left argument. -/
+def Valid.leftMap (ok : Valid L c) : ShapeContextMap c.ctx (c.ctx.withCubeGuard c.cube c.guard) :=
+  ShapeContextMap.instantiate ok.left ok.checkedContext.topeScope ok.onLeft
+
+/-- Instantiate the guarded context at the right argument. -/
+def Valid.rightMap (ok : Valid L c) : ShapeContextMap c.ctx (c.ctx.withCubeGuard c.cube c.guard) :=
+  ShapeContextMap.instantiate ok.right ok.checkedContext.topeScope ok.onRight
+
+/-- The existing function congruence rule applies when both arguments are the same raw cube term. -/
+theorem Valid.termEq_of_samePoint (ok : Valid L c) (same : c.left = c.right) :
+    Derivable L c.termEqJudgment := by
+  unfold termEqJudgment
+  rw [← same, ok.atLeft]
+  exact .shapeAppCongr ok.left ok.fn.termEqRefl ok.onLeft
 
 end Comparison
 end RzkCore.FullVerify.ShapePoints

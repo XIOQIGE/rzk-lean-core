@@ -101,3 +101,38 @@ section of its shape product and a lawful test diagram,
 The test instantiates this statement on the horizontal interval.
 Interpreting arbitrary checked functions and their fiber conversions
 remains a separate obligation.
+
+### Which kernel equalities follow?
+
+For `ok : Comparison.Valid L c`, the target `Derivable L c.termEqJudgment`
+expands to
+
+```lean
+Derivable L (.termEq c.ctx (.shapeApp c.fn c.left)
+  (.shapeApp c.fn c.right) c.result)
+```
+
+The function typing supplies `ok.checkedContext`. With its tope scope,
+each sorted point and its own guard give `ok.leftMap` and `ok.rightMap`.
+The result is the left fiber. In the moving-fiber test, the right fiber
+differs, so `ok.typed` uses invariant type equality from right to left
+and the allowed transport target to type the right application there.
+This transport concludes a typing judgment.
+
+* For identical raw arguments, `ok.termEq_of_samePoint` applies
+  `shapeAppCongr` to reflexivity of the function.
+* At the swapped points under i = j, the two substitution maps differ
+  on their newest variable. The test rules out every direct instance
+  of the conclusion of `shapeAppCongr`, which repeats one argument.
+  The same congruence certificate succeeds at the repeated point and
+  fails at the swapped pair.
+* A constant shape abstraction at those different arguments has a
+  checked equality by two β steps, symmetry and transitivity. The
+  variable head in the swap example has no such β redex. Shape η
+  compares functions at one fresh coordinate. Expanding that head
+  and reducing at each point returns the original two applications.
+
+These checks isolate a missing step in those routes. They do not
+exclude every composite derivation. [Hub #1164](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1164)
+tracks congruence using the local point equation, its substitution
+laws and the model obligations for the two actual applications.
