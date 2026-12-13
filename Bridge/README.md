@@ -244,6 +244,22 @@ from `Bridge`. The test distinguishes old lifts with identical images,
 excludes a new point whose proposed lifts all fail compatibility,
 and checks cartesian recovery on a boundary–horn generator.
 
+## Maps into the glued object
+
+For a mono j and a commuting comparison c, `DisplayGluing.pairEquiv`
+identifies compatible pairs on any bisimplicial test T with maps from
+T to G. Restricting a pair along S → T corresponds to precomposing
+the map. This lets us use a test such as the entire domain of a
+boundary–horn inclusion, even when it is not a bisimplex.
+
+Given a pair (a, b), the map h obtained by classifying it satisfies
+h ≫ forget = a on T and pr₁ ≫ h = b ≫ includeOld on T ×_Y X.
+`DisplayGluing.pairEquiv_unique` shows that these equations determine h.
+Both matter when different old lifts have the same image under the
+comparison. Run
+`lake env lean -DwarningAsError=true tests/GluingUniversal.lean`
+from `Bridge` to check this case.
+
 ## Counting lifts on the part already prescribed
 
 Fix an infinite cardinal κ. Let D be a subobject of the bisimplex
