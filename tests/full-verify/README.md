@@ -467,8 +467,8 @@ The inline conversion in the coercion now contributes the missing classifier.
 The computed height is least for these observed judgment checks. Unit
 introduction demonstrates a separate local level-zero guard on a tree
 whose judgments mention no levels. Its observed height is zero and
-replay requires at least one. Accounting for internal guards and all
-imported proof trees together remains open under #700.
+replay requires at least one. See the following sections for internal guards and
+imported proof trees.
 
 ## Local height guards (#1293)
 
@@ -499,3 +499,39 @@ does not establish successful replay after changing the height. Reference
 keys include an exact height. Their original dependencies and the need
 for support remain in force. Imported proof trees, schema metadata and
 checks outside ordinary replay require their own evidence.
+
+## Imported proof trees (#1298)
+
+Run `lake env lean -DwarningAsError=true tests/full-verify/HistoryHeight.lean`.
+[ClosureInventory](../../RzkCore/ClosureInventory.lean) runs the ordinary
+checker first. `audit_isSome` proves agreement on acceptance. `exact_run`
+recovers the entire checked output, newest first, and pairs every entry
+with the submitted certificate replayed at its original prior prefix.
+`Aligned.cons` keeps each tree's report and the schema argument references
+separate. Appending the latter to the proof dependencies yields exactly
+the checked footprint, including both lists of assumptions.
+
+Choose a root in that output. `selected_entries` and `covers` connect
+the rows to the checked transitive closure by full key. Each row uses its
+own valuation for the submitted levels, visited judgments and listed
+rule guards. `height_checks_iff` gives the least height passing those
+level checks. The regression compares three bounds.
+
+| Case | Submitted | With proof trees | Recorded |
+| --- | ---: | ---: | ---: |
+| Lower comparison | 2 | 2 | 2 |
+| Imported inline conversion | 2 | 3 | 3 |
+| Same conversion with slack | 2 | 3 | 4 |
+
+An unrelated row requiring six contributes nothing to the selected
+closure. A schema-only import contributes the unit guard. The collection
+retains schema references but does not inventory additional checks inside
+the separate schema-reference validator, such as its telescope scan.
+An external assumption contributes no proof tree of its own.
+
+Changing only the consumer's height in the last case breaks the exact
+key check. `derive` uses the recorded bound and still needs evidence for
+every authorized external assumption. The existing `valid_selected_iff`
+applies to the projected entries with that evidence and a single compatible
+interpretation. No validity in a concrete model, source elaboration, or
+replay at the smaller measured height follows from this audit alone.

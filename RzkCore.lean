@@ -36,6 +36,7 @@ import RzkCore.FullVerify
 import RzkCore.HistoryHeight
 import RzkCore.LevelTrace
 import RzkCore.RuleGuards
+import RzkCore.ClosureInventory
 import RzkCore.ShapePointReplay
 import RzkCore.UniverseApplication
 import RzkCore.PointReplay
