@@ -86,9 +86,9 @@
       "theorem": "Derivable.shapeBetaRhs",
       "lean": "full-verify/ShapeVariance",
       "rzk": {"pin": "postfix", "mode": "off", "accept": "shape/guarded-beta", "reject": "shape/invalid-arguments"},
-      "resolved": "Sorted guarded application, substitution and target-guard comparison.",
-      "gap": "General mixed cube domains and RSTT guard diagnostics.",
-      "model": "Moving-guard products on bisimplicial displays."
+      "resolved": "Sorted guarded application, substitution and target-guard comparison. ShapePoints checks a fixed function at locally equal arguments with invariant fiber conversion.",
+      "gap": "General equality of neutral applications, mixed cube domains and RSTT guard diagnostics.",
+      "model": "Moving-guard products on bisimplicial displays. Equal application lifts for a supplied display and section."
     },
     {
       "surface": "Free-standing restriction, extension boundaries and coercion (v0.11.4)",

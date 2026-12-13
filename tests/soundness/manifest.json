@@ -1092,6 +1092,20 @@
         705
       ]
     },
+    {
+      "id": "full-verify/ShapePoints",
+      "checker": "lean",
+      "mode": "bounded",
+      "source": {
+        "local": "../full-verify/ShapePoints.lean"
+      },
+      "expected": {
+        "outcome": "accept"
+      },
+      "issues": [
+        705
+      ]
+    },
     {"id": "happy-subtype-variance-tope-family", "checker": "release", "mode": "off", "source": {"path": "rzk/test/typecheck/cases/happy-subtype-variance-tope-family.rzk", "sha256": "a4c6efd2d21b299339ae72e4763d4672eeee31839bb31b6343562ccee9b823d5"}, "expected": {"outcome": "accept"}, "issues": [705]},
     {"id": "ill-subtype-variance-tope-family", "checker": "release", "mode": "off", "source": {"path": "rzk/test/typecheck/cases/ill-subtype-variance-tope-family.rzk", "sha256": "6be4f644fc7582855933abdc031cdc128d0457ef623bfbf920d0ac46c6799473"}, "expected": {"outcome": "reject", "code": "TypeErrorTopeNotSatisfied", "line": 22, "column": 6, "contains": "the tope\n  t ≡ 0₂"}, "issues": [705]},
     {"id": "happy-tope-family-domain-instance", "checker": "release", "mode": "off", "source": {"path": "rzk/test/typecheck/cases/happy-tope-family-domain-instance.rzk", "sha256": "19f240b25e5bc2e487fe0fd09697363907acd33fb98d1cedecdd55b08f3b0bc5"}, "expected": {"outcome": "accept"}, "issues": [705]},
@@ -1867,6 +1881,11 @@
     {"local": "../restriction/release-off-face.rzk", "expected": {"outcome": "reject", "code": "TypeErrorUnifyTerms", "line": 4, "column": 27}},
     {"local": "../restriction/release-wrong-boundary.rzk", "expected": {"outcome": "reject", "code": "TypeErrorUnify", "line": 2, "column": 54}},
     {"local": "../restriction/release.rzk", "expected": {"outcome": "accept"}},
+    {"local": "../shape/point-swap.rzk", "expected": {"outcome": "accept"}},
+    {"local": "../shape/point-le.rzk", "expected": {"outcome": "reject", "code": "TypeErrorTopeNotSatisfied", "line": 4, "column": 28}},
+    {"local": "../shape/point-wrong.rzk", "expected": {"outcome": "reject", "code": "TypeErrorTopeNotSatisfied", "line": 4, "column": 30}},
+    {"local": "../shape/point-fiber.rzk", "expected": {"outcome": "accept"}},
+    {"local": "../shape/point-unavailable.rzk", "expected": {"outcome": "reject", "code": "TypeErrorTopeNotSatisfied", "line": 5, "column": 5}},
     {"local": "../shape/compare-diagonal.rzk", "expected": {"outcome": "reject", "code": "TypeErrorTopeNotSatisfied", "line": 5, "column": 34}, "postfix": {"outcome": "accept"}},
     {"local": "../shape/compare-fiber.rzk", "expected": {"outcome": "reject", "code": "TypeErrorTopeNotSatisfied", "line": 5, "column": 35}},
     {"local": "../shape/compare-narrow.rzk", "expected": {"outcome": "accept"}},

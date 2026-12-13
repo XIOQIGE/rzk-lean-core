@@ -17,6 +17,7 @@ import Semantics.Examples.BoundaryFamilies
 import Semantics.CoercionCoherence
 import Semantics.ImplicitCoercions
 import Semantics.ShapeProducts
+import Semantics.ShapePoints
 import Semantics.ProductSections
 import Semantics.TopeElimination
 import Semantics.Examples.GuardedProductsAndTopeElimination
