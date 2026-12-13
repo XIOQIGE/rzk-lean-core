@@ -446,3 +446,26 @@ Computing a smaller sufficient bound from the entire checked proof tree
 still needs an account of such steps (#700). Increasing the height cannot
 resolve a contradictory constraint or yield one finite height for all
 unbounded valuations.
+
+## Intermediate judgment levels (#1290)
+
+`LevelTrace.audit` uses `FullVerify.replay` at the original limits and
+prior declarations. A successful report retains the exact proof and
+conversion ledgers. Deriving the judgment still requires `Supports`,
+including evidence for external assumptions. Source acceptance is unchanged.
+
+[The observer](../../RzkCore/LevelTrace.lean) revisits the proof after
+success, recomputing the plans to record each goal in pre-order. The
+`Traversal` and `Forest` relations match every child to its planned
+premise in order. A visit marks whether a reference at that judgment
+would be charged to conversion. Conversion rules also pass this status
+to their premises. All occurrences contribute the levels of the judgment
+and its telescope, including references and repeated uses.
+
+Run `lake env lean -DwarningAsError=true tests/full-verify/LevelTrace.lean`.
+The inline conversion in the coercion now contributes the missing classifier.
+The computed height is least for these observed judgment checks. Unit
+introduction demonstrates a separate local level-zero guard on a tree
+whose judgments mention no levels. Its observed height is zero and
+replay requires at least one. Accounting for internal guards and all
+imported proof trees together remains open under #700.
