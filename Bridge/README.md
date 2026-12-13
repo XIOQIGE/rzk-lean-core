@@ -223,6 +223,33 @@ For the inner 2-horn the test exhibits a point on the horizontal
 boundary where the reset moves vertex 0 to 1. It also checks both
 lifted legs and the comparison for a product with a nontrivial fiber.
 
+## Correcting transport relative to a subobject
+
+Write F for the pullback along the reset and c for the comparison
+from E to F. Suppose i from A to B is a mono. We are given x from
+B to X, u from A to E over i ≫ x, and v from B to F over x ≫ j,
+with u ≫ c = i ≫ v. Then `GeneratorTransport.exists_correction`
+extends u to b over x. It supplies a vertical path in F from v to
+b ≫ c over the fixed base x ≫ j, constant on A.
+
+The proof starts at the first coordinate of v and lifts the reset
+leg K from time zero. It then lifts the identity leg H from time one.
+Both lifts use the chosen transport on A. At time zero of H the
+result agrees with the start of the forward transport of b. The
+comparison of lifts runs first from zero to one along H, then from
+one to zero along K.
+
+For each comparison, `compare_vertical_lifts` prescribes both ends
+of the path and its values on A. The union of these parts embeds in
+the cylinder by Mathlib's pushout-product result for monomorphisms
+in an adhesive category. Relative vertical lifting then transports
+the path across the square.
+
+Run `lake env lean -DwarningAsError=true tests/TransportCorrection.lean`
+from `Bridge`. This correction on the old part is an input to Reedy
+lifting for the glued projection. The extension to the whole test
+still needs to be constructed.
+
 ## Cartesian recovery along the generator
 
 Let c from E to F compare p over X with q over Y along a mono j.
