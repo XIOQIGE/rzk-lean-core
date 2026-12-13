@@ -237,7 +237,7 @@ invertible. Thus b recovers a map into E, and compatibility recovers a.
 `DisplayGluing.isPullback` proves that E is the pullback of G along j.
 `SmallReedyDisplay.exists_generatorGluing` applies this to the transport
 comparison above. [Hub #690](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/690)
-still requires the strict size bound and Reedy lifting for G over Y.
+still requires Reedy lifting for G over Y.
 
 Run `lake env lean -DwarningAsError=true tests/DisplayGluing.lean`
 from `Bridge`. The test distinguishes old lifts with identical images,
@@ -264,10 +264,8 @@ values in degrees at most m and n. These degrees contain only finitely
 many cells, so a finite product of the corresponding fibers suffices.
 This estimate uses neither regularity nor a fibrancy assumption.
 
-The estimate does not supply an extension over Y, a Reedy fibration
-there or the required pullback square. Those remain the obligation
-`ExtendsSmallReedyDisplays`. The source result for elegant Reedy
-categories uses a fibrant universe of small Kan fibrations in its
+The source result for elegant Reedy categories uses a fibrant
+universe of small Kan fibrations in its
 induction. [Shulman, Lemma 6.3](https://arxiv.org/pdf/1307.6248v2#page=21)
 and the universe hypotheses of Theorem 6.4 remain separate from
 this finite calculation.
@@ -278,6 +276,28 @@ square and instantiates the bound on a boundary–horn generator.
 For κ = 1, the empty projection to a point has empty fibers but
 there is exactly one lift from the empty subobject. The strict
 inequality would fail without a condition on κ.
+
+## Size of the glued fibers
+
+Fix a bisimplex y in Y. A point of the glued fiber determines a
+point of the fiber of q over y and a lift on the pullback of j along y.
+The first point recovers a by the bisimplex equivalence. The second
+component then recovers b on its specified domain. This injection
+bounds the fiber by a product of two cardinals strictly below κ.
+For infinite κ the product is still strictly below κ, even for a
+singular cardinal.
+
+`DisplayGluing.hasSmallFibers` uses the two given fiber bounds and
+monicity of j. For the generator, base change along the reset supplies
+the second display with the same bound. The projection in
+`SmallReedyDisplay.exists_boundedGeneratorGluing` satisfies both this
+estimate and the prescribed pullback square. To complete
+`ExtendsSmallReedyDisplays` by this route, it remains to prove that
+this projection is a Reedy fibration.
+
+Run `lake env lean -DwarningAsError=true tests/GluingBound.lean` from
+`Bridge`. The regression uses separate cardinal and bisimplicial
+universes and checks why retaining two lifts excludes a strict bound of two.
 
 ## Lifts and the size of the lower classifier
 
