@@ -35,3 +35,4 @@ import RzkBridge.ReplayHeight
 import RzkBridge.ReedyClosure
 import RzkBridge.OrdinalSigma
 import RzkBridge.OrdinalPairs
+import RzkBridge.TypedBoundary
