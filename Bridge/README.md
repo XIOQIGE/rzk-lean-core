@@ -510,3 +510,26 @@ Run `lake env lean -DwarningAsError=true tests/ReedyClosure.lean` from
 `Bridge`. Two successive Boolean fibers give a four-element fiber.
 The finite bound three fails for the composite even though both inputs
 fit. Pulling back to the true vertex preserves all four points.
+
+## Choosing coordinates for a dependent sum
+
+[OrdinalSigma](RzkBridge/OrdinalSigma.lean) takes two selected tables
+over one ambient ordinal μ. At a base cell x it enumerates the pairs
+of labels (i, j) with i below the first cut at x and j below the
+second cut at (x, i). Substitution changes the base cell while retaining
+these exact intervals. Thus the new enumeration agrees with restriction
+of the old one. The cartesian comparison of charts gives equality of
+whole tables, including their action graphs.
+
+Regularity of μ bounds the ambient composite. For a regular κ, if both
+inputs are κ-small, then so is the selected sum. The canonical total
+is isomorphic over the base to the original two-stage total.
+`OrdinalHierarchy.bound_regular` verifies regularity at every index of
+the standard sequence, including the ambient bound. `sigmaName`
+selects a section in the level universe. Its decoding is the sum table,
+and substitution agrees already at the level of sections.
+
+Run `lake env lean -DwarningAsError=true tests/OrdinalSigma.lean` in
+`Bridge`. Two Boolean families give a four-element selected fiber,
+with strict stability along the true vertex. Transporting the term
+operations to these chosen presentations is a separate step in #696.
