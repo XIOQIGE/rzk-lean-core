@@ -163,6 +163,36 @@ Run `lake env lean tests/ReedyClassifiers.lean` from `Bridge` to
 replay the finite size obstruction and preservation of two distinct
 coordinates in the same fiber.
 
+## Lifting a vertical homotopy relative to a subobject
+
+At each horizontal degree, the cylinder of X is the product of that
+row with Δ[1]. Fix a monomorphism i from A into X, a Reedy fibration
+p from E to B and a homotopy H on X with values in B. Choose either
+vertex e of Δ[1]. Supply lifts of H on the entire cylinder of A and
+on X at e, agreeing on A at e. Then
+`RzkBridge.exists_relativeVerticalHomotopyLift` gives one map on the
+cylinder of X that restricts to both supplied maps and projects to H.
+Only one endpoint on X is prescribed. The coface omitting vertex 1
+selects vertex 0, and conversely.
+
+The lifting problem transposes to a relative cotensor. Its Reedy
+trivial fibrancy follows by testing horizontal restrictions and using
+the simplicial pushout product of a monomorphism with an anodyne map.
+The [lifting characterization at the Bridge pin](https://github.com/higher-category-formalization/lean-formalizations/blob/db44b88b44d9e2020a6b55a57e3ff26b874a93ab/LeanFormalizations/CompleteSegalSpaces/BisimplicialReedyTrivialLifting.lean#L241-L244)
+then gives lifting against i. Ordinary Reedy fibrancy of p alone
+would not give lifting against every monomorphism.
+
+For a bisimplex y in Y and a boundary–horn generator j into Y,
+take X to be the domain of y and i to be `pullback.fst y j`.
+The lemma `mono_of_reedyGeneratingTrivialCofibrations` gives
+monicity of j, preserved by pullback. This lets the lift retain
+a homotopy already specified over the part lying in the generator.
+Counting possible lifts, constructing the extended display and
+recovering its prescribed pullback are separate problems.
+
+Run `lake env lean -DwarningAsError=true tests/VerticalLifting.lean`
+from `Bridge` after the build.
+
 ## Counting lifts on the part already prescribed
 
 Fix an infinite cardinal κ. Let D be a subobject of the bisimplex
