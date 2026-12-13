@@ -32,6 +32,7 @@ import RzkCore.Conversion
 import RzkCore.ConversionCertificate
 import RzkCore.Verify
 import RzkCore.FullVerify
+import RzkCore.ShapePointReplay
 import RzkCore.UniverseApplication
 import RzkCore.PointReplay
 import RzkCore.LockedReplay
