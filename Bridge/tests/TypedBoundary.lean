@@ -65,5 +65,6 @@ example (z : Over boundary.proj (𝟙 Γ)) :
 example (z : Over boundary.proj (𝟙 Γ)) :
     (boundary.sections (j ≫ 𝟙 Γ) (precompose z j)).val.val = boundary.val := by
   rw [boundary.sections_precompose]
+  change j ≫ (boundary.sections (𝟙 Γ) z).val.val = boundary.val
   simpa only [Category.id_comp] using
     (boundary.sections (𝟙 Γ) z).property j (𝟙 S) (by simp)
