@@ -554,3 +554,25 @@ of universe closure are separate obligations.
 Run `lake env lean -DwarningAsError=true tests/OrdinalPairs.lean` from
 `Bridge` for the projections under substitution and a mismatched first
 component.
+
+## Restricting a family to a specified boundary value
+
+[TypedBoundary](RzkBridge/TypedBoundary.lean) takes an inclusion
+j of a face S into Γ and a section a over j of this particular
+projection q. It glues the identity display on S to q using a.
+The old lift in a compatible pair must be the projection to S.
+Hence forgetting embeds the resulting total space into the ambient
+one, and each componentwise strict cardinal bound is preserved.
+
+For a test T → Γ, the sections correspond to ambient sections whose
+restriction to T ×_Γ S agrees with a. The equivalence commutes with
+precomposition in both directions. Over S the projection pulls back
+to the identity, and forgetting recovers the prescribed section.
+These are statements about bisimplicial sets. The relative Reedy
+lifting property for horizontal faces needs a separate proof. The
+discreteness hypothesis of Riehl–Shulman, Lemma A.6, does not cover
+arbitrary vertical subobjects.
+
+Run `lake env lean -DwarningAsError=true tests/TypedBoundary.lean`
+from `Bridge` for a proper Boolean face, two compatible choices
+differing away from it, and an incompatible value on that face.
