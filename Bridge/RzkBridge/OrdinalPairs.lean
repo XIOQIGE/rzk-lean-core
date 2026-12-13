@@ -1,3 +1,4 @@
+import RzkBridge.OrdinalReindex
 import RzkBridge.OrdinalSigma
 import RzkBridge.PairSubstitution
 
@@ -19,16 +20,6 @@ variable {μ : Cardinal.{u}} {Γ X : BisimplicialSet.{u}}
 
 namespace RealizedTable
 
-private theorem map_cell (T : RealizedTable μ μ Γ) (f : X ⟶ Γ)
-    {S : RealizedTable μ μ X} (h : T.reindex f = S) {m n : Degree}
-    (z : (S.display.total.obj m).obj n) :
-    let g : S.display.total ⟶ T.display.total :=
-      changeSource (M := ordinalSplit μ) h (T.property.regular.reindexMap f)
-    ((g.app m).app n z).1 = (f.app m).app n z.1 ∧
-      ((g.app m).app n z).2.1 = z.2.1 := by
-  subst S
-  exact ⟨rfl, rfl⟩
-
 variable (A : RealizedTable μ μ Γ) (B : RealizedTable μ μ A.display.total)
     (reg : μ.IsRegular)
 
@@ -40,7 +31,7 @@ theorem sigmaComparison_reindex (f : X ⟶ Γ) :
       A.sigmaComparison B reg := by
   ext m n z
   rcases z with ⟨⟨x, i⟩, j⟩
-  have h := map_cell (A.sigma B reg) f (A.sigma_reindex B reg f)
+  have h := reindexMap_cell (A.sigma B reg) f (A.sigma_reindex B reg f)
     ((((A.reindex f).sigmaComparison (B.reindex (A.property.regular.reindexMap f))
       reg).app m).app n ⟨⟨x, i⟩, j⟩)
   exact OrdinalTable.cell_ext (T := (A.sigma B reg).val) h.1 h.2
