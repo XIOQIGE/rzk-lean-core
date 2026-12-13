@@ -31,3 +31,4 @@ import RzkBridge.OrdinalSections
 import RzkBridge.OrdinalHierarchy
 import RzkBridge.HeightComparison
 import RzkBridge.LowerCoherence
+import RzkBridge.ReplayHeight
