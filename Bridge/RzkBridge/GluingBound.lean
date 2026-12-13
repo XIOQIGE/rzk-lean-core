@@ -100,7 +100,8 @@ theorem GeneratorTransport.glued_small [Mono j] {g : GeneratorHomotopy j}
     A.small (g.preliminary A).display.small
 
 /-- One projection over the generator codomain is both small and cartesian
-over the prescribed domain. Its Reedy lifting property remains to be proved. -/
+over the prescribed domain. See `GeneratorTransport.glued_reedy` in
+`GeneratorExtension` for the lifting property of this projection. -/
 theorem SmallReedyDisplay.exists_boundedGeneratorGluing (A : SmallReedyDisplay X κ)
     (hj : reedyGeneratingTrivialCofibrations j) (hκ : ℵ₀ ≤ κ) :
     ∃ (g : GeneratorHomotopy j) (t : GeneratorTransport g A.proj)
