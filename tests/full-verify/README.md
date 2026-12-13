@@ -513,8 +513,8 @@ the checked footprint, including both lists of assumptions.
 
 Choose a root in that output. `selected_entries` and `covers` connect
 the rows to the checked transitive closure by full key. Each row uses its
-own valuation for the submitted levels, visited judgments and listed
-rule guards. `height_checks_iff` gives the least height passing those
+own valuation for the submitted levels, visited judgments, listed
+rule guards and named argument checks (see #1303 below). `height_checks_iff` gives the least height passing those
 level checks. The regression compares three bounds.
 
 | Case | Submitted | With proof trees | Recorded |
@@ -524,10 +524,9 @@ level checks. The regression compares three bounds.
 | Same conversion with slack | 2 | 3 | 4 |
 
 An unrelated row requiring six contributes nothing to the selected
-closure. A schema-only import contributes the unit guard. The collection
-retains schema references but does not inventory additional checks inside
-the separate schema-reference validator, such as its telescope scan.
-An external assumption contributes no proof tree of its own.
+closure. A schema-only import contributes the unit guard. The expected
+judgment of an external assumption is checked. Its proof is still an
+external obligation.
 
 Changing only the consumer's height in the last case breaks the exact
 key check. `derive` uses the recorded bound and still needs evidence for
@@ -535,3 +534,26 @@ every authorized external assumption. The existing `valid_selected_iff`
 applies to the projected entries with that evidence and a single compatible
 interpretation. No validity in a concrete model, source elaboration, or
 replay at the smaller measured height follows from this audit alone.
+
+## Named schema arguments (#1303)
+
+Run `lake env lean -DwarningAsError=true tests/full-verify/SchemaHeight.lean`.
+The ordinary proof tree does not visit the judgments of named schema
+arguments. The separate validator in
+[Certificate](../../RzkCore/Certificate.lean) checks their written levels
+and scans their local telescopes. Each row now appends these extra levels
+in reference order, retaining repeated arguments. Telescope classifiers
+are recorded newest first. A variable reads its annotation in the older
+part of the telescope.
+
+For example, consider a unit proof with an authorized section parameter
+whose expected judgment is `X : U₁ ⊢ unit : Unit`. The tree needs only
+height one. The written level of `U₁` requires height two, and checking
+its classifier requires height three. Rebuilding the inputs at height
+two succeeds for `X : U₀` and fails for `X : U₁`.
+
+For an accepted reference list, `checkSchemaReferences_levels_iff`
+characterizes the context and level checks at any candidate limits.
+`checkSchemaReferences_checks` separately proves that every consumed
+key has the recorded height. The inventory alone cannot validate an
+ill-formed telescope, change a key or authorize a missing assumption.

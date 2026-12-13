@@ -256,6 +256,114 @@ def checkSchemaReferences (earlier : List CheckedDeclaration) (d : DeclarationIn
       return checked.dependencies.append rest
   | _ :: args, refs => checkSchemaReferences earlier d args refs
 
+/-- Principal classifiers read by the bounded telescope scan, newest first.
+A variable reads the annotation in its own prefix. Ill-formed telescopes
+still fail the original check, regardless of the levels returned here. -/
+def schemaTelescopeLevels : TyCtx → List Level
+  | [] => []
+  | (.id, A) :: Γ => (universeType? Γ A).toList ++ schemaTelescopeLevels Γ
+  | _ :: Γ => schemaTelescopeLevels Γ
+
+/-- Additional levels tested by a named schema argument. -/
+def CertificateReference.schemaLevels (r : CertificateReference) : List Level :=
+  r.use.expected.levels ++ schemaTelescopeLevels r.use.expected.context.types
+
+/-- The original context and level tests, separated from the exact-key,
+object scope, binding and reference resolution checks. -/
+def CertificateReference.schemaChecks (L : UniverseLimits) (r : CertificateReference) : Bool :=
+  checkContext L r.use.expected.context && r.use.expected.levels.all L.checkLevel
+
+private theorem telescope_checks {L : UniverseLimits} {Γ : TyCtx}
+    (ok : checkTelescope L Γ = true) (K : UniverseLimits) :
+    checkTelescope K Γ = (schemaTelescopeLevels Γ).all K.checkLevel := by
+  induction Γ with
+  | nil => rfl
+  | cons t Γ ih =>
+    obtain ⟨mode, A⟩ := t
+    cases mode <;> simp only [checkTelescope] at ok
+    case id =>
+      cases eq : universeType? Γ A with
+      | none => simp [eq] at ok
+      | some k =>
+        simp only [eq, Bool.and_eq_true] at ok
+        simp [checkTelescope, schemaTelescopeLevels, eq, ih ok.1, Bool.and_comm]
+    all_goals contradiction
+
+/-- After a successful scan, its entire level-sensitive part at any other
+limits is characterized by the extracted list. This does not retarget keys. -/
+theorem CertificateReference.schemaChecks_eq {r : CertificateReference} {L : UniverseLimits}
+    (ok : r.schemaChecks L = true) (K : UniverseLimits) :
+    r.schemaChecks K = r.schemaLevels.all K.checkLevel := by
+  simp only [schemaChecks, checkContext, Bool.and_eq_true] at ok
+  simp only [schemaChecks, checkContext, ok.1.1, Bool.true_and, telescope_checks ok.1.2,
+    schemaLevels, List.all_append, Bool.and_comm]
+
+private theorem replayReference_checks {L : UniverseLimits} {prior : List CheckedDeclaration}
+    {r : CertificateReference} {out : CheckedReplay L}
+    (ok : replayReference L prior r = some out) :
+    r.schemaChecks L = true ∧ r.use.key.height = L.height := by
+  unfold replayReference at ok
+  obtain ⟨_, ctx, ok⟩ := Option.bind_eq_some_iff.mp ok
+  unfold replayScopedReference at ok
+  obtain ⟨_, key, ok⟩ := Option.bind_eq_some_iff.mp ok
+  obtain ⟨_, levels, _⟩ := Option.bind_eq_some_iff.mp ok
+  have passed {b : Bool} {u : Unit} (h : guard (b = true) = some u) : b = true := by
+    cases b with
+    | false => contradiction
+    | true => rfl
+  have c := passed ctx
+  have k := passed key
+  have l := passed levels
+  simp only [matchesLimits, Bool.and_eq_true, decide_eq_true_eq] at k
+  exact ⟨Bool.and_eq_true_iff.mpr ⟨c, (Bool.and_eq_true_iff.mp l).2⟩, k.1.1⟩
+
+/-- Every supplied reference was consumed with its original limits. -/
+theorem checkSchemaReferences_checks {prior : List CheckedDeclaration} {d : DeclarationInstance}
+    {args : List SchemaArg} {refs : List CertificateReference} {deps : DeclarationDependencies}
+    (ok : checkSchemaReferences prior d args refs = some deps) :
+    ∀ r ∈ refs, r.schemaChecks d.instanceData.limits = true ∧
+      r.use.key.height = d.instanceData.height := by
+  induction args generalizing refs deps with
+  | nil => cases refs <;> simp_all [checkSchemaReferences]
+  | cons a args ih =>
+    cases a <;> try exact ih ok
+    case decl i =>
+      cases refs with
+      | nil => simp
+      | cons ref refs =>
+        rw [checkSchemaReferences] at ok
+        obtain ⟨_, _, ok⟩ := Option.bind_eq_some_iff.mp ok
+        obtain ⟨_, _, ok⟩ := Option.bind_eq_some_iff.mp ok
+        obtain ⟨_, replayed, ok⟩ := Option.bind_eq_some_iff.mp ok
+        obtain ⟨_, rest, _⟩ := Option.bind_eq_some_iff.mp ok
+        exact List.forall_mem_cons.mpr ⟨replayReference_checks replayed, ih rest⟩
+
+/-- At other limits this characterizes just the repeated context and level
+tests. Replaying a named reference also checks its exact recorded height. -/
+theorem checkSchemaReferences_levels_iff {prior : List CheckedDeclaration} {d : DeclarationInstance}
+    {args : List SchemaArg} {refs : List CertificateReference} {deps : DeclarationDependencies}
+    (ok : checkSchemaReferences prior d args refs = some deps) (K : UniverseLimits) :
+    (refs.flatMap CertificateReference.schemaLevels).all K.checkLevel = true ↔
+      ∀ r ∈ refs, r.schemaChecks K = true := by
+  rw [List.all_eq_true]
+  constructor
+  · intro fit r hr
+    rw [r.schemaChecks_eq (checkSchemaReferences_checks ok r hr).1, List.all_eq_true]
+    exact fun l hl => fit l (List.mem_flatMap.mpr ⟨r, hr, hl⟩)
+  · intro checks l hl
+    obtain ⟨r, hr, hl⟩ := List.mem_flatMap.mp hl
+    have h := checks r hr
+    rw [r.schemaChecks_eq (checkSchemaReferences_checks ok r hr).1] at h
+    exact List.all_eq_true.mp h l hl
+
+theorem checkSchemaReferences_allows {prior : List CheckedDeclaration} {d : DeclarationInstance}
+    {args : List SchemaArg} {refs : List CertificateReference} {deps : DeclarationDependencies}
+    (ok : checkSchemaReferences prior d args refs = some deps) :
+    ∀ l ∈ refs.flatMap CertificateReference.schemaLevels, d.instanceData.limits.Allows l := by
+  have h := (checkSchemaReferences_levels_iff ok d.instanceData.limits).mpr
+    fun r hr => (checkSchemaReferences_checks ok r hr).1
+  exact fun l hl => checkLevel_sound (List.all_eq_true.mp h l hl)
+
 /-- An audited declaration is derivable given the actual proof and argument dependencies.
 The initial fragment uses no conversion premises. -/
 def BoundedDeclarationValid (_earlier : List CheckedDeclaration) (d : DeclarationInstance)
