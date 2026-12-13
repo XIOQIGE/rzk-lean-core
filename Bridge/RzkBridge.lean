@@ -15,6 +15,7 @@ import RzkBridge.ReedyLifting
 import RzkBridge.Endpoints
 import RzkBridge.VerticalLifting
 import RzkBridge.GeneratorTransport
+import RzkBridge.TransportCorrection
 import RzkBridge.GeneratorGluing
 import RzkBridge.GluingUniversal
 import RzkBridge.BisimplexLiftBound
