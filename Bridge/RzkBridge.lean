@@ -21,6 +21,7 @@ import RzkBridge.GluingUniversal
 import RzkBridge.BisimplexLiftBound
 import RzkBridge.GluingBound
 import RzkBridge.OrdinalExtension
+import RzkBridge.GeneratorExtension
 import RzkBridge.OrdinalLift
 import RzkBridge.OrdinalBound
 import RzkBridge.OrdinalSelected

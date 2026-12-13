@@ -150,12 +150,11 @@ the exterior boundary–horn generators. In one direction the chart
 extension preserves the prescribed map. In the other direction
 a lift into the codes gives an extension by decoding it.
 
-Proving that these extensions always exist, and constructing nested
-decoding laws, remain open.
-The fibrancy step needs the
-extension of a small Reedy fibration across an acyclic cofibration
-with its prescribed cartesian restriction. Shulman's proof uses a
-matching-object induction and the universe of small Kan fibrations.
+For infinite κ, `extendsSmallReedyDisplays` proves this extension
+property directly on the generators. Thus `ordinalCodes_fibrant`
+gives Reedy fibrancy for κ ≤ μ. The broader result for acyclic
+cofibrations in elegant Reedy presheaves uses a matching-object
+induction and the universe of small Kan fibrations.
 [Shulman, Lemma 6.3 and Theorem 6.4](https://arxiv.org/pdf/1307.6248v2#page=21)
 · [Track 05 classifier work](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/690)
 
@@ -247,8 +246,7 @@ the path across the square.
 
 Run `lake env lean -DwarningAsError=true tests/TransportCorrection.lean`
 from `Bridge`. This correction on the old part is an input to Reedy
-lifting for the glued projection. The extension to the whole test
-still needs to be constructed.
+lifting for the glued projection below.
 
 ## Cartesian recovery along the generator
 
@@ -263,8 +261,8 @@ If a ≫ q factors through X, the first projection of T ×_Y X is
 invertible. Thus b recovers a map into E, and compatibility recovers a.
 `DisplayGluing.isPullback` proves that E is the pullback of G along j.
 `SmallReedyDisplay.exists_generatorGluing` applies this to the transport
-comparison above. [Hub #690](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/690)
-still requires Reedy lifting for G over Y.
+comparison above. Reedy lifting for G over Y also uses the relative
+correction property of that comparison.
 
 Run `lake env lean -DwarningAsError=true tests/DisplayGluing.lean`
 from `Bridge`. The test distinguishes old lifts with identical images,
@@ -334,13 +332,39 @@ singular cardinal.
 monicity of j. For the generator, base change along the reset supplies
 the second display with the same bound. The projection in
 `SmallReedyDisplay.exists_boundedGeneratorGluing` satisfies both this
-estimate and the prescribed pullback square. To complete
-`ExtendsSmallReedyDisplays` by this route, it remains to prove that
-this projection is a Reedy fibration.
+estimate and the prescribed pullback square.
 
 Run `lake env lean -DwarningAsError=true tests/GluingBound.lean` from
 `Bridge`. The regression uses separate cardinal and bisimplicial
 universes and checks why retaining two lifts excludes a strict bound of two.
+
+## Extending a small Reedy display
+
+Let j from X to Y be monic, let q from F to Y be a Reedy fibration,
+and let c be a comparison over j. To lift against a generator T → U
+with base map U → Y, first lift into F. Put B = U ×_Y X. On B, the
+relative correction property of c supplies an old lift and a path in F
+from the preliminary lift to the image of the old lift. This path is stationary on T ×_U B, so it agrees there
+with the constant homotopy on T. `exists_relativeUnion` combines the
+two on T ∪ B and extends the homotopy over U using Reedy lifting in F.
+
+At the other endpoint we now have compatible maps on U and B.
+`DisplayGluing.existsUnique_map` gives a map U → G. Its restriction
+to T agrees with the prescribed map because both the F component and
+the old lift on T ×_U B agree. This proves
+`DisplayGluing.isReedyFibration` for any comparison with the relative
+correction property.
+
+For a boundary–horn generator j, `GeneratorTransport.gluedDisplay`
+uses this lifting result and the strict fiber bound on the very same
+projection. `GeneratorTransport.glued_isPullback` recovers the original
+display along j. This proves the generator criterion used by
+[Hub #690](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/690).
+The level gaps, shape structure and closure under type formers
+are separate requirements.
+
+Run `lake env lean -DwarningAsError=true tests/GeneratorExtension.lean`
+from `Bridge` after the build.
 
 ## Lifts and the size of the lower classifier
 
@@ -359,11 +383,11 @@ Over a representable the positions of graph entries are indexed by
 countably many probes and two such labels.
 
 For `2 ^ κ < ν ≤ μ`, the lower classifier is therefore small at ν.
-Given `ExtendsSmallReedyDisplays κ` its terminal map is also a relative
-Reedy fibration. Classify this map at ν using charts chosen once at μ.
+By `ordinalCodes_fibrant` its terminal map is also a relative Reedy
+fibration. Classify this map at ν using charts chosen once at μ.
 The same table is recovered at every admissible higher level, including
 after substitution. The cardinal estimate and lifts do not require the
-extension hypothesis. Proving it remains open.
+extension hypothesis.
 
 ## Finite stacks of selected universes
 
@@ -379,9 +403,9 @@ any shape and restriction structure whose underlying split category
 is `ordinalSplit μ`. For a supplied finite height the inputs are
 infinite cardinals κᵢ with `2 ^ κᵢ < κⱼ` for every i < j,
 `2 ^ κᵢ < μ` even at the top, and `ExtendsSmallReedyDisplays κᵢ`
-at every level. This construction leaves existence of those extensions,
-the concrete shape and restriction structure and closure under type
-formers open.
+at every level. The extension field can now be filled from infinitude
+using `extendsSmallReedyDisplays`. The concrete shape and restriction
+structure and closure under type formers remain open.
 
 Run `lake env lean tests/OrdinalHierarchy.lean` from `Bridge`.
 At height two the test chooses ℵ₀ and the successor cardinal of
