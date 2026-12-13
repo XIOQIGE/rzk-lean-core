@@ -272,6 +272,25 @@ def verifier : DeclarationVerifier Certificate Valid where
     obtain ⟨p, _, rfl⟩ := Option.map_eq_some_iff.mp h
     exact p.property
 
+/-- A verified footprint combines the actual tree replay with the schema
+references in the proof ledger, preserving the conversion ledger verbatim. -/
+theorem verifier_replay {prior : List CheckedDeclaration} {d : DeclarationInstance}
+    {c : Certificate} {fp : DeclarationFootprint}
+    (ok : verifier.verify prior d c = some fp) :
+    ∃ res args, replay d.instanceData.limits prior false d.instanceData.judgment c.tree = some res ∧
+      checkSchemaReferences prior d d.instanceData.args c.schemaReferences = some args ∧
+      fp = {res.footprint with proofDeps := res.footprint.proofDeps.append args} := by
+  obtain ⟨p, h, rfl⟩ := Option.map_eq_some_iff.mp ok
+  unfold entry at h
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨a, ha, h⟩ := Option.bind_eq_some_iff.mp h
+  dsimp only at h
+  split at h
+  · cases h
+    exact ⟨r, a, hr, ha, rfl⟩
+  · contradiction
+
 abbrev run := checkDeclarations verifier
 
 def atKey (k : DeclarationKey) : UniverseLimits :=

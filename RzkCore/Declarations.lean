@@ -282,6 +282,73 @@ theorem checkDeclarations_sound {Cert : Type} {Valid} (verifier : DeclarationVer
     (h : checkDeclarations verifier allowed inputs = some output) : CheckedHistory Valid allowed output :=
   checkFrom_sound verifier .empty h
 
+/-- Newest-first alignment of submissions and checked entries, recording each submitted
+certificate's verification over the checked entries that precede it. -/
+inductive CheckedSubmissions {Cert : Type}
+    {Valid : List CheckedDeclaration → DeclarationInstance → DeclarationFootprint → Prop}
+    (verifier : DeclarationVerifier Cert Valid) :
+    List (DeclarationSubmission Cert) → List CheckedDeclaration → Prop where
+  | nil : CheckedSubmissions verifier [] []
+  | cons {older : List (DeclarationSubmission Cert)} {prior : List CheckedDeclaration}
+      {d : CheckedDeclaration} {cert : Cert} (previous : CheckedSubmissions verifier older prior)
+      (verified : verifier.verify prior d.declaration cert = some d.footprint) :
+      CheckedSubmissions verifier (⟨d.declaration, some cert⟩ :: older) (d :: prior)
+
+private theorem checkOne_submission {Cert : Type} {Valid} (verifier : DeclarationVerifier Cert Valid)
+    {allowed : List ExternalAssumption} {prior : List CheckedDeclaration}
+    {sub : DeclarationSubmission Cert} {d : CheckedDeclaration}
+    (ok : checkOne verifier allowed prior sub = some d) :
+    ∃ cert, sub = ⟨d.declaration, some cert⟩ ∧
+      verifier.verify prior d.declaration cert = some d.footprint := by
+  obtain ⟨declaration, certificate⟩ := sub
+  simp only [checkOne] at ok
+  split at ok
+  next =>
+    cases certificate with
+    | none => simp at ok
+    | some cert =>
+        cases hv : verifier.verify prior declaration cert with
+        | none => simp [hv] at ok
+        | some footprint =>
+            cases ha : assumptionsAuthorized allowed footprint with
+            | false => simp [hv, ha] at ok
+            | true =>
+                cases hp : resolveUses prior footprint.declarations with
+                | none => simp [hv, ha, hp] at ok
+                | some parents =>
+                    simp [hv, ha, hp] at ok
+                    subst d
+                    exact ⟨cert, rfl, hv⟩
+  next => contradiction
+
+private theorem checkFrom_submissions {Cert : Type} {Valid} (verifier : DeclarationVerifier Cert Valid)
+    {allowed : List ExternalAssumption} {prior ds : List CheckedDeclaration}
+    {older inputs : List (DeclarationSubmission Cert)}
+    (previous : CheckedSubmissions verifier older prior)
+    (ok : checkFrom verifier allowed prior inputs = some ds) :
+    CheckedSubmissions verifier (inputs.reverse ++ older) ds := by
+  induction inputs generalizing older prior with
+  | nil =>
+      simp [checkFrom] at ok
+      subst ds
+      simpa using previous
+  | cons sub inputs ih =>
+      cases he : checkOne verifier allowed prior sub with
+      | none => simp [checkFrom, he] at ok
+      | some d =>
+          have checked : checkFrom verifier allowed (d :: prior) inputs = some ds := by
+            simpa [checkFrom, he] using ok
+          obtain ⟨cert, rfl, verified⟩ := checkOne_submission verifier he
+          simpa [List.reverse_cons, List.append_assoc] using ih (.cons previous verified) checked
+
+/-- Each checked entry of a successful run aligns with the actual input certificate and the
+prior checked entries used to verify it. -/
+theorem checkDeclarations_submissions {Cert : Type} {Valid} (verifier : DeclarationVerifier Cert Valid)
+    {allowed : List ExternalAssumption} {inputs : List (DeclarationSubmission Cert)} {ds}
+    (ok : checkDeclarations verifier allowed inputs = some ds) :
+    CheckedSubmissions verifier inputs.reverse ds := by
+  simpa using checkFrom_submissions verifier .nil ok
+
 private theorem UsesResolved.parents_mem {earlier : List CheckedDeclaration} {uses : List DeclarationUse}
     {parents : List CheckedDeclaration} (h : UsesResolved earlier uses parents) :
     ∀ d ∈ parents, d ∈ earlier := by
