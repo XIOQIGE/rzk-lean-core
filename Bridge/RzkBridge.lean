@@ -17,6 +17,7 @@ import RzkBridge.VerticalLifting
 import RzkBridge.GeneratorTransport
 import RzkBridge.GeneratorGluing
 import RzkBridge.BisimplexLiftBound
+import RzkBridge.GluingBound
 import RzkBridge.OrdinalExtension
 import RzkBridge.OrdinalLift
 import RzkBridge.OrdinalBound
