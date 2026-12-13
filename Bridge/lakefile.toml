@@ -9,7 +9,7 @@ path = ".."
 [[require]]
 name = "lean-formalizations"
 git = "https://github.com/higher-category-formalization/lean-formalizations"
-rev = "0bb42177c82e871c4fb893f1091acb0057179442"
+rev = "db44b88b44d9e2020a6b55a57e3ff26b874a93ab"
 
 [[lean_lib]]
 name = "RzkBridge"
