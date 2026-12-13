@@ -603,3 +603,23 @@ Run `lake env lean -DwarningAsError=true tests/HorizontalRestriction.lean`
 from `Bridge`. A horizontal vertex gives a proper face. A vertical vertex
 in the simplicial interval fails the reflection condition. Failure of
 that sufficient condition alone does not decide relative fibrancy.
+
+## Prescribing values on a covered union
+
+[BoundaryCover](RzkBridge/BoundaryCover.lean) starts with two
+subobjects covering a union U in each bidegree and their pullback
+intersection. This gives a pushout. For a display over Γ, two
+prescriptions over the pieces glue uniquely on U precisely when
+their restrictions to the intersection agree.
+
+Over any test of Γ, a section satisfies the glued prescription exactly
+when it satisfies both local prescriptions. The proof checks each
+bisimplex separately, so a test need not factor through a single piece.
+Precomposition acts on the same underlying section. For a horizontal
+union the correspondence uses the actual small relative Reedy display.
+Existence of the boundary on U does not imply existence of a section
+over all of Γ.
+
+Run `lake env lean -DwarningAsError=true tests/BoundaryCover.lean`
+from `Bridge`. Two faces cover {0, 1, 2} and meet at 0. Changing just
+the prescribed value at 0 on one side prevents any gluing.

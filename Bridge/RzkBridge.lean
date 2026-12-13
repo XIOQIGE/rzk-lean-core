@@ -37,3 +37,4 @@ import RzkBridge.OrdinalSigma
 import RzkBridge.OrdinalPairs
 import RzkBridge.TypedBoundary
 import RzkBridge.HorizontalRestriction
+import RzkBridge.BoundaryCover
