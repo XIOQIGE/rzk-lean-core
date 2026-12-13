@@ -92,6 +92,16 @@ private theorem Typed.applyPi (R : D.Laws L.height) (hf : E.Typed Γ t (.pi A B)
   rw [E.appVal, E.single]
   exact R.applyPi f (ha s)
 
+private theorem Typed.applyShape (R : D.Laws L.height) {J : Cube} {φ : Tope} {r : CubeTerm}
+    (sorted : CubeTyping Γ.cubes r J) (hf : E.Typed Γ t (.shapePi J φ A))
+    (h : TopeEntails Γ.cubes Γ.topes (φ.subst (.single sorted))) :
+    E.Typed Γ (.shapeApp t r) (A.substCube (.single sorted)) := by
+  intro ρ s
+  have f := hf s
+  rw [E.prodVal] at f
+  rw [E.atVal, E.cubeSub]
+  exact R.applyShape f ⟨E.sorted s sorted, (E.guardSub ρ sorted φ).mp (E.entails s h)⟩
+
 private theorem Typed.restrict (R : D.Laws L.height) {φ : Tope}
     (h : E.Typed Γ t A) (e : E.Same (Γ.withFace φ) t a) :
     E.Typed Γ t (.restrict A φ a) := by
@@ -216,12 +226,7 @@ theorem fundamental (E : Evaluation D L) (R : D.Laws L.height)
     rw [E.absVal, E.prodVal]
     exact R.introShape h.1.2 ⟨E.shapeFamily ρ _, fun _ hx => h.2 (E.guard s hx)⟩
       ⟨E.shapeFamily ρ _, fun _ hx => hf (E.guard s hx)⟩
-  | @shapeApp _ _ _ _ _ _ sorted _ h hf =>
-    intro ρ s
-    have f := hf s
-    rw [E.prodVal] at f
-    rw [E.atVal, E.cubeSub]
-    exact R.applyShape f ⟨E.sorted s sorted, (E.guardSub ρ sorted _).mp (E.entails s h)⟩
+  | shapeApp sorted _ h hf => exact hf.applyShape R sorted h
   | @shapeBeta _ _ _ _ _ _ _ sorted _ _ _ h _ hA hf =>
     constructor
     · intro ρ s
@@ -437,14 +442,13 @@ theorem fundamental (E : Evaluation D L) (R : D.Laws L.height)
     exact C.shape hA.1.2 ⟨E.shapeFamily ρ A, fun _ hx => hA.2 (E.guard s hx)⟩ u v
       (C.applyCube (f := f) (g := g) (J := J) (φ := φ) e.2 s)
   | shapeAppCongr sorted _ h e =>
-    constructor
-    · intro ρ s
-      have f := e.1 s
-      rw [E.prodVal] at f
-      rw [E.atVal, E.cubeSub]
-      exact R.applyShape f ⟨E.sorted s sorted, (E.guardSub ρ sorted _).mp (E.entails s h)⟩
-    · intro ρ s
-      rw [E.atVal, E.atVal, e.2 s]
+    refine ⟨Typed.applyShape R sorted e.1 h, ?_⟩
+    intro ρ s
+    rw [E.atVal, E.atVal, e.2 s]
+  | @shapeAppCongrAt _ _ _ A _ _ _ left right _ _ _ hleft hright eq _ _ hf _ =>
+    refine ⟨hf.applyShape R left hleft, ?_⟩
+    intro ρ s
+    exact (C.shapeAppAt (A := A) left right hleft hright eq s).1
   | forgetCongr _ _ _ _ _ e =>
     constructor
     · intro ρ s

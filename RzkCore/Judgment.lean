@@ -542,6 +542,25 @@ inductive Derivable (limits : UniverseLimits) : Judgment → Prop where
       TopeEntails ctx.cubes ctx.topes (guard.subst (CubeSubst.single sorted)) →
       Derivable limits (.termEq ctx (.shapeApp f arg) (.shapeApp g arg)
         (A.substCube (CubeSubst.single sorted)))
+  /-- Apply one guarded function at locally equal points. Without a conversion
+  the fibers must coincide literally. Otherwise the right application is
+  transported unchanged into the permitted left fiber at the given level.
+  The recursive premise exposes the conversion to derivation induction. -/
+  | shapeAppCongrAt {ctx : Context} {J : Cube} {φ : Tope} {A f : Expr} {r t : CubeTerm}
+      (left : CubeTyping ctx.cubes r J) (right : CubeTyping ctx.cubes t J)
+      (level : Option Level) :
+      φ.checkScope (J :: ctx.cubes) = true →
+      Derivable limits (.hasType ctx f (.shapePi J φ A)) →
+      TopeEntails ctx.cubes ctx.topes (φ.subst (.single left)) →
+      TopeEntails ctx.cubes ctx.topes (φ.subst (.single right)) →
+      TopeEntails ctx.cubes ctx.topes (.eq r t) →
+      (match level with
+       | none => A.substCube (.single right) = A.substCube (.single left)
+       | some _ => (A.substCube (.single left)).transportTarget = true) →
+      (∀ l, level = some l → Derivable limits (.typeEq ctx
+        (A.substCube (.single right)) (A.substCube (.single left)) l)) →
+      Derivable limits (.termEq ctx (.shapeApp f r) (.shapeApp f t)
+        (A.substCube (.single left)))
   /-- Canonical forgetting respects equality in the same restriction. -/
   | forgetCongr {ctx : Context} {A a t u : Expr} {φ : Tope} {l : Level} :
       Derivable limits (.isType ctx A l) →

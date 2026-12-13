@@ -61,6 +61,12 @@ private theorem Derivable.equalityFormation {limits : UniverseLimits} {j : Judgm
   case shapeEta _ hf hg _ _ _ _ _ => exact ⟨hf, hg⟩
   case shapeAppCongr sorted _ onGuard e =>
     exact ⟨.shapeApp sorted e.1 onGuard, .shapeApp sorted e.2 onGuard⟩
+  case shapeAppCongrAt left right level _ fn onLeft onRight _ mode convert _ _ =>
+    refine ⟨.shapeApp left fn onLeft, ?_⟩
+    have hr := Derivable.shapeApp right fn onRight
+    cases level with
+    | none => exact mode ▸ hr
+    | some l => exact .transport hr (convert l rfl) mode
   case forgetCongr hA hR _ _ _ e =>
     exact ⟨.coerceApp (.restrictForget hR) hA e.1, .coerceApp (.restrictForget hR) hA e.2⟩
   case forgetIntro hA hR ht hu _ _ _ _ =>

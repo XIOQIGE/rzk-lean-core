@@ -1,6 +1,7 @@
 import Semantics.CoreSoundness
 import Semantics.Examples.HorizontalInterval
 import RzkCore.Restriction
+import RzkCore.ShapePoints
 
 /-!
 # A consistency check for the integration hypotheses
@@ -255,11 +256,20 @@ private theorem comparison (L : UniverseLimits) : ProductComparison (evaluation 
   sigma := by intros; rfl
   pi := by intros; rfl
   shape := by intros; rfl
+  pointEq := by
+    intro Γ ρ r t J _ _ _ h
+    change holds H ρ (.eq r t) at h
+    exact h
   point := by intros; rfl
   weaken := by intros; rfl
 
 theorem allRules (L : UniverseLimits) : IsSoundModel (interp L) :=
   (presentation L).sound (laws L.height) (comparison L)
+
+/-- Guarded comparisons hold with horizontal interval assignments and terminal ordinary values. -/
+theorem guardedComparison {L : UniverseLimits} {c : FullVerify.ShapePoints.Comparison}
+    (ok : c.Valid L) : (interp L).Valid c.termEqJudgment :=
+  allRules L ok.termEq
 
 private def L : UniverseLimits := ⟨0, fun _ => 0, 2⟩
 private theorem low : L.Allows .zero := ⟨trivial, by decide⟩

@@ -76,6 +76,8 @@ private theorem valid : Comparison.Valid L converted := by
   · exact typed
   · exact formed
 
+example : Derivable L converted.termEqJudgment := valid.termEq
+
 #print axioms valid
 
 end ShapePointParameterTests

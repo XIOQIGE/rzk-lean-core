@@ -92,6 +92,10 @@ private theorem bounds {j : Judgment} (d : Derivable L j) : Bounds j := by
     exact ⟨⟨e.1, by rw [inferCubeType_complete sorted]; rfl⟩,
       ⟨e.2.1, by rw [inferCubeType_complete sorted]; rfl⟩,
       Expr.checkScope_substCube (.single sorted) e.2.2.2⟩
+  case shapeAppCongrAt left right _ _ _ _ _ _ _ _ _ hf =>
+    exact ⟨⟨hf.1, by rw [inferCubeType_complete left]; rfl⟩,
+      ⟨hf.1, by rw [inferCubeType_complete right]; rfl⟩,
+      Expr.checkScope_substCube (.single left) hf.2.2⟩
   case appCongr ha e =>
     exact ⟨⟨e.1, ha.1⟩, ⟨e.2.1, ha.1⟩, Expr.checkScope_substTerm (TermSubst.single_scoped ha.1) e.2.2.2⟩
 

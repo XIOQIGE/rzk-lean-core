@@ -96,6 +96,12 @@ example : i ≠ j := by decide
 
 example : Derivable L (.hasType Γ (.shapeApp (.var 0) j) (fiber i)) := valid.typed.2
 
+-- Both the function and the conversion draw on the checked prefix above.
+example : Derivable L (.termEq Γ (.shapeApp (.var 0) i) (.shapeApp (.var 0) j) (fiber i)) := by
+  have accepted : (check prior request).isSome := by decide_cbv
+  obtain ⟨out, ok⟩ := Option.isSome_iff_exists.mp accepted
+  exact ShapePointReplay.run_termEq ok (FullVerify.run_sound checked).1 (by simp)
+
 -- The proof still names the guarded function when its slot points to the overlap.
 private def firstFunctionSlot := {request with proofSlots := [0]}
 #guard checkSlots prior request.footprint.proofDeps.declarations request.proofSlots
@@ -155,6 +161,7 @@ example (c : Comparison) : (check [] (emptyRequest c)).isSome = true ↔ c.verif
   ShapePointReplay.run_closed_iff [] 2 c
 
 #print axioms ShapePointReplay.run_sound
+#print axioms ShapePointReplay.run_termEq
 #print axioms ShapePointReplay.run_exact
 #print axioms ShapePointReplay.run_supported
 #print axioms ShapePointReplay.run_closed_iff

@@ -10,7 +10,8 @@ application requires invariant transport to the first fiber.
 
 Historical reference examples use the `UniverseCubeT` unification branch
 and `App` at Rzk fbd8b267 and 575d5954. The supported judgments here are
-ordinary application typing and local tope entailment.
+ordinary application typing, local tope entailment and guarded
+application congruence in the left fiber.
 `Semantics.ShapePoints` gives equality of evaluations in the guarded
 display model.
 -/
@@ -130,6 +131,21 @@ theorem Valid.termEq_of_samePoint (ok : Valid L c) (same : c.left = c.right) :
   unfold termEqJudgment
   rw [← same, ok.atLeft]
   exact .shapeAppCongr ok.left ok.fn.termEqRefl ok.onLeft
+
+/-- The certified local point equation compares the two applications
+without changing their syntax. Only a moving fiber needs transport. -/
+theorem Valid.termEq (ok : Valid L c) : Derivable L c.termEqJudgment := by
+  unfold termEqJudgment
+  have fibers := ok.atRight
+  rw [ok.atLeft] at fibers ⊢
+  rcases fibers with same | ⟨target, l, conversion⟩
+  · exact .shapeAppCongrAt ok.left ok.right none ok.scope ok.fn ok.onLeft ok.onRight
+      ok.equal same (by intro _ impossible; contradiction)
+  · refine .shapeAppCongrAt ok.left ok.right (some l) ok.scope ok.fn ok.onLeft ok.onRight
+      ok.equal target ?_
+    intro k h
+    cases h
+    exact conversion
 
 end Comparison
 end RzkCore.FullVerify.ShapePoints
