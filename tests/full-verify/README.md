@@ -469,3 +469,33 @@ introduction demonstrates a separate local level-zero guard on a tree
 whose judgments mention no levels. Its observed height is zero and
 replay requires at least one. Accounting for internal guards and all
 imported proof trees together remains open under #700.
+
+## Local height guards (#1293)
+
+[RuleGuards](../../RzkCore/RuleGuards.lean) keeps the original report
+and appends the local checks in proof-tree order to the judgment levels.
+Repeated and already visible levels are retained. The following table
+identifies the height-sensitive tests of the ordinary plans on this pin.
+
+| Plan | Local levels | Where the test occurs |
+| --- | --- | --- |
+| Unit formation, introduction and η | 0 | `Rule.planAt`, `ConversionRule.plan` |
+| Universe formation | successor of the universe index | `Verify.compile` |
+| Decoding, type and membership lifts, invariant type equality lift | requested level | `Verify.compile`, `ConversionRule.plan` |
+| Π and Σ formation | maximum of the input levels and requested output level | `Verify.binary` |
+| Shape point and match | 1 | `RealizedShape.checkDeclaration` |
+| Local path computation | 1 | `PathData.verify` through `PointData.check` |
+
+Run `lake env lean -DwarningAsError=true tests/full-verify/RuleGuards.lean`
+and the Shape and Path fixtures in this directory. The combined minimum
+for unit introduction is one. Shape and path declarations must also
+accommodate level one.
+
+`inspect_height_iff` characterizes passing the collected level checks at
+fixed arity and valuation. Its proof uses the scope information recovered
+from accepted replay. The correspondence of the table with every plan's
+implementation should be reviewed whenever a rule changes. The theorem
+does not establish successful replay after changing the height. Reference
+keys include an exact height. Their original dependencies and the need
+for support remain in force. Imported proof trees, schema metadata and
+checks outside ordinary replay require their own evidence.
