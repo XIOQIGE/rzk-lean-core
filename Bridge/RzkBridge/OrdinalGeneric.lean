@@ -8,7 +8,8 @@ public import RzkBridge.OrdinalComparison
 
 Local tables glue by assembling the total space of labels. The identity
 on the space of codes gives a generic small relative Reedy fibration.
-The base of that display is not yet known to be Reedy fibrant.
+For ℵ₀ ≤ κ ≤ μ, `ordinalCodes_fibrant` in `GeneratorExtension` proves
+that the base of this display is Reedy fibrant.
 -/
 
 @[expose] public section

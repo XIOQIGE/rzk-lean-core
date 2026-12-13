@@ -1,3 +1,4 @@
+import RzkBridge.GeneratorExtension
 import RzkBridge.OrdinalSections
 import RzkBridge.OrdinalSelected
 import RzkBridge.OrdinalLower
@@ -6,9 +7,9 @@ import Semantics.DecodedUniverses
 /-!
 # Finite stacks of selected ordinal universes
 
-The cardinal gaps are sufficient for the classifiers to be small. The
-extension property is a separate hypothesis at every level. The universe
-operations do not depend on how shapes and restrictions are implemented.
+The cardinal gaps make the lower classifiers small. Infinitude gives
+display extension at every level. The universe operations do not depend
+on how shapes and restrictions are implemented.
 -/
 
 open CategoryTheory Cardinal
@@ -29,6 +30,41 @@ structure OrdinalHierarchy (μ : Cardinal.{u}) (height : ℕ) where
 
 namespace OrdinalHierarchy
 
+/-- Build the selected hierarchy from its size data. The generator
+extension proof applies independently at each level. -/
+def ofBounds {μ : Cardinal.{u}} {height : ℕ} (size : Fin height → Cardinal.{u})
+    (infinite : ∀ i, ℵ₀ ≤ size i) (gap : ∀ {i j}, i < j → 2 ^ size i < size j)
+    (outer : ∀ i, 2 ^ size i < μ) : OrdinalHierarchy μ height where
+  size := size
+  infinite := infinite
+  gap := gap
+  outer := outer
+  extension i := extendsSmallReedyDisplays (infinite i)
+
+/-- An explicit sequence for the classifier size inequalities. These
+bounds carry no assertion of closure under dependent products. -/
+noncomputable def bound : ℕ → Cardinal.{u}
+  | 0 => ℵ₀
+  | n + 1 => Order.succ (2 ^ bound n)
+
+theorem bound_gap {i j : ℕ} (h : i < j) : 2 ^ bound.{u} i < bound j := by
+  have step (n : ℕ) : 2 ^ bound.{u} n < bound (n + 1) := Order.lt_succ _
+  have mono : StrictMono bound.{u} :=
+    strictMono_nat_of_lt_succ fun n => (cantor _).trans (step n)
+  exact (step i).trans_le (mono.monotone h)
+
+/-- Take the first `height` bounds as levels and the next as the common
+ambient bound. This ambient cardinal is outside the stack. -/
+noncomputable def standard (height : ℕ) : OrdinalHierarchy (bound.{u} height) height :=
+  ofBounds (fun i => bound i.val)
+    (fun i => by
+      change bound 0 ≤ bound i.val
+      rcases Nat.eq_zero_or_pos i.val with h | h
+      · rw [h]
+      · exact ((cantor _).trans (bound_gap h)).le)
+    (fun {_ _} h => bound_gap h)
+    (fun i => bound_gap i.isLt)
+
 variable {μ : Cardinal.{u}} {height : ℕ} (H : OrdinalHierarchy μ height)
   {i j k : Fin height} {B D : BisimplicialSet.{u}}
 
@@ -37,6 +73,17 @@ theorem le (i : Fin height) : H.size i ≤ μ :=
 
 theorem mono : Monotone H.size :=
   StrictMono.monotone (fun _ _ h => (cantor _).trans (H.gap h))
+
+/-- The generic display at each level has a fibrant base and classifies
+each small Reedy display over its own base by a cartesian square. -/
+theorem classifier (i : Fin height) :
+    IsReedyFibrant (ordinalCodes (H.size i) μ) ∧
+    ∀ {B : BisimplicialSet.{u}} (A : SmallReedyDisplay B (H.size i)),
+      ∃ (f : B ⟶ ordinalCodes (H.size i) μ) (a : A.total ⟶ (ordinalGeneric (H.size i) μ).total),
+        IsPullback a A.proj (ordinalGeneric (H.size i) μ).proj f := by
+  refine ⟨ordinalCodes_fibrant (H.infinite i) (H.le i), ?_⟩
+  intro B A
+  exact ⟨_, OrdinalCharts.classifies (A := A) (A.ordinalCharts (H.le i))⟩
 
 noncomputable def family (i : Fin height) : OrdinalFamily μ (ordinalCodes (H.size i) μ) :=
   OrdinalFamily.ofCharts (lowerDisplay (H.infinite i) (H.outer i) le_rfl (H.extension i))
@@ -79,6 +126,16 @@ theorem decode_name (T : RealizedTable μ μ B) (h : T.Small (H.size i)) :
     H.decode i (H.name i T h) = T := by
   unfold decode name
   rw [Equiv.apply_symm_apply, ordinalDecode_classify]
+
+/-- Reading the upper-level section for the lower universe gives a
+classifying map for the lower classifier itself over the point. -/
+theorem lower_isPullback (h : i < j) :
+    ∃ a : ordinalCodes (H.size i) μ ⟶ (ordinalGeneric (H.size j) μ).total,
+      IsPullback a (pointContextIsTerminal.from _) (ordinalGeneric (H.size j) μ).proj
+        ((H.family j).sections pointContext (H.lower h pointContext)) := by
+  unfold lower
+  rw [Equiv.apply_symm_apply]
+  exact lowerCode_classifies (H.infinite i) (H.gap h) (H.le j) (H.extension i)
 
 theorem decode_lower (h : i < j) (B : BisimplicialSet.{u}) :
     H.decode j (H.lower h B) = (H.family i).U B := by
