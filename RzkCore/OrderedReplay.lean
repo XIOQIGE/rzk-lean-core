@@ -6,7 +6,7 @@ import RzkCore.PathFamily
 import RzkCore.OrderedShape
 import RzkCore.Named
 import RzkCore.TopeFamily
-import RzkCore.ShapePoints
+import RzkCore.ShapePointReplay
 import RzkCore.ModalApplication
 import RzkCore.ModalTransport
 import RzkCore.MixedCover
@@ -155,6 +155,9 @@ inductive Command (L : UniverseLimits) where
   | transport (a : Modal.Conversion.Transport)
   | topeFamily (a : TopeFamily.Application)
   | shapePoints (c : ShapePoints.Comparison)
+  /-- Check a guarded comparison with references to the ordinary prefix.
+  The local command above continues to require an empty footprint. -/
+  | replayPoints (q : ShapePointReplay.Request)
   | splitConv (s : Mixed.ConvertedSplit)
   | cover (s : Mixed.Cover)
   | convert (tel : Modal.Telescope) (t r A : Modal.Tm) (trace : Modal.Conversion.Trace)
@@ -163,7 +166,7 @@ inductive Command (L : UniverseLimits) where
 def Command.erase : Command L → Option Mixed.Command
   | .declare b => some (.declare b)
   | .use u => some (.use u)
-  | .bottom _ | .discrete _ | .consume _ | .ascribe _ | .transport _ | .topeFamily _ | .shapePoints _
+  | .bottom _ | .discrete _ | .consume _ | .ascribe _ | .transport _ | .topeFamily _ | .shapePoints _ | .replayPoints _
   | .convert .. | .declareShape _ | .useShape _ | .useNamed _ | .declarePaths _ | .declarePath _ | .usePath _
   | .match .. | .declareCubes _ | .useCubes _ | .declareIndexed _ | .useIndexed _ => none
   | .splitConv s => some (.split s.lower)
@@ -179,6 +182,7 @@ def Reports : List (Command L) → Type
   | _ :: cs => Reports cs
 
 inductive Lookup where
+  | replayPoints (proofSlots conversionSlots : List Nat) (footprint : DeclarationFootprint)
   | named (source : DeclarationUse)
   | shape (owner : DeclarationId) (deps : List DeclarationUse × List DeclarationUse)
   | path (slot : Nat) (source entry : DeclarationId) (mode : PointData.Mode)
@@ -195,6 +199,8 @@ def lookups : (cs : List (Command L)) → Reports cs → List Lookup
   | .use u :: cs, rs => .modal u.index u.family u.mode :: lookups cs rs
   | .useCubes u :: cs, rs => .cubes u.index u.family u.mode :: lookups cs rs
   | .useIndexed u :: cs, rs => .indexed u.index u.family u.mode u.argument :: lookups cs rs
+  | .replayPoints q :: cs, rs =>
+    .replayPoints q.proofSlots q.conversionSlots q.footprint :: lookups cs rs
   | .useNamed u :: cs, rs => .named u.source :: lookups cs rs
   | .useShape u :: cs, rs => .shape u.request.owner u.dependencies :: lookups cs rs
   | .usePath u :: cs, rs =>
@@ -209,7 +215,7 @@ def lookups : (cs : List (Command L)) → Reports cs → List Lookup
 
 def Lookup.modalFamily : Lookup → Option DeclarationId
   | .modal _ family _ => some family
-  | .point .. | .cubes .. | .indexed .. | .path .. | .shape .. | .named .. => none
+  | .point .. | .cubes .. | .indexed .. | .path .. | .shape .. | .named .. | .replayPoints .. => none
 
 /-- The point slot numbering stays unchanged when other kinds are installed.
 Their names still occupy one shared namespace. -/
@@ -277,6 +283,9 @@ inductive CheckedAt : Locked.Prefix L → Extra L →
       TopeFamily.Application.Valid L a → CheckedAt p x cs rs → CheckedAt p x (.topeFamily a :: cs) rs
   | shapePoints {p} {x : Extra L} {a : ShapePoints.Comparison} {cs rs} :
       a.Valid L → CheckedAt p x cs rs → CheckedAt p x (.shapePoints a :: cs) rs
+  | replayPoints {p : Locked.Prefix L} {x : Extra L} {q : ShapePointReplay.Request} {cs rs} :
+      (∃ out, ShapePointReplay.run (Shapes.values L) L.height p.ordinary [] q = some out) →
+      CheckedAt p x cs rs → CheckedAt p x (.replayPoints q :: cs) rs
   | splitConv {p} {x : Extra L} {s cs rs} : Mixed.ConvertedSplit.Valid L.height s →
       CheckedAt p x cs rs → CheckedAt p x (.splitConv s :: cs) rs
   | cover {p} {x : Extra L} {s cs rs} : Mixed.Cover.Valid L.height s →
@@ -339,7 +348,8 @@ theorem modalDependencies (cs : List (Command L)) (rs : Reports cs) :
     | «match» => exact ih rs.2
     | use u => exact congrArg (List.cons u.family) (ih rs)
     | declare | declareCubes | useCubes | declareIndexed | useIndexed | declarePaths | declarePath | usePath
-    | declareShape | useShape | useNamed | split | compare | convert | bottom | discrete | consume | ascribe | transport | topeFamily | shapePoints | splitConv | cover => exact ih rs
+    | declareShape | useShape | useNamed | split | compare | convert | bottom | discrete | consume | ascribe | transport
+    | topeFamily | shapePoints | replayPoints | splitConv | cover => exact ih rs
 
 abbrev CubeUse := Nat × DeclarationId × Modal.Mode
 
@@ -362,7 +372,8 @@ theorem cubeDependencies (cs : List (Command L)) (rs : Reports cs) :
     | «match» => exact ih rs.2
     | useCubes u => exact congrArg (List.cons (u.index, u.family, u.mode)) (ih rs)
     | declare | declareCubes | use | declareIndexed | useIndexed | declarePaths | declarePath | usePath
-    | declareShape | useShape | useNamed | split | compare | convert | bottom | discrete | consume | ascribe | transport | topeFamily | shapePoints | splitConv | cover => exact ih rs
+    | declareShape | useShape | useNamed | split | compare | convert | bottom | discrete | consume | ascribe | transport
+    | topeFamily | shapePoints | replayPoints | splitConv | cover => exact ih rs
 
 abbrev IndexedUse := Nat × DeclarationId × Modal.Mode × Modal.Tm
 
@@ -383,7 +394,8 @@ theorem indexedDependencies (cs : List (Command L)) (rs : Reports cs) :
     | «match» => exact ih rs.2
     | useIndexed u => exact congrArg (List.cons (u.index, u.family, u.mode, u.argument)) (ih rs)
     | declare | use | declareCubes | useCubes | declareIndexed | declarePaths | declarePath | usePath
-    | declareShape | useShape | useNamed | split | compare | convert | bottom | discrete | consume | ascribe | transport | topeFamily | shapePoints | splitConv | cover => exact ih rs
+    | declareShape | useShape | useNamed | split | compare | convert | bottom | discrete | consume | ascribe | transport
+    | topeFamily | shapePoints | replayPoints | splitConv | cover => exact ih rs
 
 abbrev PathUse := Nat × DeclarationId × DeclarationId × PointData.Mode
 
@@ -406,7 +418,8 @@ theorem pathDependencies (cs : List (Command L)) (rs : Reports cs) :
       exact congrArg (List.cons (u.index, u.step.signature.data.source, u.entry, u.step.mode)) (ih rs)
     | declare | use | declareCubes | useCubes | declareIndexed | useIndexed
     | declarePaths | declarePath
-    | declareShape | useShape | useNamed | split | compare | convert | bottom | discrete | consume | ascribe | transport | topeFamily | shapePoints | splitConv | cover => exact ih rs
+    | declareShape | useShape | useNamed | split | compare | convert | bottom | discrete | consume | ascribe | transport
+    | topeFamily | shapePoints | replayPoints | splitConv | cover => exact ih rs
 
 abbrev ShapeUse := DeclarationId × List DeclarationUse × List DeclarationUse
 
@@ -427,7 +440,8 @@ theorem namedDependencies (cs : List (Command L)) (rs : Reports cs) :
     | «match» => exact ih rs.2
     | useNamed u => exact congrArg (List.cons u.source) (ih rs)
     | declare | use | declareCubes | useCubes | declareIndexed | useIndexed
-    | declarePaths | declarePath | usePath | declareShape | useShape | split | compare | convert | bottom | discrete | consume | ascribe | transport | topeFamily | shapePoints | splitConv | cover => exact ih rs
+    | declarePaths | declarePath | usePath | declareShape | useShape | split | compare | convert | bottom | discrete | consume | ascribe | transport
+    | topeFamily | shapePoints | replayPoints | splitConv | cover => exact ih rs
 
 def Lookup.shapeUse : Lookup → Option ShapeUse
   | .shape owner deps => some (owner, deps)
@@ -446,7 +460,72 @@ theorem shapeDependencies (cs : List (Command L)) (rs : Reports cs) :
     | «match» => exact ih rs.2
     | useShape u => exact congrArg (List.cons (u.request.owner, u.dependencies)) (ih rs)
     | declare | use | declareCubes | useCubes | declareIndexed | useIndexed
-    | declarePaths | declarePath | usePath | declareShape | useNamed | split | compare | convert | bottom | discrete | consume | ascribe | transport | topeFamily | shapePoints | splitConv | cover => exact ih rs
+    | declarePaths | declarePath | usePath | declareShape | useNamed | split | compare | convert | bottom | discrete | consume | ascribe | transport
+    | topeFamily | shapePoints | replayPoints | splitConv | cover => exact ih rs
+
+/-- Ordinary declarations precede this command stream. Installing a data
+block can change the local data prefix, but preserves its ordinary part. -/
+theorem CheckedAt.replayed {x} (ok : CheckedAt p x cs rs) (q : ShapePointReplay.Request)
+    (mem : Command.replayPoints q ∈ cs) :
+    ∃ out, ShapePointReplay.run (Shapes.values L) L.height p.ordinary [] q = some out ∧
+      out.footprint = q.footprint := by
+  induction ok with
+  | nil => cases mem
+  | declare h _ _ ih =>
+    obtain ⟨_, _, _, _, rfl, _⟩ := Locked.installed h
+    exact ih (by simpa using mem)
+  | replayPoints accepted _ ih =>
+    simp only [List.mem_cons, Command.replayPoints.injEq] at mem
+    rcases mem with rfl | tail
+    · obtain ⟨out, h⟩ := accepted
+      exact ⟨out, h, ShapePointReplay.run_exact h⟩
+    · exact ih tail
+  | use _ _ ih | «match» _ _ _ ih | compare _ _ ih | convert _ _ ih | split _ _ ih
+  | bottom _ _ ih | discrete _ _ ih | consume _ _ ih | ascribe _ _ ih | transport _ _ ih
+  | topeFamily _ _ ih | shapePoints _ _ ih | splitConv _ _ ih | cover _ _ ih
+  | declareCubes _ _ _ ih | useCubes _ _ ih | declareIndexed _ _ _ ih | useIndexed _ _ ih
+  | declareShape _ _ _ ih | useNamed _ _ ih | useShape _ _ ih
+  | declarePaths _ _ _ ih | declarePath _ _ _ ih | usePath _ _ ih =>
+    exact ih (by simpa using mem)
+
+abbrev PointAudit := List Nat × List Nat × DeclarationFootprint
+
+def Lookup.pointAudit : Lookup → Option PointAudit
+  | .replayPoints ps cs fp => some (ps, cs, fp)
+  | _ => none
+
+def Command.pointRequest : Command L → Option ShapePointReplay.Request
+  | .replayPoints q => some q
+  | _ => none
+
+/-- Read the actual footprint produced by replay at the given prefix. -/
+def pointAuditAt (L : UniverseLimits) (ds : List CheckedDeclaration)
+    (q : ShapePointReplay.Request) : Option PointAudit :=
+  (ShapePointReplay.run (Shapes.values L) L.height ds [] q).map fun out =>
+    (q.proofSlots, q.conversionSlots, out.footprint)
+
+/-- Every audit entry comes from a successful replay. Keeping one entry
+per command preserves order, repeated uses and both dependency ledgers. -/
+theorem CheckedAt.pointDependencies {x} (ok : CheckedAt p x cs rs) :
+    (cs.filterMap Command.pointRequest).map (pointAuditAt L p.ordinary) =
+      ((lookups cs rs).filterMap Lookup.pointAudit).map some := by
+  induction ok with
+  | nil => rfl
+  | declare h _ _ ih =>
+    obtain ⟨_, _, _, _, rfl, _⟩ := Locked.installed h
+    exact ih
+  | @replayPoints p _ q cs rs accepted _ ih =>
+    obtain ⟨out, h⟩ := accepted
+    change pointAuditAt L p.ordinary q :: _ =
+      some (q.proofSlots, q.conversionSlots, q.footprint) :: _
+    rw [pointAuditAt, h, Option.map_some, ShapePointReplay.run_exact h]
+    exact congrArg (List.cons _) ih
+  | use _ _ ih | «match» _ _ _ ih | compare _ _ ih | convert _ _ ih | split _ _ ih
+  | bottom _ _ ih | discrete _ _ ih | consume _ _ ih | ascribe _ _ ih | transport _ _ ih
+  | topeFamily _ _ ih | shapePoints _ _ ih | splitConv _ _ ih | cover _ _ ih
+  | declareCubes _ _ _ ih | useCubes _ _ ih | declareIndexed _ _ _ ih | useIndexed _ _ ih
+  | declareShape _ _ _ ih | useNamed _ _ ih | useShape _ _ ih
+  | declarePaths _ _ _ ih | declarePath _ _ _ ih | usePath _ _ ih => exact ih
 
 theorem CheckedAt.namedTerms {x} (ok : CheckedAt p x cs rs)
     (history : ∀ d ∈ p.ordinary, Proven d) (u : Named.Use) (mem : Command.useNamed u ∈ cs) :
@@ -458,7 +537,7 @@ theorem CheckedAt.namedTerms {x} (ok : CheckedAt p x cs rs)
     exact ih history (by simpa using mem)
   | use _ _ ih | «match» _ _ _ ih | compare _ _ ih | convert _ _ ih | split _ _ ih
   | bottom _ _ ih | discrete _ _ ih | consume _ _ ih | ascribe _ _ ih | transport _ _ ih
-  | topeFamily _ _ ih | shapePoints _ _ ih | splitConv _ _ ih | cover _ _ ih
+  | topeFamily _ _ ih | shapePoints _ _ ih | replayPoints _ _ ih | splitConv _ _ ih | cover _ _ ih
   | declareCubes _ _ _ ih | useCubes _ _ ih
   | declareIndexed _ _ _ ih | useIndexed _ _ ih
   | declareShape _ _ _ ih | useShape _ _ ih | declarePaths _ _ _ ih | declarePath _ _ _ ih | usePath _ _ ih =>
@@ -479,7 +558,7 @@ theorem CheckedAt.shapeTerms {x} (ok : CheckedAt p x cs rs)
     exact ih history (by simpa using mem)
   | use _ _ ih | «match» _ _ _ ih | compare _ _ ih | convert _ _ ih | split _ _ ih
   | bottom _ _ ih | discrete _ _ ih | consume _ _ ih | ascribe _ _ ih | transport _ _ ih
-  | topeFamily _ _ ih | shapePoints _ _ ih | splitConv _ _ ih | cover _ _ ih
+  | topeFamily _ _ ih | shapePoints _ _ ih | replayPoints _ _ ih | splitConv _ _ ih | cover _ _ ih
   | declareCubes _ _ _ ih | useCubes _ _ ih
   | declareIndexed _ _ _ ih | useIndexed _ _ ih
   | declareShape _ _ _ ih | useNamed _ _ ih | declarePaths _ _ _ ih | declarePath _ _ _ ih | usePath _ _ ih =>
@@ -498,7 +577,7 @@ theorem CheckedAt.pathTerms {x} (ok : CheckedAt p x cs rs) (u : Paths.Use)
   | nil => cases mem
   | declare _ _ _ ih | use _ _ ih | «match» _ _ _ ih | compare _ _ ih | convert _ _ ih | split _ _ ih
   | bottom _ _ ih | discrete _ _ ih | consume _ _ ih | ascribe _ _ ih | transport _ _ ih
-  | topeFamily _ _ ih | shapePoints _ _ ih | splitConv _ _ ih | cover _ _ ih
+  | topeFamily _ _ ih | shapePoints _ _ ih | replayPoints _ _ ih | splitConv _ _ ih | cover _ _ ih
   | declareCubes _ _ _ ih | useCubes _ _ ih
   | declareIndexed _ _ _ ih | useIndexed _ _ ih
   | declareShape _ _ _ ih | useNamed _ _ ih | useShape _ _ ih
@@ -526,7 +605,7 @@ theorem CheckedAt.project {x} (ok : CheckedAt p x cs rs) :
     obtain ⟨_, valid⟩ := h.guards.checked
     exact .split valid ih
   | bottom _ _ ih | discrete _ _ ih | consume _ _ ih | ascribe _ _ ih | transport _ _ ih
-  | topeFamily _ _ ih | shapePoints _ _ ih | convert _ _ ih => exact ih
+  | topeFamily _ _ ih | shapePoints _ _ ih | replayPoints _ _ ih | convert _ _ ih => exact ih
   | compare h _ ih =>
     obtain ⟨_, context, cmp, left, right, bound⟩ := Locked.compare_sound h
     exact .compare context cmp left right bound ih
@@ -552,7 +631,7 @@ theorem CheckedAt.localValid {x} (ok : CheckedAt p x cs rs) :
     ∀ c ∈ cs, Command.localValid c := by
   induction ok with
   | nil => simp
-  | declare _ _ _ ih | use _ _ ih | «match» _ _ _ ih | compare _ _ ih
+  | declare _ _ _ ih | use _ _ ih | «match» _ _ _ ih | compare _ _ ih | replayPoints _ _ ih
   | declareCubes _ _ _ ih | useCubes _ _ ih
   | declareIndexed _ _ _ ih | useIndexed _ _ ih
   | declareShape _ _ _ ih | useNamed _ _ ih | useShape _ _ ih
@@ -715,6 +794,12 @@ def executeAt (p : Locked.Prefix L) (x : Extra L) :
       let tail ← executeAt p x cs
       return ⟨tail.val, .topeFamily (TopeFamily.Application.verify_sound ok) tail.property⟩
     else throw .topeFamily
+  | .replayPoints q :: cs => do
+    match ok : ShapePointReplay.run (Shapes.values L) L.height p.ordinary [] q with
+    | none => throw .shapePoints
+    | some out =>
+      let tail ← executeAt p x cs
+      return ⟨tail.val, .replayPoints ⟨out, ok⟩ tail.property⟩
   | .shapePoints a :: cs => do
     if ok : a.verify L then
       let tail ← executeAt p x cs
@@ -792,6 +877,27 @@ theorem Sound.shapePointTerms {inputs ds} (ok : Sound inputs cs ds rs)
     Derivable L (.hasType a.ctx (.shapeApp a.fn a.left) a.result) ∧
     Derivable L (.hasType a.ctx (.shapeApp a.fn a.right) a.result) :=
   (ok.ordered.shapePointChecks mem).typed
+
+theorem Sound.shapePointEquality {inputs ds} (ok : Sound inputs cs ds rs)
+    (a : ShapePoints.Comparison) (mem : Command.shapePoints a ∈ cs) :
+    Derivable L a.termEqJudgment :=
+  (ok.ordered.shapePointChecks mem).termEq
+
+/-- The ordered runner checks its ordinary submissions with no external
+authorization. It uses the same finite valuation as named shape lookups. -/
+theorem Sound.replayPointEquality {inputs ds} (ok : Sound inputs cs ds rs)
+    (q : ShapePointReplay.Request) (mem : Command.replayPoints q ∈ cs) :
+    Derivable (Shapes.bounds L) q.comparison.termEqJudgment := by
+  obtain ⟨_, replay, _⟩ := ok.ordered.replayed q mem
+  exact ShapePointReplay.run_termEq replay ok.history (by simp)
+
+theorem Sound.replayPointTerms {inputs ds} (ok : Sound inputs cs ds rs)
+    (q : ShapePointReplay.Request) (mem : Command.replayPoints q ∈ cs) :
+    Derivable (Shapes.bounds L) (.hasType q.comparison.ctx
+      (.shapeApp q.comparison.fn q.comparison.left) q.comparison.result) ∧
+    Derivable (Shapes.bounds L) (.hasType q.comparison.ctx
+      (.shapeApp q.comparison.fn q.comparison.right) q.comparison.result) :=
+  (ok.replayPointEquality q mem).termEqTyped
 
 theorem Sound.shapeTerms {inputs ds} (ok : Sound inputs cs ds rs)
     (u : Shapes.Use) (mem : Command.useShape u ∈ cs) : Derivable (Shapes.bounds L) u.goal :=

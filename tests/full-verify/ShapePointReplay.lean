@@ -1,4 +1,4 @@
-import RzkCore.ShapePointReplay
+import RzkCore.OrderedReplay
 
 open RzkCore RzkCore.FullVerify RzkCore.FullVerify.ShapePoints
 
@@ -32,10 +32,15 @@ private def functionProof := core (.var 0 product) [context]
 private def forward := TopeCert.eqTrans j (.assume 1) (.assume 0)
 private def backward := TopeCert.eqTrans i (.eqSymm (.assume 1)) (.assume 0)
 
-private def fiberProof (overlapTyping : Proof) :=
+private def restrictionEquality (carrierEquality overlapEquality : Proof) :=
   conversion (.restrictCongr .unitType .unitType .unit .unit (face j) (face i) .zero forward backward)
-    [formFiber j context, formFiber i context, conversion (.typeRefl .unitType .zero) [unitType context],
-     conversion (.termRefl .unit .unitType) [overlapTyping]]
+    [formFiber j context, formFiber i context, carrierEquality, overlapEquality]
+
+private def overlapRefl (typing : Proof) := conversion (.termRefl .unit .unitType) [typing]
+
+private def fiberProof (overlapTyping : Proof) :=
+  restrictionEquality (conversion (.typeRefl .unitType .zero) [unitType context])
+    (overlapRefl overlapTyping)
 
 private def declaration (name : String) (judgment : Judgment) : DeclarationInstance :=
   ⟨⟨"local", "test", "tests/full-verify/ShapePointReplay.lean", [], name⟩, [],
@@ -86,8 +91,9 @@ private def ledgers (fp : DeclarationFootprint) :=
 #guard (check prior request).map (fun out => ledgers out.footprint) =
   some ([useOf function], [], [useOf overlap], [])
 
+private theorem accepted : (check prior request).isSome := by decide_cbv
+
 private theorem valid : comparison.Valid L := by
-  have accepted : (check prior request).isSome := by decide_cbv
   obtain ⟨out, ok⟩ := Option.isSome_iff_exists.mp accepted
   exact ShapePointReplay.run_sound ok (FullVerify.run_sound checked).1 (by simp)
 
@@ -98,7 +104,6 @@ example : Derivable L (.hasType Γ (.shapeApp (.var 0) j) (fiber i)) := valid.ty
 
 -- Both the function and the conversion draw on the checked prefix above.
 example : Derivable L (.termEq Γ (.shapeApp (.var 0) i) (.shapeApp (.var 0) j) (fiber i)) := by
-  have accepted : (check prior request).isSome := by decide_cbv
   obtain ⟨out, ok⟩ := Option.isSome_iff_exists.mp accepted
   exact ShapePointReplay.run_termEq ok (FullVerify.run_sound checked).1 (by simp)
 
@@ -160,11 +165,88 @@ private def constant : Comparison :=
 example (c : Comparison) : (check [] (emptyRequest c)).isSome = true ↔ c.verify L = true :=
   ShapePointReplay.run_closed_iff [] 2 c
 
+private def diagnostic (history : PointReplay.History) (q : Request) : Option Ordered.Error :=
+  match Ordered.run (L := L) history [.replayPoints q] with
+  | .ok _ => none
+  | .error err => some err
+
+-- Each dependency check keeps the same two guarded arguments.
+#guard diagnostic inputs request = none
+#guard diagnostic inputs firstFunctionSlot = some .shapePoints
+#guard diagnostic inputs {request with conversionSlots := [1]} = some .shapePoints
+#guard diagnostic inputs omitted = some .shapePoints
+#guard diagnostic functionOnly firstFunctionSlot = some .shapePoints
+#guard diagnostic functionOnly
+  (withoutClaimedConversion {firstFunctionSlot with comparison := inline}) = none
+
+private def misclassified : Request :=
+  { omitted with
+    footprint := ⟨⟨[useOf function, useOf overlap], []⟩, ⟨[], []⟩⟩,
+    proofSlots := [1, 0] }
+#guard checkSlots prior misclassified.footprint.proofDeps.declarations misclassified.proofSlots
+#guard diagnostic inputs misclassified = some .shapePoints
+
+private def carrier := declaration "carrier-formation" (.isType Γ .unitType .zero)
+private def auditInputs := inputs ++ [submit carrier (unitType context)]
+private def repeatedConversion :=
+  restrictionEquality (conversion (.typeRefl .unitType .zero) [ref carrier])
+    (conversion (.termTrans .unit .unit .unit .unitType)
+      [overlapRefl (ref overlap), overlapRefl (ref overlap)])
+private def audited : Request :=
+  { comparison := {comparison with conversion := some (.zero, repeatedConversion)},
+    footprint := ⟨⟨[useOf function], []⟩, ⟨[useOf carrier, useOf overlap, useOf overlap], []⟩⟩,
+    proofSlots := [2], conversionSlots := [0, 1, 1] }
+
+private def pointId : DeclarationId := ⟨"local", "test", "point", [], "Point"⟩
+private def point : Locked.Block :=
+  ⟨⟨pointId, 0, false, [⟨"pt", [], ⟨[], none⟩⟩]⟩, [], [[]]⟩
+private def pointUse : Locked.Use :=
+  ⟨0, pointId, .sharp, [(.sharp, .var 1)],
+    ⟨.var 0, .constant .unitType, [⟨"pt", [], .unit⟩], .unitType⟩⟩
+private def program : List (Ordered.Command L) :=
+  [.replayPoints audited, .declare point, .use pointUse, .shapePoints closed,
+    .replayPoints {request with proofSlots := [2], conversionSlots := [1]}]
+
+-- The modal lookup stays between the two replay reports, and the first retains both overlap uses.
+#guard (Ordered.run auditInputs program).toOption.map (fun (_, rs) => Ordered.lookups program rs) =
+  some [.replayPoints [2] [0, 1, 1]
+      ⟨⟨[useOf function], []⟩, ⟨[useOf carrier, useOf overlap, useOf overlap], []⟩⟩,
+    .modal 0 pointId .sharp,
+    .replayPoints [2] [1] ⟨⟨[useOf function], []⟩, ⟨[useOf overlap], []⟩⟩]
+
+private theorem runSingle {bounds : UniverseLimits} {history : PointReplay.History}
+    {ds : List CheckedDeclaration} {q : Request} {out}
+    (checkedPrefix : FullVerify.run [] history = some ds)
+    (replay : ShapePointReplay.run (Shapes.values bounds) bounds.height ds [] q = some out) :
+    Ordered.run history [Ordered.Command.replayPoints (L := bounds) q] = .ok (ds, ()) := by
+  simp only [Ordered.run, checkedPrefix, Ordered.execute, Ordered.executeWith, Ordered.executeAt]
+  split
+  · rename_i missing
+    rw [missing] at replay
+    cases replay
+  · rfl
+
+private theorem orderedRun :
+    Ordered.run inputs [Ordered.Command.replayPoints (L := L) request] = .ok (prior, ()) := by
+  obtain ⟨out, replayOk⟩ := Option.isSome_iff_exists.mp accepted
+  have replay : ShapePointReplay.run (Shapes.values L) L.height prior [] request = some out := replayOk
+  exact runSingle checked replay
+
+private theorem orderedComparison :
+    Derivable L (.hasType Γ (.shapeApp (.var 0) i) (fiber i)) ∧
+    Derivable L (.hasType Γ (.shapeApp (.var 0) j) (fiber i)) ∧
+    Derivable L (.termEq Γ (.shapeApp (.var 0) i) (.shapeApp (.var 0) j) (fiber i)) := by
+  have sound := Ordered.run_sound orderedRun
+  have member : Ordered.Command.replayPoints (L := L) request ∈ [.replayPoints request] := .head _
+  obtain ⟨left, right⟩ := sound.replayPointTerms request member
+  exact ⟨left, right, sound.replayPointEquality request member⟩
+
 #print axioms ShapePointReplay.run_sound
 #print axioms ShapePointReplay.run_termEq
 #print axioms ShapePointReplay.run_exact
 #print axioms ShapePointReplay.run_supported
 #print axioms ShapePointReplay.run_closed_iff
 #print axioms valid
+#print axioms orderedComparison
 
 end ShapePointReplayTests

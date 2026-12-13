@@ -90,8 +90,8 @@ both guards, local point equality and the result fiber. In the
 [dependent example](point-fiber.rzk) the two fibers differ syntactically.
 Moving the second application into the first fiber requires a checked
 type equality in that direction. [An unavailable guard](point-unavailable.rzk)
-fails earlier and counts only as a guard test. The ordered command adds
-no history lookups. Its result gives both typing derivations and
+fails earlier and counts only as a guard test. The original ordered command
+`shapePoints` adds no history lookups. Its result gives both typing derivations and
 `Comparison.Valid.termEq` gives the exact kernel equality. The
 executable checker and its certificate syntax are unchanged.
 
@@ -206,9 +206,37 @@ Moving the comparison before that declaration prevents replay.
 Deleting its entry from the report fails even with both declarations
 available. Neither test changes the two points.
 
-The ordered command still uses local verification. Its future caller
-must supply the prefix at the command, preserve the two dependency
-lists in the audit and discharge the history and external premises.
-`run_termEq` projects the equality with the very same history and
-external premises. Source elaboration and transfer to the intended
-Reedy model remain open.
+`run_termEq` projects the equality with the same checked history and
+external premises.
+
+### Ordered comparisons
+
+[Hub #1270](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1270)
+connects the adapter to [OrderedReplay](../../RzkCore/OrderedReplay.lean).
+The two commands have distinct input contracts.
+
+* `shapePoints` still uses local verification. Its equality is
+  `Sound.shapePointEquality` at the supplied limits.
+* `replayPoints` checks a request against the ordinary prefix visible
+  at that command. `Ordered.run` checks the ordinary declarations first,
+  then runs commands with **no external authorization**. Installing a
+  modal block preserves the ordinary prefix. An ordinary declaration
+  missing from that prefix cannot be supplied by a later command.
+  The request uses `Shapes.values L` and `L.height`. As for named shape
+  lookups, `Shapes.bounds L` retains the arity, height and all in-range
+  values, extending the finite valuation by zero outside the arity.
+
+`CheckedAt.replayed` recovers successful replay and equality of the
+submitted and computed footprints. `CheckedAt.pointDependencies`
+compares actual replay results with the ordered lookup audit, including
+declaration slots and both assumption lists. For an accepted run every
+entry succeeds. A repeated request gives a second entry. The fixture
+interleaves two comparisons with a modal installation and lookup and
+a closed comparison. The first conversion uses one declaration twice.
+A stale slot, missing declaration, omitted or misclassified dependency,
+or unauthorized assumption fails at the comparison.
+
+`Sound.replayPointEquality` and `Sound.replayPointTerms` give the exact
+equality and both endpoint typings at the left fiber. No kernel rule
+changes here. Interleaving new ordinary declarations within this stream,
+source elaboration and transfer to the intended Reedy model remain open.
