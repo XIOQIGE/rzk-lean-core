@@ -9,4 +9,7 @@ import Semantics
 #print axioms Semantics.Initial.Presentation.pullCube
 #print axioms Semantics.Initial.Presentation.pullTermEq
 #print axioms Semantics.Initial.Presentation.pullCubeEq
+#print axioms Semantics.Initial.ProductComparison.shapeAppAt
+#print axioms Semantics.Initial.Presentation.shapePoints
+#print axioms Semantics.Examples.Initial.guardedComparison
 #print axioms Semantics.Examples.Initial.allRules

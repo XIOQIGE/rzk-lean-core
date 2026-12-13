@@ -1,5 +1,7 @@
 import RzkCore.ShapePoints
 import Semantics.ShapeProducts
+import Semantics.CoreSoundness
+import Semantics.SectionValues
 
 /-!
 # Evaluating a guarded product at locally equal arguments
@@ -8,7 +10,10 @@ The checked equation between cube arguments makes the maps to the
 guarded context identical over the given faces. Consequently one
 section of a guarded product gives identical evaluations there,
 including when the display depends on the argument. The display and
-section are inputs to the equality theorem.
+section are inputs to the display theorem.
+
+The separate presentation theorem below interprets the actual syntax
+using one evaluation. It requires the comparison laws for that model.
 -/
 
 namespace Semantics.RestrictionModel
@@ -59,3 +64,47 @@ theorem shapePoints_applyAt (xlaws : X.IsDiagram)
   applyAt_congr _ _ b _ _ (guardedTerm_eq ok D ρ)
 
 end Semantics.RestrictionModel
+
+namespace Semantics.Initial.Presentation
+
+open RzkCore RzkCore.FullVerify.ShapePoints
+
+variable {L : UniverseLimits} {D : Operations} {M : CCTTWithShapes}
+  {I : PartialInterpretation M L} {E : Evaluation D L} {c : Comparison}
+
+/-- Interpret the two actual applications in their native fibers. The
+right section transports to the left one along every identification of
+the interpreted fibers, including the checked conversion when present.
+This uses a presentation of the same evaluation throughout. -/
+theorem shapePoints (P : Presentation I E) (R : D.Laws L.height) (C : ProductComparison E)
+    (ok : c.Valid L) :
+    I.ContextReady c.ctx (P.ctx c.ctx) ∧
+    ∃ A B, I.interpType c.ctx (P.ctx c.ctx) c.result = some A ∧
+      I.interpType c.ctx (P.ctx c.ctx) (c.fiber.substCube (.single ok.right)) = some B ∧
+      B = A ∧ ∃ a b,
+        I.TermDenotes c.ctx (P.ctx c.ctx) A (.shapeApp c.fn c.left) a ∧
+        I.TermDenotes c.ctx (P.ctx c.ctx) B (.shapeApp c.fn c.right) b ∧
+        ∀ e : B = A, b.transport e = a := by
+  have left : E.Typed c.ctx (.shapeApp c.fn c.left) c.result := E.fundamental R C ok.typed.1
+  have right : E.Typed c.ctx (.shapeApp c.fn c.right) (c.fiber.substCube (.single ok.right)) :=
+    E.fundamental R C (.shapeApp ok.right ok.fn ok.onRight)
+  have fibers : E.Same c.ctx (c.fiber.substCube (.single ok.right)) c.result := by
+    rcases ok.atRight with same | ⟨_, _, conv⟩
+    · rw [same]
+      exact fun {_} _ => rfl
+    · exact (E.fundamental R C conv).2
+  have apps : E.Same c.ctx (.shapeApp c.fn c.left) (.shapeApp c.fn c.right) :=
+    fun {_} s => (C.shapeAppAt (A := c.fiber) (f := c.fn) ok.left ok.right
+      ok.onLeft ok.onRight ok.equal s).1
+  obtain ⟨a, ha⟩ := P.realize (E.trace c.ctx (.shapeApp c.fn c.left))
+    (E.trace c.ctx c.result) (fun ρ => left ρ.property)
+  obtain ⟨b, hb⟩ := P.realize (E.trace c.ctx (.shapeApp c.fn c.right))
+    (E.trace c.ctx (c.fiber.substCube (.single ok.right))) (fun ρ => right ρ.property)
+  refine ⟨⟨P.context _ ok.checkedContext.checkScope, ok.checkedContext, P.depth _⟩,
+    _, _, P.types _ _, P.types _ _, congrArg (P.ty c.ctx) fibers.trace_eq,
+    a, b, P.other _ a (by intro i h; cases h) ha, P.other _ b (by intro i h; cases h) hb, ?_⟩
+  intro e
+  apply I.values.faithful
+  rw [I.values.encode_transport, hb, ha, apps.trace_eq]
+
+end Semantics.Initial.Presentation

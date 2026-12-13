@@ -63,6 +63,14 @@ proves `IsSoundModel I` given the following additional data.
   with the same projections. The new hypothesis rules these out.
   An identity proof between applications cannot be passed as a judgmental
   equality. The original FunExt assumption remains a separate obligation.
+* `ProductComparison.pointEq` requires a true equality of sorted
+  points at a satisfying assignment to identify their point values.
+  The earlier entailment law produces a true face. It does not by
+  itself relate that truth to the point evaluator. For example, one
+  could evaluate points in two coordinates while testing faces only
+  on the first. In the horizontal interval example the definition of
+  equality of points gives this law directly. Application and dependent
+  fiber agreement then follow from the value and substitution equations.
 * `Presentation` realizes evaluation in the given split category. A trace
   is a function on satisfying assignments. The context interpreter must
   succeed on scoped contexts with the right telescope depth. Types factor

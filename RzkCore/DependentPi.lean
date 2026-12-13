@@ -410,6 +410,26 @@ private theorem Derivable.reindexTerms {limits : UniverseLimits} (action : TermA
         ((A.substCube (CubeSubst.single sorted)).substTerm ctx.cubes τ))
       exact (Expr.substCube_single_after_term sorted A τ).symm ▸
         Derivable.shapeAppCongr (ctx := ctx.retype Δ) sorted (ih map) hφ
+  | @shapeAppCongrAt ctx J φ A f r t left right level hscope _ hleft hright heq same _ ihf ihEq =>
+      change action.map ctx Δ τ at map
+      change Derivable limits (.termEq (ctx.retype Δ)
+        (.shapeApp (f.substTerm ctx.cubes τ) r) (.shapeApp (f.substTerm ctx.cubes τ) t)
+        ((A.substCube (CubeSubst.single left)).substTerm ctx.cubes τ))
+      rw [Expr.substCube_single_after_term left A τ]
+      refine Derivable.shapeAppCongrAt (ctx := ctx.retype Δ) left right level
+        hscope (ihf map) hleft hright heq ?_ ?_
+      · cases level with
+        | none =>
+            erw [← Expr.substCube_single_after_term right A τ,
+              ← Expr.substCube_single_after_term left A τ]
+            exact congrArg (fun C => C.substTerm ctx.cubes τ) same
+        | some _ =>
+            erw [← Expr.substCube_single_after_term left A τ]
+            exact Expr.transportTarget_substTerm same ctx.cubes τ
+      · intro l hl
+        erw [← Expr.substCube_single_after_term right A τ,
+          ← Expr.substCube_single_after_term left A τ]
+        exact ihEq l hl map
   | forgetCongr _ _ _ ihA ihR e => exact .forgetCongr (ihA map) (ihR map) (e map)
   | forgetIntro _ _ _ _ ihA ihR iht ihu => exact .forgetIntro (ihA map) (ihR map) (iht map) (ihu map)
   | restrictExt _ _ _ _ _ ihA ihR iht ihu e =>

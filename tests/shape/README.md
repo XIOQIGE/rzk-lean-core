@@ -91,8 +91,9 @@ both guards, local point equality and the result fiber. In the
 Moving the second application into the first fiber requires a checked
 type equality in that direction. [An unavailable guard](point-unavailable.rzk)
 fails earlier and counts only as a guard test. The ordered command adds
-no history lookups. Its result gives both typing derivations. General
-`Derivable.termEq` for different arguments remains open.
+no history lookups. Its result gives both typing derivations and
+`Comparison.Valid.termEq` gives the exact kernel equality. The
+executable checker and its certificate syntax are unchanged.
 
 **Model.** In the bisimplicial restriction model the two guarded maps
 coincide over the given faces. For a supplied dependent display, a
@@ -132,10 +133,42 @@ This transport concludes a typing judgment.
   compares functions at one fresh coordinate. Expanding that head
   and reducing at each point returns the original two applications.
 
-These checks isolate a missing step in those routes. They do not
-exclude every composite derivation. [Hub #1164](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1164)
-tracks congruence using the local point equation, its substitution
-laws and the model obligations for the two actual applications.
+These checks isolate a missing step in those routes. In particular,
+the restricted Unit example admits a shortcut via forgetting, Unit
+uniqueness and restriction extensionality. The fixture also compares
+a moving restriction of U₀ whose boundary fixes the code only at zero.
+
+[Hub #1164](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1164)
+adds one [kernel rule](../../RzkCore/Judgment.lean), `shapeAppCongrAt`.
+It uses one typed function, a scoped guard, both point sorts, both
+guard entailments and the local point equation. Its result type is the
+left fiber. With no conversion the right fiber must be literally the
+same expression. A supplied level requires a permitted transport target
+and invariant right-to-left type equality at that level. The conversion
+premise participates in derivation induction. Cube reindexing and term
+substitution commute with both fiber instantiations. A reversed proof
+fails as submitted. An explicit application of symmetry may reorient it.
+
+Replacing i = j with i ≤ j preserves the two endpoint typings, but
+(0,1) refutes the swap. The guard requiring zero fails even on the
+diagonal at (1,1). Bad certificates for the individual guards are
+separate from a false guard.
+
+### What the interpretations establish
+
+In the [initial semantics](../../Semantics/Initial.md) the extra
+`ProductComparison.pointEq` law identifies the points of a true
+equation at a satisfying assignment. `ProductComparison.shapeAppAt`
+computes both actual application values using the same function and
+environment. Both extended assignments satisfy the guard and coincide,
+so the two dependent fiber values agree.
+[`Presentation.shapePoints`](../../Semantics/ShapePoints.lean)
+realizes each occurrence in its own fiber. The right section transports
+to the left along every identification of those interpreted types,
+including that obtained from the checked conversion.
+`Examples.Initial.guardedComparison` uses the horizontal interval at
+(0,0) with terminal ordinary values. A presentation connecting arbitrary
+interpreted terms to the bisimplicial lifts above remains open.
 
 ### Named dependencies of a comparison
 
@@ -176,5 +209,6 @@ available. Neither test changes the two points.
 The ordered command still uses local verification. Its future caller
 must supply the prefix at the command, preserve the two dependency
 lists in the audit and discharge the history and external premises.
-This adapter neither elaborates source nor proves general kernel
-equality or semantic transfer.
+`run_termEq` projects the equality with the very same history and
+external premises. Source elaboration and transfer to the intended
+Reedy model remain open.

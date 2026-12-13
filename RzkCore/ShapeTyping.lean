@@ -200,6 +200,7 @@ theorem Derivable.checkedContext {limits : UniverseLimits} {j : Judgment}
   induction h
   case boundedContext hφ hΓ => exact .boundedContext hφ hΓ
   case extendContext hctx hA hs _ _ => exact .extendContext hctx hA hs
+  case shapeAppCongrAt _ _ _ _ _ _ _ _ _ _ ihf _ => exact ihf
   all_goals assumption
 
 /-- A guard in a checked shape context is scoped over the extended cube. -/
@@ -546,6 +547,32 @@ theorem Derivable.reindexCube {limits : UniverseLimits} {j : Judgment} (h : Deri
       have reindexed := Derivable.shapeAppCongr (sorted.subst map.cubes) (ih map)
         (Tope.subst_inst map.cubes sorted φ ▸ map.mapEntails hφ)
       exact (Expr.substCube_inst map.cubes sorted A).symm ▸ reindexed
+  | @shapeAppCongrAt ctx J φ A f r t left right level hscope _ hleft hright heq same _ ihf ihEq =>
+      change ShapeContextMap Δ ctx at map
+      change Derivable limits (.termEq Δ
+        (.shapeApp (f.substCube map.cubes) (r.subst map.cubes))
+        (.shapeApp (f.substCube map.cubes) (t.subst map.cubes))
+        ((A.substCube (CubeSubst.single left)).substCube map.cubes))
+      rw [Expr.substCube_inst map.cubes left A]
+      refine Derivable.shapeAppCongrAt (left.subst map.cubes) (right.subst map.cubes) level
+        (φ.checkScope_subst (map.cubes.lift J) hscope) (ihf map)
+        (Tope.subst_inst map.cubes left φ ▸ map.mapEntails hleft)
+        (Tope.subst_inst map.cubes right φ ▸ map.mapEntails hright)
+        (map.mapEntails heq) ?_ ?_
+      · cases level with
+        | none =>
+            simpa only [Expr.substCube_inst map.cubes left A, Expr.substCube_inst map.cubes right A]
+              using congrArg (fun C => C.substCube map.cubes) same
+        | some l =>
+            simpa only [Expr.substCube_inst map.cubes left A]
+              using Expr.transportTarget_substCube same map.cubes
+      · intro l hl
+        have fibers := ihEq l hl map
+        change Derivable limits (.typeEq Δ
+          ((A.substCube (CubeSubst.single right)).substCube map.cubes)
+          ((A.substCube (CubeSubst.single left)).substCube map.cubes) l) at fibers
+        rw [Expr.substCube_inst map.cubes right A, Expr.substCube_inst map.cubes left A] at fibers
+        exact fibers
   | forgetCongr _ _ _ ihA ihR e => exact .forgetCongr (ihA map) (ihR map) (e map)
   | forgetIntro _ _ _ _ ihA ihR iht ihu => exact .forgetIntro (ihA map) (ihR map) (iht map) (ihu map)
   | restrictExt _ _ _ _ _ ihA ihR iht ihu e =>

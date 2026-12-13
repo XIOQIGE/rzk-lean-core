@@ -295,4 +295,13 @@ theorem run_closed_iff (values : List Nat) (height : Nat) (c : Comparison) :
         checkSlots, DeclarationFootprint.declarations, DeclarationFootprint.assumptions]
     · simp [run, replayed, closed, checkLedger, h]
 
+/-- Project the kernel equality with the same checked prefix and external
+assumptions as the two endpoint typings. -/
+theorem run_termEq {values height prior allowed q out}
+    (ok : run values height prior allowed q = some out)
+    (history : CheckedHistory FullVerify.Valid allowed prior)
+    (external : ∀ a ∈ allowed, Derivable (atKey a.use.key) a.use.expected) :
+    Derivable (limits values height) q.comparison.termEqJudgment :=
+  (run_sound ok history external).termEq
+
 end RzkCore.FullVerify.ShapePointReplay

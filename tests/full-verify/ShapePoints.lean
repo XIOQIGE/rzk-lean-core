@@ -61,6 +61,13 @@ private theorem diagonalPointsDiffer : diagonal.left ≠ diagonal.right := by de
 
 example : CheckedContext L diagonal.ctx := diagonalValid.checkedContext
 
+example : Derivable L (.termEq
+    ⟨[.interval, .interval], [.eq (.var 0) (.var 1)],
+      [(.id, .shapePi (.prod .interval .interval) .top (.univ .zero))]⟩
+    (.shapeApp (.var 0) (.pair (.var 0) (.var 1)))
+    (.shapeApp (.var 0) (.pair (.var 1) (.var 0))) (.univ .zero)) :=
+  diagonalValid.termEq
+
 -- The two checked instantiations have the same target telescope and different raw substitutions.
 example : diagonalValid.leftMap.cubes ≠ diagonalValid.rightMap.cubes := by
   intro same
@@ -153,18 +160,6 @@ def dependent : Comparison :=
 #guard !({dependent with onLeft := .assume 0}).verify L
 #guard !({dependent with onRight := .eqRefl}).verify L
 
--- i ≡ j does not force i ≡ 0. Change the function domain, keeping a
--- valid head and an available point equation. The first guard fails.
-private def unavailable : Comparison :=
-  let φ := face (.var 0)
-  { dependent with
-    ctx := ⟨Ξ, [eq], [(.id, F φ)]⟩, guard := φ, proof := core (.var 0 (F φ)) [under φ] }
-#guard (checker L).verify (.hasType unavailable.ctx unavailable.fn unavailable.functionType)
-  unavailable.proof
-#guard verifyTopeCert Ξ [eq] unavailable.equal (.eq unavailable.left unavailable.right)
-#guard !endpoint unavailable i unavailable.onLeft (fiber i)
-#guard !unavailable.verify L
-
 private theorem valid : dependent.Valid L := Comparison.verify_sound rfl
 
 example : fiber j ≠ fiber i := by decide
@@ -174,6 +169,81 @@ example : Derivable L (.typeEq dependent.ctx (fiber j) (fiber i) .zero) :=
 
 example : Derivable L (.hasType dependent.ctx (.shapeApp (.var 0) j) (fiber i)) :=
   valid.typed.2
+
+example : Derivable L (.termEq dependent.ctx (.shapeApp (.var 0) i) (.shapeApp (.var 0) j)
+    (.restrict .unitType (.eq (.var 0) .zero) .unit)) :=
+  valid.termEq
+
+-- Forgetting this moving restriction leaves a universe element. The boundary
+-- fixes that element only on the zero face.
+private def universeLevel := Level.succ .zero
+private def universeFiber (x : CubeTerm) := Expr.restrict U (face x) .unitType
+private def universeAt (context : Proof) := core (.universe .zero) [context]
+private def unitCode (context : Proof) := core (.encode .unitType .zero) [hT context]
+private def universeRestriction (x : CubeTerm) (context : Proof) :=
+  core (.restrict U (face x) .unitType universeLevel) [universeAt context, unitCode context]
+private def universeFunction := Expr.shapePi .interval moving (universeFiber (.var 0))
+private def universeContext := core (.extend universeFunction universeLevel)
+  [base, core (.shapePi .interval moving (universeFiber (.var 0)) universeLevel)
+    [base, universeRestriction (.var 0) base]]
+private def changeUniverseFiber (x y : CubeTerm) (f b : TopeCert) :=
+  cmp (.restrictCongr U U .unitType .unitType (face x) (face y) universeLevel f b)
+    [universeRestriction x universeContext, universeRestriction y universeContext,
+     cmp (.typeRefl U universeLevel) [universeAt universeContext],
+     cmp (.termRefl .unitType U) [unitCode universeContext]]
+
+private def movingUniverse : Comparison :=
+  { dependent with
+    ctx := ⟨Ξ, [eq], [(.id, universeFunction)]⟩, fiber := universeFiber (.var 0)
+    proof := core (.var 0 universeFunction) [universeContext], result := universeFiber i
+    conversion := some (universeLevel, changeUniverseFiber j i forward backward) }
+
+#guard endpoint movingUniverse i movingUniverse.onLeft (universeFiber i)
+#guard endpoint movingUniverse j movingUniverse.onRight (universeFiber j)
+#guard !endpoint movingUniverse j movingUniverse.onRight (universeFiber i)
+#guard movingUniverse.verify L
+#guard !({movingUniverse with conversion := none}).verify L
+#guard (checker L).verify
+  (.typeEq movingUniverse.ctx (universeFiber i) (universeFiber j) universeLevel)
+  (changeUniverseFiber i j backward forward)
+#guard !({movingUniverse with
+  conversion := some (universeLevel, changeUniverseFiber i j backward forward)}).verify L
+
+private theorem movingUniverseValid : movingUniverse.Valid L := Comparison.verify_sound rfl
+
+example : Derivable L (.hasType movingUniverse.ctx (.shapeApp (.var 0) i) (universeFiber i)) :=
+  .shapeApp movingUniverseValid.left movingUniverseValid.fn movingUniverseValid.onLeft
+
+example : Derivable L (.hasType movingUniverse.ctx (.shapeApp (.var 0) j) (universeFiber j)) :=
+  .shapeApp movingUniverseValid.right movingUniverseValid.fn movingUniverseValid.onRight
+
+example : Derivable L (.termEq movingUniverse.ctx (.shapeApp (.var 0) i) (.shapeApp (.var 0) j)
+    (.restrict (.univ .zero) (.eq (.var 0) .zero) .unitType)) :=
+  movingUniverseValid.termEq
+
+-- The constant fibers need no conversion. Adding i ≡ 0 to the same context
+-- validates both guard submissions for the same head and point equation.
+private def unavailable : Comparison :=
+  let φ := face (.var 0)
+  let A := Expr.shapePi .interval φ U
+  let ext := core (.extend A universeLevel)
+    [base, core (.shapePi .interval φ U universeLevel) [base, universeAt base]]
+  { ctx := ⟨Ξ, [eq], [(.id, A)]⟩, cube := .interval, guard := φ, fiber := U
+    fn := .var 0, proof := core (.var 0 A) [ext], left := i, right := j
+    onLeft := .assume 1, onRight := .eqTrans i (.eqSymm (.assume 0)) (.assume 1)
+    equal := .assume 0, result := U }
+
+private def available : Comparison :=
+  {unavailable with ctx := {unavailable.ctx with topes := [eq, face i]}}
+
+#guard (checker L).verify (.hasType unavailable.ctx unavailable.fn unavailable.functionType)
+  unavailable.proof
+#guard pointEquation unavailable
+#guard !endpoint unavailable i unavailable.onLeft U
+#guard !unavailable.verify L
+#guard endpoint available i available.onLeft U
+#guard endpoint available j available.onRight U
+#guard available.verify L
 
 open Semantics Semantics.ShapeContexts Semantics.RestrictionModel
 
@@ -194,6 +264,25 @@ example (proof : TopeCert) : ({ordered with equal := proof}).verify L = false :=
     exact (holds_le_iff horizontalInterval rfl rfl).mpr (horizontalInterval.zero_le _))
   have impossible := Value.pair.inj law
   exact horizontalInterval.zero_ne_one 0 0 (Value.point.inj impossible.1)
+
+-- The assignment (1,1) satisfies the point equation and refutes the guard.
+private theorem unavailableOnLeft : ¬ TopeEntails Ξ [eq] (face i) := by
+  intro guard
+  let σ : CubeSubst [] Ξ := CubeSubst.cons .one (CubeSubst.cons .one (.empty []))
+  have bad : TopeEntails [] [.eq .one .one] (.eq .one .zero) := guard.subst σ
+  let point : Points (horizontalInterval.diagram.obj 0 0) [] :=
+    ⟨fun _ => .star, fun _ => .star⟩
+  have law := entails_sound horizontalInterval bad point (by
+    intro t ht
+    obtain rfl := List.mem_singleton.mp ht
+    rfl)
+  exact horizontalInterval.zero_ne_one 0 0 (Value.point.inj law).symm
+
+example (left right : TopeCert) :
+    ({unavailable with onLeft := left, onRight := right}).verify L = false := by
+  apply Bool.eq_false_iff.mpr
+  intro ok
+  exact unavailableOnLeft (Comparison.verify_sound ok).onLeft
 
 -- Exercise the evaluation theorem at the horizontal interval. Over the
 -- diagonal the two argument maps agree on every simplex, so even a
@@ -235,6 +324,7 @@ example :
 #print axioms Comparison.Valid.leftMap
 #print axioms Comparison.Valid.rightMap
 #print axioms Comparison.Valid.termEq_of_samePoint
+#print axioms Comparison.Valid.termEq
 #print axioms guardedTerm_eq
 #print axioms shapePoints_applyAt
 
