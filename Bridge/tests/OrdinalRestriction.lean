@@ -1,4 +1,4 @@
-import RzkBridge.OrdinalRestriction
+import RzkBridge.OrdinalRestrictionTerms
 import RzkBridge.OrdinalSections
 import LeanFormalizations.CompleteSegalSpaces.DiscreteExample
 
@@ -146,3 +146,90 @@ private theorem selected_reindex : restricted.reindex j = substituted :=
 example : Cardinal.mk (Fiber substituted.display.proj (m := zeroDegree) (n := zeroDegree) PUnit.unit) = 1 := by
   rw [← selected_reindex]
   exact (Cardinal.mk_congr (fiberEquiv (restricted.display_reindex j) PUnit.unit)).trans selectedTrueFiber
+
+open Semantics
+
+private abbrev model := ordinalSplit Cardinal.aleph0.{0}
+private abbrev comprehension := ordinalComprehension Cardinal.aleph0.{0}
+
+private def constantSection (label : Bool) : Section model A :=
+  (bools.sections Γ).symm (pointContextIsTerminal.from Γ ≫ endpoint label)
+
+private theorem constantSection_label (label : Bool) :
+    (constantSection label).val ≫ bools.map Γ = pointContextIsTerminal.from Γ ≫ endpoint label :=
+  (bools.sections Γ).apply_symm_apply _
+
+private theorem constantSection_at_face (label : Bool) :
+    j ≫ (constantSection label).val = (liftLabel true label).val := by
+  apply (bools.cartesian Γ).hom_ext
+  · rw [Category.assoc, constantSection_label, ← Category.assoc,
+      pointContextIsTerminal.comp_from, pointContextIsTerminal.from_self, Category.id_comp]
+    exact ((bools.cartesian Γ).lift_fst _ _ _).symm
+  · rw [Category.assoc, show (constantSection label).val ≫ A.display.proj = 𝟙 Γ from
+      (constantSection label).property, Category.comp_id]
+    exact (liftLabel true label).property.symm
+
+private def compatible : {z : Section model A // j ≫ z.val = a.val} :=
+  ⟨constantSection false, constantSection_at_face false⟩
+
+private def introduced : Section model restricted :=
+  (A.restrictionSections a ha).symm compatible
+
+private theorem introduced_recovers :
+    (A.restrictionSections a ha introduced).val = constantSection false :=
+  congrArg Subtype.val ((A.restrictionSections a ha).apply_symm_apply compatible)
+
+-- Introducing the matching section and forgetting gives back that section.
+example : comprehension.mapSection (A.restrictionForget a ha) introduced = constantSection false :=
+  (A.restrictionSections_apply a ha introduced).symm.trans introduced_recovers
+
+example : comprehension.reindex j (comprehension.mapSection (A.restrictionForget a ha) introduced) =
+    comprehension.unpair j A ⟨a.val, a.over⟩ :=
+  (congrArg (comprehension.reindex j) (A.restrictionSections_apply a ha introduced).symm).trans
+    (A.restriction_compute a ha introduced)
+
+private def introducedSubst : Section model substituted :=
+  (comprehension.reindex j introduced).transport selected_reindex
+
+example : introducedSubst = ((A.reindex j).restrictionSections b hb).symm
+    ⟨comprehension.reindex j compatible.val, A.restriction_agrees_reindex a face compatible⟩ :=
+  A.restrictionIntro_reindex a ha face hb compatible
+
+private theorem introducedSubst_forget :
+    comprehension.mapSection ((A.reindex j).restrictionForget b hb) introducedSubst =
+      comprehension.reindex j (constantSection false) :=
+  ((A.reindex j).restrictionSections_apply b hb introducedSubst).symm.trans
+    ((A.restrictionSections_reindex a ha face hb introduced).trans
+      (congrArg (comprehension.reindex j) introduced_recovers))
+
+-- After substitution along the true vertex, the recovered label is still false.
+example : (comprehension.mapSection ((A.reindex j).restrictionForget b hb) introducedSubst).val ≫
+    A.property.regular.reindexMap j ≫ bools.map Γ = endpoint false := by
+  have mapped : (comprehension.reindex j (constantSection false)).val ≫
+      A.property.regular.reindexMap j = j ≫ (constantSection false).val :=
+    comprehension.pair_reindex j (constantSection false)
+  calc
+    _ = (comprehension.reindex j (constantSection false)).val ≫
+        A.property.regular.reindexMap j ≫ bools.map Γ :=
+      congrArg (fun z : Section model (A.reindex j) =>
+        z.val ≫ A.property.regular.reindexMap j ≫ bools.map Γ) introducedSubst_forget
+    _ = (liftLabel true false).val ≫ bools.map Γ :=
+      (Category.assoc _ _ _).symm.trans (congrArg (fun f : S ⟶ A.display.total =>
+        f ≫ bools.map Γ) (mapped.trans (constantSection_at_face false)))
+    _ = endpoint false := (bools.cartesian Γ).lift_fst _ _ _
+
+-- The ambient true section disagrees at the same face and has no restricted preimage.
+example : ¬ ∃ z : Section model restricted,
+    comprehension.mapSection (A.restrictionForget a ha) z = constantSection true := by
+  rintro ⟨z, h⟩
+  have recovered := (A.restrictionSections_apply a ha z).trans h
+  have agrees : j ≫ (constantSection true).val = a.val :=
+    (congrArg (fun w : Section model A => j ≫ w.val) recovered).symm.trans
+      (A.restrictionSections a ha z).property
+  have same : (liftLabel true true).val = (liftLabel true false).val :=
+    (constantSection_at_face true).symm.trans agrees
+  have label (t : Bool) : (liftLabel true t).val ≫ bools.map Γ = endpoint t :=
+    (bools.cartesian Γ).lift_fst _ _ _
+  have e := congrArg (fun f : S ⟶ A.display.total => f ≫ bools.map Γ) same
+  rw [label true, label false] at e
+  exact Bool.noConfusion (congrArg (fun f : S ⟶ Γ => (f.app zeroDegree).app zeroDegree PUnit.unit) e)

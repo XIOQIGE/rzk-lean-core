@@ -40,3 +40,4 @@ import RzkBridge.HorizontalRestriction
 import RzkBridge.BoundaryCover
 import RzkBridge.BoundaryBaseChange
 import RzkBridge.OrdinalRestriction
+import RzkBridge.OrdinalRestrictionTerms

@@ -665,5 +665,25 @@ required fibrations. No additional cardinal regularity is needed.
 
 Run `lake env lean -DwarningAsError=true tests/OrdinalRestriction.lean`
 from `Bridge` to compare the original and selected restricted fibers
-over a proper Boolean face. Transporting section operations through
-the selected comparison is a further step in #696.
+over a proper Boolean face and check the corresponding term equations.
+
+## Terms and forgetting for selected restrictions
+
+[OrdinalRestrictionTerms](RzkBridge/OrdinalRestrictionTerms.lean)
+transports the inclusion through the chart isomorphism. For a monic
+face and an explicit relative Reedy witness for the constrained
+projection, `restrictionSections` identifies sections of the selected
+table with ambient sections whose composite with the face inclusion is
+the prescribed value. Its forward map is the action of the forgetful
+type map. Its inverse introduces the agreeing term. The two inverse laws
+follow from the equivalence. `restriction_compute` expresses the boundary
+equation as equality of terms of the reindexed ambient family.
+
+Both operations commute with arbitrary substitution along a pullback of
+the face. The proof compares base cells and ordinal labels after
+transporting the selected presentation and then descends the resulting
+square along the chart isomorphism. Horizontal faces provide both Reedy
+witnesses. The Boolean test constructs a lift of the constant false
+section and excludes every lift of the constant true section for the
+same prescription. This concerns the selected model in #696. Evaluation
+of checked syntax in this model remains open.
