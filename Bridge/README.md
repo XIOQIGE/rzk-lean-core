@@ -643,3 +643,27 @@ of charts compatible with those squares.
 Run `lake env lean -DwarningAsError=true tests/BoundaryBaseChange.lean`
 from `Bridge` to test a swap of the Boolean vertices and an incompatible
 choice at the new vertex.
+
+## Selected tables and universe names for restrictions
+
+[OrdinalRestriction](RzkBridge/OrdinalRestriction.lean) embeds each
+constrained fiber into the ambient ordinal by reading the old label
+after forgetting. [RangeChart](RzkBridge/RangeChart.lean) chooses an
+enumeration of the image of this embedding. The new labels may differ
+from the old labels. Under substitution the old labels agree on
+corresponding cells of the cartesian square, so both the image and its
+enumeration agree. This gives equality of the selected tables, including
+their two simplicial actions.
+
+The chart comparison is an isomorphism over the base. Any smaller
+strict bound on the original family is inherited by the selected
+restriction. At each eligible level, decoding the selected name
+recovers the table. For horizontal faces
+`OrdinalHierarchy.subst_horizontalRestrictionName` gives equality of the
+names after substitution. The two horizontal squares supply the
+required fibrations. No additional cardinal regularity is needed.
+
+Run `lake env lean -DwarningAsError=true tests/OrdinalRestriction.lean`
+from `Bridge` to compare the original and selected restricted fibers
+over a proper Boolean face. Transporting section operations through
+the selected comparison is a further step in #696.
