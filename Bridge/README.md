@@ -193,6 +193,39 @@ recovering its prescribed pullback are separate problems.
 Run `lake env lean -DwarningAsError=true tests/VerticalLifting.lean`
 from `Bridge` after the build.
 
+## Transport on a boundary–horn generator
+
+For a generator j from X to the bisimplex Y, let i be the index of
+the vertical horn. The map r from Y to X resets the vertical coordinate
+to i and leaves the horizontal one fixed. On X, two vertical homotopies
+start at the identity and at j ≫ r. Both end at the map taking a
+vertical vertex v to max(v, i). Every output vertex is either v or i.
+Thus a simplex missing a vertex other than i still misses that vertex.
+The restrictions to the horn and the horizontal boundary agree on
+their intersection, so both homotopies descend to X.
+
+Given a Reedy fibration p from E to X, lift the first homotopy from
+the identity of E at time zero. Lift the second from the resulting
+common endpoint at time one. Its value at zero gives a map c from E
+to E satisfying c ≫ p = p ≫ j ≫ r. This uses the relative lifting
+lemma above twice, with the empty subobject.
+
+For a small display, `SmallReedyDisplay.exists_preliminaryTransport`
+produces the base change along **r**, retaining the strict fiber
+bound. The maps c and p ≫ j together give a comparison into that
+display. [Hub #690](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/690)
+still needs a construction over Y recovering the original display
+by a cartesian square along **j**. In particular, the comparison
+alone does not prove this recovery. The separate
+[degreewise approach](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1083#issuecomment-7666114349)
+still needs its small Kan extension.
+
+Run `lake env lean -DwarningAsError=true tests/GeneratorTransport.lean`
+from `Bridge`. The two 1-horns use the empty horizontal boundary.
+For the inner 2-horn the test exhibits a point on the horizontal
+boundary where the reset moves vertex 0 to 1. It also checks both
+lifted legs and the comparison for a product with a nontrivial fiber.
+
 ## Counting lifts on the part already prescribed
 
 Fix an infinite cardinal κ. Let D be a subobject of the bisimplex
