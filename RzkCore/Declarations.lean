@@ -74,11 +74,13 @@ structure ExternalAssumption where
 structure DeclarationDependencies where
   declarations : List DeclarationUse
   assumptions : List ExternalAssumption
+  deriving DecidableEq
 
 /-- Actual dependencies from both derivation checking and conversion checking. -/
 structure DeclarationFootprint where
   proofDeps : DeclarationDependencies
   conversionDeps : DeclarationDependencies
+  deriving DecidableEq
 
 def DeclarationFootprint.declarations (a : DeclarationFootprint) : List DeclarationUse :=
   a.proofDeps.declarations ++ a.conversionDeps.declarations

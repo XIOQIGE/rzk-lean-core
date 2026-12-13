@@ -342,6 +342,7 @@ private def program (a : Comparison) : List (Ordered.Command L) :=
 
 #print axioms Ordered.CheckedAt.shapePointChecks
 #print axioms Ordered.Sound.shapePointTerms
+#print axioms Ordered.Sound.shapePointEquality
 #print axioms Ordered.run_sound
 
 end ShapePointTests
