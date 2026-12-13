@@ -483,3 +483,30 @@ inside an imported proof. Height two is insufficient. At the recorded
 height, omitting authorization fails independently. The general height
 for a variable and its successor is its value plus two. A strict cycle
 fails at every height and valuation.
+
+## Dependent sums of Reedy displays
+
+[ReedyClosure](RzkBridge/ReedyClosure.lean) uses the composite projection
+for a dependent sum. This is the dependent-sum argument at the start of
+[Shulman §5](https://arxiv.org/pdf/1307.6248v2). For the choice of
+relative Reedy fibrations for dependent families see
+[Riehl–Shulman, Appendix A, Theorem A.3 and the paragraph after it](https://arxiv.org/pdf/1705.07442v5).
+The proof uses the pinned composition theorem for relative Reedy
+fibrations directly. It makes no appeal to the general univalent
+universe or model existence conclusions of those sources.
+
+Each bidegree fiber of the composite is equivalent to the dependent
+sum of the two fibers. Restricting in either simplicial direction
+commutes with this equivalence. Regularity of κ bounds the sum of fewer
+than κ cardinals below κ. Both size universes are retained. Two supplied
+cartesian squares paste to the square for the composite.
+
+Generalized sections over a map into the base are equivalent to pairs
+whose second section lies over the first. Pairing and projections
+commute with precomposition. Strict operations on selected tables and
+their decoding equations remain separate obligations under #696.
+
+Run `lake env lean -DwarningAsError=true tests/ReedyClosure.lean` from
+`Bridge`. Two successive Boolean fibers give a four-element fiber.
+The finite bound three fails for the composite even though both inputs
+fit. Pulling back to the true vertex preserves all four points.
