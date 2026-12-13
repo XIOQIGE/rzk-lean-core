@@ -398,18 +398,28 @@ are equivalent to maps to its classifier. Under this equivalence,
 reindexing precomposes and the universe type morphism postcomposes
 with the level inclusion.
 
+For any finite height, `OrdinalHierarchy.ofBounds` takes infinite
+cardinals κᵢ, gaps `2 ^ κᵢ < κⱼ` for every i < j and a common bound μ
+with `2 ^ κᵢ < μ` even at the top. It proves the extension field at
+each level from infinitude. `OrdinalHierarchy.classifier` gives
+fibrancy of the space of codes and a cartesian classification of each
+small Reedy display by the generic projection at that level.
+
+`OrdinalHierarchy.standard n` starts at ℵ₀ and uses the successor
+cardinal of the power set cardinal at each step. The first n bounds
+are the levels. Bound n supplies the ambient μ outside the stack.
+These inequalities suffice for the classifiers. They do not give
+the large cardinal hypotheses for closure under arbitrary small sums
+or products in [Shulman, Theorem 5.1](https://arxiv.org/pdf/1307.6248v2).
+
 `OrdinalHierarchy.decoded` supplies `Semantics.DecodedUniverses` for
 any shape and restriction structure whose underlying split category
-is `ordinalSplit μ`. For a supplied finite height the inputs are
-infinite cardinals κᵢ with `2 ^ κᵢ < κⱼ` for every i < j,
-`2 ^ κᵢ < μ` even at the top, and `ExtendsSmallReedyDisplays κᵢ`
-at every level. The extension field can now be filled from infinitude
-using `extendsSmallReedyDisplays`. The concrete shape and restriction
-structure and closure under type formers remain open.
+is `ordinalSplit μ`. Constructing the concrete shape and restriction
+structure and proving closure under type formers remain open.
 
-Run `lake env lean tests/OrdinalHierarchy.lean` from `Bridge`.
-At height two the test chooses ℵ₀ and the successor cardinal of
-2^ℵ₀, then takes the successor of the upper power set cardinal for μ.
-Under the two extension hypotheses it classifies the singleton family,
-lifts its code and reindexes it, and decodes the lower universe after
-substitution. There is no level in the stack above level one.
+Run `lake env lean -DwarningAsError=true tests/OrdinalHierarchy.lean`
+from `Bridge`. At height two the test classifies the singleton and
+the discrete Boolean family. Lifting a Boolean code preserves its
+decoding and commutes with substitution. A separate code at the upper
+level classifies the lower classifier itself. There is no level in
+the stack above level one.
