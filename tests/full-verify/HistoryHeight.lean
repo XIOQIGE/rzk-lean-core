@@ -150,7 +150,7 @@ private def proofHyp : ExternalAssumption := ⟨.sectionParameter, useOf (argume
 private def schemaHyp : ExternalAssumption :=
   ⟨.sectionParameter, useOf (decl "named-parameter" namedUnit.instanceData.judgment 3)⟩
 private def conversionHyp : ExternalAssumption :=
-  ⟨.postulate, useOf (decl "comparison-postulate" (.typeEq Γ U₀ U₀ one) 3)⟩
+  ⟨.sectionParameter, useOf (decl "comparison-parameter" (.typeEq Γ U₀ U₀ one) 3)⟩
 
 private def schemaClient : DeclarationInstance :=
   {client 3 with
