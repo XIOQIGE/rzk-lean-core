@@ -177,11 +177,13 @@ structure Result (L : UniverseLimits) (P : Prop) where
   footprint : DeclarationFootprint
   sound : Supports L footprint → P
 
-private def comparison : Judgment → Bool
+/-- Comparison judgments charge local references and their descendants to conversion. -/
+protected def comparison : Judgment → Bool
   | .convType .. | .convTerm .. | .typeEq .. | .termEq .. => true
   | _ => false
 
-private def convert : Rule → Bool
+/-- These rules put their premises in conversion even for other goal forms. -/
+protected def convert : Rule → Bool
   | .core (.conversion _) | .sndConvert .. | .subConv .. => true
   | _ => false
 
@@ -189,7 +191,7 @@ mutual
 def replay (L : UniverseLimits) (prior : List CheckedDeclaration) (inConversion : Bool)
     (j : Judgment) (p : Proof) : Option (Result L (Derivable L j)) := do
   guard (j.checkObjectScope && j.levels.all L.checkLevel)
-  let conv := inConversion || comparison j
+  let conv := inConversion || FullVerify.comparison j
   match p with
   | .ref use =>
       let checked ← use.checkAt L prior j
@@ -201,7 +203,7 @@ def replay (L : UniverseLimits) (prior : List CheckedDeclaration) (inConversion 
       guard (r.references cs)
       let plan ← r.planAt L prior j.context
       if e : plan.goal = j then
-        let kids ← premises L prior (conv || convert r) plan.premises cs
+        let kids ← premises L prior (conv || FullVerify.convert r) plan.premises cs
         return ⟨kids.footprint, fun h => e ▸ plan.derive (kids.sound h)⟩
       else none
 termination_by structural p
