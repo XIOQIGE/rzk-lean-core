@@ -687,3 +687,29 @@ witnesses. The Boolean test constructs a lift of the constant false
 section and excludes every lift of the constant true section for the
 same prescription. This concerns the selected model in #696. Evaluation
 of checked syntax in this model remains open.
+
+## Dependent-product fibers over bisimplices
+
+[DependentProduct](RzkBridge/DependentProduct.lean) specializes the
+presheaf of compatible pairs to maps `F → E → Γ` using the identity
+display of Γ. A cell over a bisimplex of Γ is equivalent to a lift to
+F over the pullback of E to that bisimplex. This retains compatibility
+in both simplicial directions. Changing the probe precomposes the lift
+by the induced pullback map. The indexing family can have multiple
+points over a cell.
+
+For a common strongly inaccessible κ, the projection has κ-small
+fibers whenever both inputs do. [PiLiftBound](RzkBridge/PiLiftBound.lean)
+uses countability of the cells of a representable, regularity for
+the two dependent sums, and the strong limit property to bound graphs
+of possible lifts. The cardinal and bisimplicial universe levels are
+independent. See [Shulman §5](https://arxiv.org/pdf/1307.6248v2#page=17)
+and [the model assumptions](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/552#issuecomment-7627182917).
+
+Run `lake env lean -DwarningAsError=true tests/DependentProduct.lean`
+from `Bridge`. Both Boolean input families have fibers of size two,
+but the product fiber has at least four distinct choices. A shared
+strict bound of three fails. The test also instantiates the theorem
+at the universe cardinal. The general section adjunction, relative
+Reedy lifting, selected substitution and term equations remain open
+in #696.
