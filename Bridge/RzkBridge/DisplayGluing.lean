@@ -89,7 +89,9 @@ theorem restrict_a (f : S ⟶ T) (t : Pair j p q c T) : (t.restrict f).a = f ≫
 theorem restrict_b (f : S ⟶ T) (t : Pair j p q c T) :
     (t.restrict f).b = pullbackMap j q t.a f ≫ t.b := rfl
 
-private theorem eq_of_comp (t s : Pair j p q c T) (ha : t.a = s.a)
+/-- Two pairs agree when their new maps agree and the old lifts coincide
+on the canonically identified pullbacks. -/
+theorem eq_of_comp (t s : Pair j p q c T) (ha : t.a = s.a)
     (hb : comparePullbacks j q t.a s.a (𝟙 T)
       (by simpa only [Category.id_comp] using congrArg (· ≫ q) ha) ≫ s.b = t.b) : t = s := by
   rcases t with ⟨a, b, _, _⟩
