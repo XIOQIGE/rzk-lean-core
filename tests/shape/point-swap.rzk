@@ -1,0 +1,4 @@
+#lang rzk-1
+
+#def swap (F : (2 * 2) → U) (i j : 2) (h : 1 | i === j)
+  : F (i, j) = F (j, i) := refl

@@ -70,3 +70,34 @@ revision. These are reference diagnostics. In particular, the swap
 of arguments to a neutral family exercises Rzk unification. The local
 Lean transformation still needs a checked body transformation and
 does not derive general equality of distinct neutral applications.
+
+### One function at two locally equal points
+
+**Historical source examples.** [Swap](point-swap.rzk) supplies the
+diagonal face explicitly. Replace only that face by [an inequality](point-le.rzk).
+Both arguments still belong to the square, but at i = 0 and j = 1 the
+swapped pairs differ. [Changing a coordinate](point-wrong.rzk) instead
+fails even on the diagonal at i = j = 1. The historical cube comparison
+checks entailment in the local context
+([release](https://github.com/rzk-lang/rzk/blob/fbd8b2676c1aeabdad4ec3fc4df8b0948218584a/rzk/src/Rzk/TypeCheck/Unify.hs#L190),
+[postfix](https://github.com/rzk-lang/rzk/blob/575d5954fec92e539f05511b2c7c1c9c3bc1ddf1/rzk/src/Rzk/TypeCheck/Unify.hs#L195)).
+These fixtures give no source acceptance result for the revised language.
+
+**Certificate.** Run
+`lake env lean -DwarningAsError=true tests/full-verify/ShapePoints.lean`.
+`Comparison.verify_sound` checks the resolved function, both cube typings,
+both guards, local point equality and the result fiber. In the
+[dependent example](point-fiber.rzk) the two fibers differ syntactically.
+Moving the second application into the first fiber requires a checked
+type equality in that direction. [An unavailable guard](point-unavailable.rzk)
+fails earlier and counts only as a guard test. The ordered command adds
+no history lookups. Its result gives both typing derivations. General
+`Derivable.termEq` for different arguments remains open.
+
+**Model.** In the bisimplicial restriction model the two guarded maps
+coincide over the given faces. For a supplied dependent display, a
+section of its shape product and a lawful test diagram,
+`shapePoints_applyAt` proves equality of the two evaluation lifts.
+The test instantiates this statement on the horizontal interval.
+Interpreting arbitrary checked functions and their fiber conversions
+remains a separate obligation.

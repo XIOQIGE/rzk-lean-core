@@ -1,0 +1,189 @@
+import RzkCore.OrderedReplay
+import Semantics.ShapePoints
+import Semantics.Examples.HorizontalInterval
+
+open RzkCore RzkCore.FullVerify RzkCore.FullVerify.ShapePoints
+
+namespace ShapePointTests
+
+private def L : UniverseLimits := ⟨0, fun _ => 0, 2⟩
+private def core (r : Verify.Rule) (cs : List Proof := []) := Proof.node (.core r) cs
+private def cmp (r : ConversionRule) (cs : List Proof) := core (.conversion r) cs
+private def base := core .base
+private def i := CubeTerm.var 0
+private def j := CubeTerm.var 1
+private def eq := Tope.eq i j
+private def Ξ : CubeCtx := [.interval, .interval]
+private def square := Cube.prod .interval .interval
+private def U := Expr.univ .zero
+
+-- The explicit local face matches the historical point-swap fixture.
+def diagonal : Comparison :=
+  let F := Expr.shapePi square .top U
+  let ext := core (.extend F (.succ .zero))
+    [base, core (.shapePi square .top U (.succ .zero)) [base, core (.universe .zero) [base]]]
+  { ctx := ⟨Ξ, [eq], [(.id, F)]⟩, cube := square, guard := .top, fiber := U
+    fn := .var 0, proof := core (.var 0 F) [ext], left := .pair i j, right := .pair j i
+    onLeft := .topIntro, onRight := .topIntro
+    equal := .eqPair (.assume 0) (.eqSymm (.assume 0)), result := U }
+
+def wrong := {diagonal with right := .pair j .zero}
+private def ordered := {diagonal with ctx := {diagonal.ctx with topes := [.le i j]}}
+
+private def endpoint (c : Comparison) (t : CubeTerm) (onGuard : TopeCert) (A : Expr) :=
+  (checker L).verify (.hasType c.ctx (.shapeApp c.fn t) A)
+    (core (.shapeApp c.cube c.guard c.fiber c.fn t onGuard) [c.proof])
+
+private def pointEquation (c : Comparison) :=
+  verifyTopeCert c.ctx.cubes c.ctx.topes c.equal (.eq c.left c.right)
+
+#guard endpoint diagonal diagonal.left diagonal.onLeft U
+#guard endpoint diagonal diagonal.right diagonal.onRight U
+#guard pointEquation diagonal
+#guard diagonal.verify L
+#guard endpoint ordered ordered.left ordered.onLeft U
+#guard endpoint ordered ordered.right ordered.onRight U
+#guard !pointEquation ordered
+#guard !ordered.verify L
+#guard endpoint wrong wrong.left wrong.onLeft U
+#guard endpoint wrong wrong.right wrong.onRight U
+#guard !pointEquation wrong
+#guard !wrong.verify L
+#guard !({diagonal with equal := .eqPair (.assume 0) (.assume 0)}).verify L
+#guard !({diagonal with right := .pair i .star}).verify L
+#guard !({diagonal with left := .pair (.var 2) i}).verify L
+#guard !({diagonal with result := .unitType}).verify L
+#guard !({diagonal with proof := base}).verify L
+#guard !diagonal.verify {L with height := 1}
+
+-- The guard t ≡ i is available at i by reflexivity and at j by
+-- symmetry of the local equation. The two restriction fibers are
+-- distinct expressions. Each boundary comparison needs its own face.
+private def face (x : CubeTerm) := Tope.eq x .zero
+private def fiber (x : CubeTerm) := Expr.restrict .unitType (face x) .unit
+private def hT (ctx : Proof) := Proof.node .unitType [ctx]
+private def hu (ctx : Proof) := Proof.node .unit [ctx]
+private def hB (x : CubeTerm) (ctx : Proof) := core (.restrict .unitType (face x) .unit .zero)
+  [hT ctx, hu ctx]
+private def moving := Tope.eq (.var 0) (.var 1)
+private def F (guard : Tope) := Expr.shapePi .interval guard (fiber (.var 0))
+private def under (guard : Tope) := core (.extend (F guard) .zero)
+  [base, core (.shapePi .interval guard (fiber (.var 0)) .zero) [base, hB (.var 0) base]]
+private def ctx := under moving
+private def forward := TopeCert.eqTrans j (.assume 1) (.assume 0)
+private def backward := TopeCert.eqTrans i (.eqSymm (.assume 1)) (.assume 0)
+private def change (x y : CubeTerm) (f b : TopeCert) :=
+  cmp (.restrictCongr .unitType .unitType .unit .unit (face x) (face y) .zero f b)
+    [hB x ctx, hB y ctx, cmp (.typeRefl .unitType .zero) [hT ctx],
+     cmp (.termRefl .unit .unitType) [hu ctx]]
+
+def dependent : Comparison :=
+  { ctx := ⟨Ξ, [eq], [(.id, F moving)]⟩, cube := .interval, guard := moving, fiber := fiber (.var 0)
+    fn := .var 0, proof := core (.var 0 (F moving)) [ctx], left := i, right := j
+    onLeft := .eqRefl, onRight := .eqSymm (.assume 0), equal := .assume 0, result := fiber i
+    conversion := some (.zero, change j i forward backward) }
+
+#guard endpoint dependent i dependent.onLeft (fiber i)
+#guard endpoint dependent j dependent.onRight (fiber j)
+#guard !endpoint dependent j dependent.onRight (fiber i)
+#guard dependent.verify L
+#guard !({dependent with conversion := none}).verify L
+#guard !({dependent with conversion := some (.zero, change i j backward forward)}).verify L
+#guard !({dependent with conversion := some (.zero, change j i forward forward)}).verify L
+#guard !({dependent with result := fiber j}).verify L
+#guard !({dependent with onLeft := .assume 0}).verify L
+#guard !({dependent with onRight := .eqRefl}).verify L
+
+-- i ≡ j does not force i ≡ 0. Change the function domain, keeping a
+-- valid head and an available point equation. The first guard fails.
+private def unavailable : Comparison :=
+  let φ := face (.var 0)
+  { dependent with
+    ctx := ⟨Ξ, [eq], [(.id, F φ)]⟩, guard := φ, proof := core (.var 0 (F φ)) [under φ] }
+#guard (checker L).verify (.hasType unavailable.ctx unavailable.fn unavailable.functionType)
+  unavailable.proof
+#guard verifyTopeCert Ξ [eq] unavailable.equal (.eq unavailable.left unavailable.right)
+#guard !endpoint unavailable i unavailable.onLeft (fiber i)
+#guard !unavailable.verify L
+
+private theorem valid : dependent.Valid L := Comparison.verify_sound rfl
+
+example : Derivable L (.hasType dependent.ctx (.shapeApp (.var 0) j) (fiber i)) :=
+  valid.typed.2
+
+open Semantics Semantics.ShapeContexts Semantics.RestrictionModel
+
+-- Order alone cannot justify swapping the two arguments, for any trace.
+example (proof : TopeCert) : ({ordered with equal := proof}).verify L = false := by
+  apply Bool.eq_false_iff.mpr
+  intro ok
+  have swap : TopeEntails Ξ [.le i j] (.eq (.pair i j) (.pair j i)) :=
+    (Comparison.verify_sound ok).equal
+  let σ : CubeSubst [] Ξ := CubeSubst.cons .zero (CubeSubst.cons .one (.empty []))
+  have bad : TopeEntails [] [.le .zero .one] (.eq (.pair .zero .one) (.pair .one .zero)) :=
+    swap.subst σ
+  let point : Points (horizontalInterval.diagram.obj 0 0) [] :=
+    ⟨fun _ => .star, fun _ => .star⟩
+  have law := entails_sound horizontalInterval bad point (by
+    intro t ht
+    obtain rfl := List.mem_singleton.mp ht
+    exact (holds_le_iff horizontalInterval rfl rfl).mpr (horizontalInterval.zero_le _))
+  have impossible := Value.pair.inj law
+  exact horizontalInterval.zero_ne_one 0 0 (Value.point.inj impossible.1)
+
+-- Exercise the evaluation theorem at the horizontal interval. Over the
+-- diagonal the two argument maps agree on every simplex, so even a
+-- section that records its argument in a second coordinate agrees.
+private abbrev D := horizontalInterval
+private abbrev test := topeContext D (Ξ := Ξ) [eq]
+private abbrev J := guardedCube D Ξ .interval moving
+private abbrev ρ := BisimplicialHom.id test.domain
+private theorem xlaws : test.domain.IsDiagram := test.domain_laws (cubeDiagram_laws D Ξ)
+private def record : Display J.total where
+  total.obj p q := J.total.obj p q × J.total.obj p q
+  total.map f g x := (J.total.map f g x.1, J.total.map f g x.2)
+  laws.map_id x := Prod.ext (J.laws.map_id x.1) (J.laws.map_id x.2)
+  laws.map_comp f g f' g' x :=
+    Prod.ext (J.laws.map_comp f g f' g' x.1) (J.laws.map_comp f g f' g' x.2)
+  proj.app _ _ x := x.1
+  proj.naturality _ _ _ := rfl
+
+private def body : DisplaySection record
+    (ShapeProduct.argumentBase (J := J) (σ := test.inclusion.comp ρ) xlaws) where
+  lift.app _ _ x := (x.1.2, x.1.2)
+  lift.naturality _ _ _ := rfl
+  over _ _ _ := rfl
+
+private def sectionAt := ShapeProduct.intro (cubeDiagram_laws D Ξ) xlaws body
+
+example :
+    (ShapeProduct.applyAt (cubeDiagram_laws D Ξ) xlaws sectionAt
+      (guardedTerm D valid.scope valid.left valid.onLeft ρ)
+      (guardedTerm_over D valid.scope valid.left valid.onLeft ρ)).lift =
+    (ShapeProduct.applyAt (cubeDiagram_laws D Ξ) xlaws sectionAt
+      (guardedTerm D valid.scope valid.right valid.onRight ρ)
+      (guardedTerm_over D valid.scope valid.right valid.onRight ρ)).lift :=
+  shapePoints_applyAt valid D ρ xlaws sectionAt
+
+#print axioms Comparison.verify_sound
+#print axioms Comparison.Valid.typed
+#print axioms guardedTerm_eq
+#print axioms shapePoints_applyAt
+
+private def program (a : Comparison) : List (Ordered.Command L) :=
+  [.shapePoints diagonal, .shapePoints a, .shapePoints dependent]
+
+#guard (Ordered.run [] (program dependent)).toOption.map
+  (fun (_, rs) => Ordered.lookups (program dependent) rs) = some []
+#guard (match Ordered.run [] (program wrong) with
+  | .error .shapePoints => true
+  | _ => false)
+#guard (match Ordered.run [] (program ordered) with
+  | .error .shapePoints => true
+  | _ => false)
+
+#print axioms Ordered.CheckedAt.shapePointChecks
+#print axioms Ordered.Sound.shapePointTerms
+#print axioms Ordered.run_sound
+
+end ShapePointTests

@@ -1,0 +1,5 @@
+#lang rzk-1
+
+#def compare (i j : 2) (h : 1 | i === j)
+  (f : (t : 2 | t === 0_2) → Unit [t === 0_2 |-> unit])
+  : f i =_{Unit [i === 0_2 |-> unit]} f j := refl
