@@ -12,6 +12,7 @@ import RzkBridge.OrdinalTotal
 import RzkBridge.OrdinalComparison
 import RzkBridge.OrdinalGeneric
 import RzkBridge.ReedyLifting
+import RzkBridge.BisimplexLiftBound
 import RzkBridge.OrdinalExtension
 import RzkBridge.OrdinalLift
 import RzkBridge.OrdinalBound
