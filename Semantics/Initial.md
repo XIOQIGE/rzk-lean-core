@@ -130,6 +130,31 @@ context, type, term and coercion data. For separate, nonconstant local
 examples see [ordinary families](Examples/DependentTypes.lean) and
 [bisimplicial restrictions](Restriction.lean).
 
+## Comparing finite heights (#700, #1274)
+
+Fix the model, universe arity and valuation. For n ≤ K the restriction in
+[HeightComparison](HeightComparison.lean) keeps the exact interpretation
+functions and pulls back the stack along the inclusion of the first n
+indices. For any judgment derivable at n, `Derivable.raiseHeight` gives a
+derivation at K and `PartialInterpretation.valid_prefix_iff` identifies
+validity at both heights. The latter theorem transports existing evidence
+in either direction. It does not supply a valid interpretation of a
+derivation. Reflection uses checked contexts and the classifier bounds
+for type formation and invariant type equality.
+
+The [finite example](Examples/FiniteUniverses.lean) substitutes a code
+into a family with distinct fibers. Formation of U₁ at level 2 illustrates
+why unrestricted reflection fails when the shorter stack ends at level 1.
+The [ordinal comparison](../Bridge/RzkBridge/HeightComparison.lean)
+preserves the ambient bound, selected names and decoding.
+
+The comparison assumes a short derivation. Computing sufficient heights
+still requires tracking subderivations and dependencies, including imports,
+conversions and coercions whose intermediate levels can exceed those of
+the conclusion. This gives no uniform height for arbitrary valuations,
+comparison of independent presentations or type-former closure (#696).
+Future rules must preserve the height induction and classifier bounds.
+
 ## Outstanding consumers
 
 * BR-1 (#697) must derive the exact source judgment, including any new

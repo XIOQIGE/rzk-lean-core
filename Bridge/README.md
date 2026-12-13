@@ -423,3 +423,15 @@ the discrete Boolean family. Lifting a Boolean code preserves its
 decoding and commutes with substitution. A separate code at the upper
 level classifies the lower classifier itself. There is no level in
 the stack above level one.
+
+## Comparing two heights in one hierarchy
+
+`OrdinalHierarchy.prefix` keeps the ambient μ, including the original
+outer bounds and display extensions. `decoded_prefix` identifies the
+whole decoded structure with its restriction along the index inclusion.
+For example, cutting `standard 3` at two levels retains ambient bound 3.
+Building `standard 2` independently would instead use ambient bound 2.
+Run `lake env lean -DwarningAsError=true tests/HeightComparison.lean` to
+check substitution of a lower-universe code from the prefix and its
+subsequent lift into the extra level. No comparison of independently
+chosen names in different ambient categories is asserted.

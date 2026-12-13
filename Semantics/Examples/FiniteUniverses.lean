@@ -1,4 +1,5 @@
 import RzkCore.Restriction
+import Semantics.HeightComparison
 import Semantics.ImplicitCoercions
 import Semantics.SectionValues
 
@@ -569,4 +570,83 @@ example : K.Valid (.hasType rawCtx (.var 0) high) ∧ K.Valid (.termEq rawCtx (.
       (by rw [CoercionExample.twoRoutes])⟩
 
 end Retyping
+
+/-! ## Substitution in a proper prefix -/
+
+namespace PrefixExample
+
+open RzkCore
+
+private def tallLimits : UniverseLimits := { testLimits with height := 3 }
+private theorem proper : testLimits.height < tallLimits.height := by decide
+private theorem fits : testLimits.height ≤ tallLimits.height := Nat.le_of_lt proper
+
+private def tallUniverses := finiteDecoded 3
+private def shortUniverses := tallUniverses.prefix (n := 2) fits
+
+-- Extend the two-variable context by the universe named by the lower code.
+-- The generic section names a family over this extension. Substituting the
+-- older variable pulls back that family along its section of U₀.
+private def lowerTy : finiteFamilies.Ty interpretedCtx.1 :=
+  shortUniverses.decode 1 (shortUniverses.lowerCode 0 1 (by decide))
+
+private def substitutedCode : shortUniverses.universes.Code interpretedCtx.1 0 :=
+  shortUniverses.universes.reindexCode finiteComprehension (i := 0) olderSection.val
+    (finiteComprehension.generic lowerTy)
+
+private def substitutedFamily := shortUniverses.decode 0 substitutedCode
+
+example : substitutedFamily ⟨⟨(), (0 : Fin 2)⟩, (1 : Fin 2)⟩ = .empty := rfl
+example : substitutedFamily ⟨⟨(), (1 : Fin 2)⟩, (0 : Fin 2)⟩ = .unit := rfl
+
+private def tall : PartialInterpretation finiteModel tallLimits where
+  comprehension := finiteComprehension
+  universes := tallUniverses
+  interpCtx := modelExample.interpCtx
+  interpType _ G e :=
+    if e = .var 1 then (G.2.lookup finiteComprehension 1).map fun t x =>
+      let p := t.2.val x
+      FiniteType.decode (Retyping.elem (t.1 p.1) p.2)
+    else if e = .univ .zero then some (fun _ => .universe 0)
+    else if e = .univ (.succ .zero) then some (fun _ => .universe 1) else none
+  interpOtherTerm _ _ _ _ := none
+  interpCoercion _ _ _ _ _ := none
+
+private def short : PartialInterpretation finiteModel testLimits := tall.prefix fits
+
+example : short.interpType rawCtx interpretedCtx (.univ .zero) = some lowerTy := rfl
+
+private theorem substituted : Derivable testLimits (.isType rawCtx (.var 1) .zero) := by
+  have ctx := contextReady.2.1
+  have arg : Derivable testLimits (.hasType rawCtx (.var 1) (.univ .zero)) :=
+    .var (i := 1) (A := .univ .zero) ctx rfl
+  have ext : Derivable testLimits (.isContext (rawCtx.withTerm (.univ .zero))) :=
+    .extendContext ctx (ctx.univForm (l := .zero) ⟨trivial, by decide⟩) rfl
+  have family : Derivable testLimits (.isType (rawCtx.withTerm (.univ .zero)) (.var 0) .zero) :=
+    .typeForm ext ((PrincipalLevel.var rfl).universeType ⟨trivial, by decide⟩)
+  exact family.substTerm (CheckedTermSubst.single arg rfl)
+
+example : short.Valid (.isType rawCtx (.var 1) .zero) ∧ tall.Valid (.isType rawCtx (.var 1) .zero) := by
+  have h : short.Valid (.isType rawCtx (.var 1) .zero) :=
+    ⟨interpretedCtx, contextReady, substitutedFamily, rfl, trivial, (0 : Fin 2), rfl,
+      shortUniverses.decodeSmall 0 substitutedCode⟩
+  exact ⟨h, (tall.valid_prefix_iff fits substituted).mp h⟩
+
+private def highFormation : Judgment := .isType rawCtx (.univ (.succ .zero)) (.succ (.succ .zero))
+
+example : tall.Valid highFormation ∧ ¬ short.Valid highFormation ∧
+    ¬ Derivable testLimits highFormation := by
+  have tallReady : tall.ContextReady rawCtx interpretedCtx :=
+    ⟨rfl, contextReady.2.1.raiseHeight fits, rfl⟩
+  refine ⟨⟨interpretedCtx, tallReady, (fun _ => .universe 1), rfl, trivial, (2 : Fin 3), rfl,
+    tallUniverses.decodeSmall 2 (tallUniverses.lowerCode 1 2 (by decide))⟩, ?_, ?_⟩
+  · rintro ⟨_, _, _, _, _, i, hi, _⟩
+    change i.val = 2 at hi
+    have bound : i.val < 2 := i.isLt
+    rw [hi] at bound
+    exact (Nat.lt_irrefl 2) bound
+  · intro d
+    exact (Nat.lt_irrefl 2) d.formationAllows.2
+
+end PrefixExample
 end Semantics

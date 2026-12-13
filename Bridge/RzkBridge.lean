@@ -29,3 +29,4 @@ import RzkBridge.OrdinalLower
 import RzkBridge.OrdinalSplit
 import RzkBridge.OrdinalSections
 import RzkBridge.OrdinalHierarchy
+import RzkBridge.HeightComparison
