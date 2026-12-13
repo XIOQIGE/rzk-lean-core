@@ -136,3 +136,45 @@ These checks isolate a missing step in those routes. They do not
 exclude every composite derivation. [Hub #1164](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1164)
 tracks congruence using the local point equation, its substitution
 laws and the model obligations for the two actual applications.
+
+### Named dependencies of a comparison
+
+Run both fixtures from the repository root after `lake --wfail build`.
+
+```sh
+lake env lean -DwarningAsError=true tests/full-verify/ShapePointReplay.lean
+lake env lean -DwarningAsError=true tests/full-verify/ShapePointParameters.lean
+```
+
+`FullVerify.ShapePointReplay.run values height prior allowed request`
+takes a resolved comparison, its proposed dependency lists and the
+corresponding declaration slots. Supply the checked prefix available
+**before** the comparison, newest declaration first. Slot zero is the
+latest declaration in that prefix. Each slot must select the exact
+key and judgment found by replay. A section parameter consumes no slot.
+
+The adapter replays the function first and the optional invariant
+conversion from the right fiber into the left second. It appends
+their proof lists and their conversion lists separately, retaining
+order and repetitions. References below a conversion belong to the
+conversion list even within the function proof. Every reference
+must match the full level assignment and height. In the parameter
+fixture, changing a level unused in the judgment still fails.
+
+`run_closed_iff` proves that on an empty history, empty authorization
+list and empty report, acceptance agrees with `Comparison.verify`.
+`run_exact` identifies the returned footprint with the request.
+`run_supported` derives validity given support for that footprint.
+`run_sound` takes the checked history and derivations of the authorized
+external judgments at their own bounds. It returns `Comparison.Valid`
+for that same request. In the named example, the function is at slot
+one. Slot zero provides a typing used only inside the fiber conversion.
+Moving the comparison before that declaration prevents replay.
+Deleting its entry from the report fails even with both declarations
+available. Neither test changes the two points.
+
+The ordered command still uses local verification. Its future caller
+must supply the prefix at the command, preserve the two dependency
+lists in the audit and discharge the history and external premises.
+This adapter neither elaborates source nor proves general kernel
+equality or semantic transfer.
