@@ -450,3 +450,36 @@ a three-level prefix of the four-level hierarchy, with a change of base.
 The generic [counterexample](../Semantics/Examples/FiniteUniverses.lean)
 explains why the existing laws of a decoded stack alone do not imply
 this equality of sections.
+
+## Finite classifiers for one audited closure
+
+[ReplayHeight](RzkBridge/ReplayHeight.lean) takes a successful ordinary
+audit and a root in its output. `Closure.bounds` checks the arity,
+constraints and collected levels of every selected entry at the measured
+height. A level is evaluated at its entry's assignment. At the resulting
+index, `classifier` gives a fibrant base and a pullback for each small
+Reedy display. The last level also has this property. A level above it
+inside the stack is unnecessary.
+
+Choose a tall hierarchy with ℵ₀ ≤ κᵢ, 2^κᵢ < κⱼ for i < j, and
+2^κᵢ < μ for every i. `Closure.standard` supplies such a hierarchy at
+the recorded height. The measured prefix uses the same ambient μ.
+For an observed successor, `lift_subst_lower` compares the name after
+substitution and lifting with the direct name at the target index.
+`decode_subst_lower` identifies the resulting displayed type.
+
+`Closure.comparison` uses the **recorded** prefix. Supply a shape and
+restriction layer with the specified underlying split category, an
+interpretation with that comprehension and decoded hierarchy, and
+derivations of the authorized assumptions at their original keys.
+The result equates validity in that prefix and the taller interpretation.
+It does not construct the shape layer, prove validity or change a key.
+New rules must preserve the interpretation data and short derivability
+used by the prefix proof or supply a separate comparison.
+
+Run `lake env lean -DwarningAsError=true tests/ReplayHeight.lean` from
+`Bridge`. The top index of the measured prefix comes from a formation
+inside an imported proof. Height two is insufficient. At the recorded
+height, omitting authorization fails independently. The general height
+for a variable and its successor is its value plus two. A strict cycle
+fails at every height and valuation.
