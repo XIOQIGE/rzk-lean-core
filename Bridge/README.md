@@ -531,5 +531,26 @@ and substitution agrees already at the level of sections.
 
 Run `lake env lean -DwarningAsError=true tests/OrdinalSigma.lean` in
 `Bridge`. Two Boolean families give a four-element selected fiber,
-with strict stability along the true vertex. Transporting the term
-operations to these chosen presentations is a separate step in #696.
+with strict stability along the true vertex.
+
+## Terms of the selected dependent sum
+
+[OrdinalPairs](RzkBridge/OrdinalPairs.lean) gives
+`ordinalDependentSums` at any regular ambient bound μ. A term of the
+second family pulled back along a section a gives an arrow over a.
+The comparison isomorphism carries this arrow to a section of the
+selected sum. Its inverse recovers both components. The comparison
+commutes with substitution because the map into the original total
+space preserves the ordinal label, even after transporting the source
+along `sigma_reindex`. This proves substitution of the components,
+including the change of type of the second component.
+
+`OrdinalHierarchy.decode_pair_form` identifies the resulting family with
+the decoding of its level code when both inputs satisfy the same regular
+inner bound. This interprets dependent sums. Relating an individual
+certificate to these sections and constructing the remaining operations
+of universe closure are separate obligations.
+
+Run `lake env lean -DwarningAsError=true tests/OrdinalPairs.lean` from
+`Bridge` for the projections under substitution and a mismatched first
+component.
