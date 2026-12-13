@@ -1,6 +1,6 @@
-import RzkCore.FullVerify
+import RzkCore.RuleGuards
 
-open RzkCore RzkCore.FullVerify
+open RzkCore RzkCore.FullVerify RzkCore.FullVerify.LevelTrace
 
 namespace ShapeReplayTests
 
@@ -93,6 +93,13 @@ private def nested (φ : Tope) (e : TopeCert) :=
 private def low := (checker {L with height := 1}).verify
 #guard low (.hasType (Γ.withCubeGuard .interval (face i)) t T) u
 #guard !low (compute cut) (point cut [base, U, u])
+
+private def cutProof := point cut [base, U, u]
+#guard guards cutProof = [.succ .zero, .zero, .zero]
+#guard (inspect L [] false (compute cut) cutProof).map
+    (fun (r, ls) => (r.levels, ls, requiredUniverseHeight L.valuation ls)) =
+  some ([.zero], [.zero, .succ .zero, .zero, .zero], 2)
+#guard (inspect {L with height := 1} [] false (compute cut) cutProof).isNone
 
 #print axioms ShapeStep.derive
 #print axioms ShapeStep.plan

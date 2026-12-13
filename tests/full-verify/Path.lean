@@ -1,6 +1,6 @@
-import RzkCore.FullVerify
+import RzkCore.RuleGuards
 
-open RzkCore RzkCore.FullVerify
+open RzkCore RzkCore.FullVerify RzkCore.FullVerify.LevelTrace
 
 namespace PathReplayTests
 
@@ -83,6 +83,11 @@ private def check := (checker L).verify
 #guard !check goal (tree request [U ctx, u ctx, u ctx, path, anchor, motive, branch, points (u ctx)])
 #guard !check goal (tree request (children.take 7))
 #guard !check goal (tree request (children ++ [branch]))
+
+#guard (guards closed).head? = some (.succ .zero)
+#guard (inspect L [] false goal closed).map
+    (fun (r, ls) => (r.height L.valuation, requiredUniverseHeight L.valuation ls)) = some (1, 2)
+#guard (inspect {L with height := 1} [] false goal closed).isNone
 
 private def decl (n : String) (j : Judgment) : DeclarationInstance :=
   ⟨origin n, [], ⟨0, [], [], []⟩, ⟨[], 2, [], j⟩⟩

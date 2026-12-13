@@ -214,6 +214,16 @@ def compile (L : UniverseLimits) (Γ : Context) : Rule → Option (ConversionPla
   | .rhs a b A =>
       some ⟨.hasType Γ b A, [.termEq Γ a b A], fun ⟨e, _⟩ => e.termEqTyped.2⟩
 
+/-- Both binary formation plans check the principal maximum and the
+requested classifier before constructing the lifting derivation. -/
+theorem binary_levels {L : UniverseLimits} {Γ : Context} {A B : Expr} {l k m : Level}
+    {plan : ConversionPlan L}
+    (ok : compile L Γ (.pi A B l k m) = some plan ∨
+      compile L Γ (.sigma A B l k m) = some plan) :
+    L.checkLevel (.max l k) = true ∧ L.checkLevel m = true := by
+  rcases ok with ok | ok <;> simp only [compile, binary] at ok <;> split at ok
+  all_goals first | contradiction | exact ⟨‹_ ∧ _ ∧ _›.1, ‹_ ∧ _ ∧ _›.2.1⟩
+
 /-- The context and rule determine all expressions in the conclusion.
 Children are zero-based indices into the already verified prefix. -/
 structure Step where
