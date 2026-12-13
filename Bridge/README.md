@@ -623,3 +623,23 @@ over all of Γ.
 Run `lake env lean -DwarningAsError=true tests/BoundaryCover.lean`
 from `Bridge`. Two faces cover {0, 1, 2} and meet at 0. Changing just
 the prescribed value at 0 on one side prevents any gluing.
+
+## Changing base for the whole restriction
+
+[BoundaryBaseChange](RzkBridge/BoundaryBaseChange.lean) takes pullback
+squares of both the face and the ambient family along the same map.
+It lifts the specified value into the new family. For a monic face
+the resulting map of restricted totals makes two pullback squares,
+one for the forgetful inclusions and one for the family projections.
+Even a comparison commuting only with the inclusions forces the
+new prescription to map to the old value.
+
+For horizontal faces `horizontalBaseChange` packages the new
+restriction as a cartesian display with the original strict fiber
+bound. These squares compare the underlying diagrams. Strict
+substitution of chosen ordinal coordinates still requires a choice
+of charts compatible with those squares.
+
+Run `lake env lean -DwarningAsError=true tests/BoundaryBaseChange.lean`
+from `Bridge` to test a swap of the Boolean vertices and an incompatible
+choice at the new vertex.
