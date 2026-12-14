@@ -30,8 +30,9 @@ one [bounded G0.1 definition](#check-one-bounded-instance) by default.
 Use `--project` for an [ordered pair](#check-an-ordered-project),
 `--functions` for [explicit local functions](#check-local-functions), or
 `--paths` for [identity formation](#check-identity-formation),
-[applied types](#decode-an-applied-type-family) and
-[local reflexivity](#check-local-reflexivity).
+[applied types](#decode-an-applied-type-family),
+[local reflexivity](#check-local-reflexivity) and
+[based elimination](#check-based-elimination).
 The default instance has level value 0 and height 2. Supply both natural
 numbers in the order shown to change them. Prefix a filename starting with
 a dash with `./`. Exit 0 prints the checked name and instance. A source
@@ -353,9 +354,48 @@ endpoints. At byte 73 the new identity fails to match the declared
 alters the proof children while keeping the reflexivity node fixed.
 
 In the fifth BR-1 entry, `((C a) [refl a])` is the type of the method
-at the fixed starting point. This covers the method annotation. The
-body needs based elimination. Restricted families, ordered imports
-through the finality root and concrete validity remain open.
+at the fixed starting point. The G0.5 diagnostic
+checks all six domains using an auxiliary result and body.
+
+## Check based elimination
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/ind-path.rzk
+lake env lean -DwarningAsError=true --run tests/source/BasedJ.lean
+```
+
+G0.6 adds one term production to `--paths`. A and C are local names.
+The starting point a, method d, endpoint x and path p are terms.
+The brackets distinguish the constructor from the ordinary name J.
+
+```text
+term ::= … | "[" "J" name term name term term term "]"
+```
+
+For `[J A a C d x p]`, require A declared in a universe, a : A and
+C : Π(z:A), Π(q:[Id A a z]), U i. Recheck the start under the fresh
+endpoint, form the path binder and check C applied to the two new
+variables. The open family is `((C z) q)`, with C shifted past both
+binders. In the original scope d must have type `((C a) [refl a])`,
+x must have type A and p must have type `[Id A a x]`. The result is
+`((C x) p)`. [`Has.based_iff` and `openMotive_subst`](RzkSource/Functions/Judgment.lean)
+relate these terms to the raw eliminator. The source profile still has
+one written level. The two kernel classifiers are supplied separately.
+
+The [port](tests/source/finality/ind-path.rzk) spells the name
+`indPath` because the identifier grammar excludes hyphens. At [0]
+and height three the type and body match the fifth BR-1 entry,
+[`ind-path`](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/01-paths.rzk.md#L15-L23).
+The [regression](tests/source/BasedJ.lean) checks the seven proof
+children at their own judgments. Replacing d by a in the term leaves
+the declared type unchanged and fails at byte 227. Replacing the
+endpoint proof by the start proof fails replay at the original node.
+
+This checks an isolated, explicitly annotated declaration. The
+historical bytes, ordered imports through the root with FunExt,
+general motives, conversion by the computation rule, guarded families
+and concrete model validity remain separate obligations.
 
 ## Read one annotated declaration
 
