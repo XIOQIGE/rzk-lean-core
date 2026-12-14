@@ -11,7 +11,7 @@ namespace RzkSource
 
 open Grammar
 
-private structure ReadResult {α : Type} (rule : Rule α) (ts : List Token) where
+structure ReadResult {α : Type} (rule : Rule α) (ts : List Token) where
   value : α
   rest : List Token
   valid : rule ts value rest
@@ -74,8 +74,10 @@ private def telescope (eof : Nat) (s : String) : Reader (Abstract s) := fun ts =
   return ⟨⟨bs.value, a.value, ⟨k.value.span.start, a.value.span.stop⟩⟩, a.rest,
     .mk k.valid bs.valid c.valid a.valid⟩
 
-def parseTokens (eof : Nat) (ts : List Token) :
-    Except Diagnostic {d : Declaration // Definition ts d []} := do
+/-- A project client extends the result atom with explicit application
+arguments. The caller is responsible for consuming the entire suffix. -/
+def parsePrefix (eof : Nat) (ts : List Token) :
+    Except Diagnostic (ReadResult Definition ts) := do
   let k ← mark eof "def" ts
   let id ← name eof k.rest
   let l ← mark eof "[" id.rest
@@ -85,11 +87,15 @@ def parseTokens (eof : Nat) (ts : List Token) :
   let ty ← telescope eof "Π" c.rest
   let assign ← mark eof ":=" ty.rest
   let body ← telescope eof "λ" assign.rest
-  if done : body.rest = [] then
-    return ⟨⟨id.value, i.value, ty.value, body.value, ⟨k.value.span.start, body.value.span.stop⟩⟩,
-      done ▸ Definition.mk k.valid id.valid l.valid i.valid r.valid c.valid ty.valid
-        assign.valid body.valid⟩
+  return ⟨⟨id.value, i.value, ty.value, body.value, ⟨k.value.span.start, body.value.span.stop⟩⟩,
+    body.rest, .mk k.valid id.valid l.valid i.valid r.valid c.valid ty.valid assign.valid body.valid⟩
+
+def parseTokens (eof : Nat) (ts : List Token) :
+    Except Diagnostic {d : Declaration // Definition ts d []} := do
+  let d ← parsePrefix eof ts
+  if done : d.rest = [] then
+    return ⟨d.value, done ▸ d.valid⟩
   else
-    throw (expected eof "end of input after one declaration" body.rest)
+    throw (expected eof "end of input after one declaration" d.rest)
 
 end RzkSource

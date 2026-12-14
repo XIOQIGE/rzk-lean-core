@@ -12,13 +12,17 @@ The closed checker replays both trees with no imports or conversion footprint.
 namespace RzkSource
 open RzkCore RzkCore.FullVerify
 
-private def core (r : Verify.Rule) (cs : List Proof := []) : Proof := .node (.core r) cs
+/- Certificate construction is shared with the importing client. The
+closed and project checkers both replay its output independently. -/
+namespace Synthesis
 
-private structure Scope where
+def core (r : Verify.Rule) (cs : List Proof := []) : Proof := .node (.core r) cs
+
+structure Scope where
   types : List Expr
   context : Proof
 
-private structure Formation where
+structure Formation where
   level : Level
   proof : Proof
 
@@ -36,7 +40,7 @@ private def formAtom (s : Scope) (atByte : Nat) : Expr → Except Diagnostic For
     return ⟨l, core (.decode (.var i) l) [p]⟩
   | _ => .error ⟨atByte, "unsupported type expression"⟩
 
-private def termAtom (s : Scope) (atByte : Nat) : Expr → Except Diagnostic Proof
+def termAtom (s : Scope) (atByte : Nat) : Expr → Except Diagnostic Proof
   | .var i => do return (← variableProof s i atByte).2
   | .univ l => .ok (core (.encode (.univ l) (.succ l)) [core (.universe l) [s.context]])
   | _ => .error ⟨atByte, "unsupported term expression"⟩
@@ -49,17 +53,17 @@ private def joinLevel (l k : Level) : Level :=
   else if k = .succ l then k
   else .max l k
 
-private structure Evidence where
+structure Evidence where
   formation : Formation
   typing : Proof
   levels : List Level
 
-private def synthesize (s : Scope) (result body : Nat) (bs : List Binder)
+def synthesize (leaf : Scope → Nat → Expr → Except Diagnostic Proof) (s : Scope) (result body : Nat) (bs : List Binder)
     (ty tm : Expr) : Except Diagnostic Evidence := do
   match bs with
   | [] =>
     let a ← formAtom s result ty
-    let t ← termAtom s body tm
+    let t ← leaf s body tm
     return ⟨a, t, [a.level]⟩
   | b :: rest =>
     let .pi A B := ty | throw ⟨b.span.start, "expected product type"⟩
@@ -67,12 +71,16 @@ private def synthesize (s : Scope) (result body : Nat) (bs : List Binder)
     if A ≠ A' then throw ⟨b.annotation.span.start, "lambda annotation disagrees with product"⟩
     let a ← formAtom s b.annotation.span.start A
     let ext := core (.extend A a.level) [s.context, a.proof]
-    let f ← synthesize ⟨A :: s.types, ext⟩ result body rest B t
+    let f ← synthesize leaf ⟨A :: s.types, ext⟩ result body rest B t
     let k := f.formation.level
     let m := joinLevel a.level k
     let pi := core (.pi A B a.level k m) [a.proof, f.formation.proof]
     let lam := core (.lam A B t a.level k) [a.proof, f.formation.proof, f.typing]
     return ⟨⟨m, pi⟩, lam, a.level :: .max a.level k :: m :: f.levels⟩
+
+end Synthesis
+
+open Synthesis
 
 def Claim.formation (c : Claim) (l : Level) : Judgment :=
   .isType ⟨[], [], []⟩ c.type l
@@ -114,7 +122,7 @@ def checkFile (input : ByteArray) (value height : Nat) :
   | .error e => .error e
   | .ok d => do
     let c ← resolve d
-    let ev ← synthesize ⟨[], core .base⟩ d.type.result.span.start d.body.result.span.start
+    let ev ← synthesize termAtom ⟨[], core .base⟩ d.type.result.span.start d.body.result.span.start
       d.body.binders c.val.type c.val.body
     let form := c.val.formation ev.formation.level
     let term := c.val.typing

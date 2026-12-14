@@ -72,7 +72,7 @@ decreasing_by
     omega
   · simp
 
-private def invalidUTF8Offset (input : ByteArray) (offset : Nat) : Nat :=
+def invalidUTF8Offset (input : ByteArray) (offset : Nat) : Nat :=
   if offset < input.size then
     match input.utf8DecodeChar? offset with
     | none => offset
