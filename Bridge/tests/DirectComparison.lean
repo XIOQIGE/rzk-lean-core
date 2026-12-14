@@ -1,4 +1,4 @@
-import RzkBridge.DirectGluing
+import RzkBridge.DirectActions
 import RzkBridge.IntervalObstruction
 
 open CategoryTheory RzkCore RzkBridge
@@ -49,6 +49,15 @@ private theorem one_step : Eqn Δ body (.var 0) (.var 3) :=
   .piBeta (code K 3 rfl) (code K 4 rfl) (.var (A := .var 3) (i := 0) rfl)
     (.var (A := A) (i := 0) rfl) rfl (by intro l e; cases e) rfl
     (by intro _ _ _; trivial) (by trivial)
+
+private def world : World μ L where
+  H := K
+  large := hμ
+  hints := labelsAt
+  atlas := ⟨fun _ _ => none, fun _ _ _ _ => none⟩
+  faces _ _ _ := none
+  base := base
+  charts _ := none
 
 private theorem two_steps : Eqn Δ longId.atTermVar (.var 0) (.var 3) := by
   let shifted := Expr.app (.lam (.var 4) (.var 0)) (.var 0)
@@ -439,5 +448,75 @@ example (atlas : Atlas μ) (c : Horizontal.Cover (concrete K).1)
       exact (empty.false z.val).elim
   change evaluateOr (L := L) K hμ labelsAt atlas Γ (concrete K) X .top x .bot y = some s at den
   simp [evaluateOr, miss] at den
+
+
+
+-- Evaluate both endpoints of η on the same changed telescope.
+example {D : BisimplicialSet.{0}} (g : D ⟶ HorizontalEnds.H) :
+    ∃ (G F : Tel μ) (σ : F.1 ⟶ G.1) (v : Entry μ G.1),
+      telescope (L := L) K hμ HorizontalEnds.H Γ.types = some G ∧
+      telescope (L := L) K hμ D Γ.types = some F ∧
+      Computes (L := L) K hμ labelsAt Γ.types G shortId (.pi A (.var 3)) v ∧
+      Computes (L := L) K hμ labelsAt Γ.types G longId (.pi A (.var 3)) v ∧
+      Computes (L := L) K hμ labelsAt Γ.types F shortId (.pi A (.var 3)) (pull σ v) ∧
+      Computes (L := L) K hμ labelsAt Γ.types F longId (.pi A (.var 3)) (pull σ v) := by
+  have d := Tests.comparisons (ctx := Γ) (W := world K hμ) (tel K) rfl (expanded K)
+  obtain ⟨G, F, σ, _, _, e, e', _, _, _, v, h⟩ := d.tests (Tests.contexts (tel K)) g
+  exact ⟨G, F, σ, v, e, e', h⟩
+
+-- Substitute x for the newest variable in both endpoints of β.
+-- This removes one binder and lowers both labels of the application.
+private abbrev appX := Expr.app shortId x
+
+example :
+    ∃ (F : Tel μ) (z : Entry μ F.1),
+      telescope (L := L) K hμ HorizontalEnds.H Γ.types = some F ∧
+      Computes (L := L) K hμ labelsAt Γ.types F appX A z ∧
+      Computes (L := L) K hμ labelsAt Γ.types F x A z := by
+  have t := Telescope.extend (tel K) (code K 2 rfl)
+  have law := Tests.comparisons (ctx := Γ.withTerm A) (W := world K hμ) t rfl (one_step K)
+  obtain ⟨F, f, _, s, vars⟩ := (tel K).compute (hμ := hμ) HorizontalEnds.H
+  obtain ⟨z, c⟩ := (typed_x K).compute s vars
+  have m := instantiate s c.type z.2 (a := x) (by intro l e; cases e)
+    (by intro i eq; cases eq; exact c.term)
+  have images := Images.single (keys := labelsAt) (typed_x K) vars s
+    (by intro _ _ _; trivial) c.term
+  have e : telescope (L := L) K hμ HorizontalEnds.H Δ = some (push F z.1) := by
+    change (Formation.telescope (L := L) K hμ HorizontalEnds.H Γ.types).bind
+      (fun B => (evaluate (L := L) K hμ Γ.types B A).map (push B)) = _
+    rw [f, Option.bind_some, c.type, Option.map_some]
+  let left := Tests.Route.term (body_typed K)
+  let right : Tests.Route (L := L) K labelsAt Γ.cubes Δ (.var 0) :=
+    .beta (code K 3 rfl) (.var (A := .var 3) (i := 0) rfl)
+      (.var (A := A) (i := 0) rfl) (by intro l e; cases e)
+      (by intro _ _ _; trivial) (by trivial)
+  have fit : Tests.Fits labelsAt Γ.types (.single x) left := by
+    refine ⟨?_, ?_, by trivial⟩
+    · intro X Y eq
+      change some (Expr.var 3, Expr.var 4) = some (X, Y) at eq
+      cases eq
+      rfl
+    · simp [Aligned]
+  have fit' : Tests.Fits labelsAt Γ.types (.single x) right :=
+    ⟨by intro _ _ _; trivial, by trivial⟩
+  obtain ⟨v, _, _, a, b⟩ := law.2.2 left right e m images fit fit'
+  exact ⟨F, pull z.2.val v, f, a, b⟩
+
+
+-- Keeping the old labels after removing a binder breaks alignment.
+example : ¬ Aligned labelsAt (fun _ _ => some (.var 3, .var 4))
+    Γ.cubes Δ Γ.types (.single x) body := by
+  intro aligned
+  have bad := aligned.1 (A := .var 3) (B := .var 4) rfl
+  cases bad
+
+-- With those stale labels the very same substituted redex no longer runs.
+example (F : Tel μ) :
+    run (L := L) K hμ (fun _ _ => some (.var 3, .var 4)) Γ.types F appX = none := by
+  have miss : evaluate (L := L) K hμ Γ.types F (.var 3) = none := rfl
+  have err : binder (L := L) K hμ (fun _ _ => some (.var 3, .var 4)) Γ.types F appX = none := by
+    simp only [binder, Option.bind_some, miss, Option.bind_none]
+  unfold appX at *
+  simp only [run, err, Option.bind_eq_bind, Option.bind_none]
 
 end
