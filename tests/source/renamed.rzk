@@ -1,0 +1,3 @@
+  def identity'2 [_level2] :
+    Π (Thing_2 : U _level2) (_item'3 : Thing_2), Thing_2 :=
+    λ (Carrier_2 : U _level2) (value'4 : Carrier_2), value'4

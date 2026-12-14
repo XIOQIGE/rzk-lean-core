@@ -1,0 +1,95 @@
+import RzkSource.Syntax
+
+/-!
+# Parsing one annotated definition
+
+Each successful step returns its unconsumed tokens together with a derivation
+of the corresponding grammar rule. The final check requires the empty suffix.
+-/
+
+namespace RzkSource
+
+open Grammar
+
+private structure ReadResult {α : Type} (rule : Rule α) (ts : List Token) where
+  value : α
+  rest : List Token
+  valid : rule ts value rest
+
+private abbrev Reader {α : Type} (rule : Rule α) :=
+  (ts : List Token) → Except Diagnostic (ReadResult rule ts)
+
+private def expected (eof : Nat) (wanted : String) (ts : List Token) : Diagnostic :=
+  match ts with
+  | [] => ⟨eof, s!"expected {wanted} at end of input"⟩
+  | t :: _ => ⟨t.span.start, s!"expected {wanted}, found '{t.text}'"⟩
+
+private def mark (eof : Nat) (s : String) : Reader (Mark s)
+  | [] => .error (expected eof s [])
+  | t :: ts =>
+    if h : t.text = s then .ok ⟨t, ts, .here h⟩
+    else .error (expected eof s (t :: ts))
+
+private def name (eof : Nat) : Reader Name
+  | [] => .error (expected eof "identifier" [])
+  | t :: ts =>
+    if h : identifier t.text then .ok ⟨t, ts, .here h⟩
+    else .error (expected eof "identifier" (t :: ts))
+
+private def expression (eof : Nat) : Reader Expression := fun ts => do
+  if ts.head?.map Token.text == some "U" then
+    let u ← mark eof "U" ts
+    let i ← name eof u.rest
+    return ⟨.univ u.value i.value, i.rest, .univ u.valid i.valid⟩
+  else
+    let x ← name eof ts
+    return ⟨.ref x.value, x.rest, .ref x.valid⟩
+
+private def binding (eof : Nat) : Reader Binding := fun ts => do
+  let l ← mark eof "(" ts
+  let x ← name eof l.rest
+  let c ← mark eof ":" x.rest
+  let a ← expression eof c.rest
+  let r ← mark eof ")" a.rest
+  return ⟨⟨x.value, a.value, ⟨l.value.span.start, r.value.span.stop⟩⟩, r.rest,
+    .mk l.valid x.valid c.valid a.valid r.valid⟩
+
+-- Every successful binder consumes at least its opening parenthesis.
+-- The input token count thus bounds the number of iterations.
+private def bindings (eof : Nat) : Nat → Reader Bindings
+  | 0, ts => .error (expected eof "annotated binder" ts)
+  | fuel + 1, ts => do
+    let b ← binding eof ts
+    if b.rest.head?.map Token.text == some "(" then
+      let bs ← bindings eof fuel b.rest
+      return ⟨b.value :: bs.value, bs.rest, .cons b.valid bs.valid⟩
+    else
+      return ⟨[b.value], b.rest, .one b.valid⟩
+
+private def telescope (eof : Nat) (s : String) : Reader (Abstract s) := fun ts => do
+  let k ← mark eof s ts
+  let bs ← bindings eof k.rest.length k.rest
+  let c ← mark eof "," bs.rest
+  let a ← expression eof c.rest
+  return ⟨⟨bs.value, a.value, ⟨k.value.span.start, a.value.span.stop⟩⟩, a.rest,
+    .mk k.valid bs.valid c.valid a.valid⟩
+
+def parseTokens (eof : Nat) (ts : List Token) :
+    Except Diagnostic {d : Declaration // Definition ts d []} := do
+  let k ← mark eof "def" ts
+  let id ← name eof k.rest
+  let l ← mark eof "[" id.rest
+  let i ← name eof l.rest
+  let r ← mark eof "]" i.rest
+  let c ← mark eof ":" r.rest
+  let ty ← telescope eof "Π" c.rest
+  let assign ← mark eof ":=" ty.rest
+  let body ← telescope eof "λ" assign.rest
+  if done : body.rest = [] then
+    return ⟨⟨id.value, i.value, ty.value, body.value, ⟨k.value.span.start, body.value.span.stop⟩⟩,
+      done ▸ Definition.mk k.valid id.valid l.valid i.valid r.valid c.valid ty.valid
+        assign.valid body.valid⟩
+  else
+    throw (expected eof "end of input after one declaration" body.rest)
+
+end RzkSource
