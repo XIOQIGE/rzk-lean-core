@@ -58,6 +58,7 @@ import RzkBridge.IntervalRecOr
 import RzkBridge.EvaluateRestriction
 import RzkBridge.IntervalCoercion
 import RzkBridge.OrdinalShapeProduct
+import RzkBridge.OrdinalExtensionIntro
 import RzkBridge.OrdinalIdentity
 import RzkBridge.VerticalEdgeColors
 import RzkBridge.OrdinalBasedJ
