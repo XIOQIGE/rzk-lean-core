@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Exercise the committed revision, with a new build directory and isolated runtime.
+set -euo pipefail
+
+repo=$(git rev-parse --show-toplevel)
+revision=$(git -C "$repo" rev-parse HEAD)
+scratch=$(mktemp -d)
+scratch=$(cd "$scratch" && pwd -P)
+trap 'rm -rf -- "$scratch"' EXIT
+git clone -q --local --shared --no-checkout -- "$repo" "$scratch/checkout"
+cd "$scratch/checkout"
+git switch -q --detach "$revision"
+test -z "$(git status --porcelain)"
+test ! -e .lake
+pin=$(cat lean-toolchain)
+lean --version | grep -F "version ${pin##*:v},"
+lake --wfail build rzk-check
+mkdir -p "$scratch"/{bin,home,client}
+install -m 755 .lake/build/bin/rzk-check "$scratch/bin/rzk-check"
+cp tests/source/{identity,renamed,wrong-body,trailing}.rzk "$scratch/client/"
+test -z "$(git status --porcelain)"
+
+cd "$scratch/client"
+cp identity.rzk 'my input.rzk'
+printf 'import Other\n' > unsupported.rzk
+printf '%s' 'def id [i] : Π (A : U i) (x : A), A := λ (A : U i) (x : A), x' > mutable.rzk
+expect() {
+  local want=$1 text=$2 status=0
+  shift 2
+  env -i HOME="$scratch/home" PATH="$scratch/bin" rzk-check "$@" >out 2>err || status=$?
+  if [[ $status != "$want" ]]; then
+    printf 'expected status %s, got %s for %s\n' "$want" "$status" "$*" >&2
+    cat out err >&2
+    exit 1
+  fi
+  if [[ $want == 0 ]]; then
+    test ! -s err
+    grep -F -- "$text" out
+  else
+    test ! -s out
+    grep -F -- "$text" err
+  fi
+}
+
+expect 0 'my input.rzk: checked id (provisional J0.1, i=0, height=2)' 'my input.rzk'
+expect 0 "checked identity'2 (provisional J0.1, _level2=1, height=3)" --level 1 --height 3 renamed.rzk
+expect 1 'identity.rzk: byte 8: type scope or universe bound failed' --level 1 --height 2 identity.rzk
+expect 1 'wrong-body.rzk: byte 62: body typing failed' wrong-body.rzk
+expect 1 'trailing.rzk: byte 64: expected end of input' trailing.rzk
+expect 1 'unsupported.rzk: byte 0: expected def' unsupported.rzk
+expect 0 'mutable.rzk: checked id' mutable.rzk
+printf '\377' >> mutable.rzk
+expect 1 'mutable.rzk: byte 63: invalid UTF-8' mutable.rzk
+cp identity.rzk mutable.rzk
+printf 'import Other' >> mutable.rzk
+expect 1 'mutable.rzk: byte 64: expected end of input' mutable.rzk
+expect 2 'missing.rzk: I/O error' missing.rzk
+expect 2 '.: I/O error' .
+expect 2 'usage:' --level -1 --height 2 identity.rzk
+expect 2 'usage:' identity.rzk trailing.rzk
+expect 2 'usage:'
+echo "Installed CLI checks passed on $revision"

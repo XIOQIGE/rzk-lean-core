@@ -5,6 +5,46 @@
 
 This Lean 4 project develops an independent verifier for a universe-stratified revision of Rzk and a proof that checked declarations hold in a specified model.
 
+## Install and check a file
+
+Use a clean checkout and the Lean toolchain in [lean-toolchain](lean-toolchain).
+With the toolchain already installed, run these commands from the repository
+root on Linux. The build has no external Lake dependencies.
+
+```sh
+lake --wfail build rzk-check
+mkdir -p "$HOME/.local/bin"
+install -m 755 .lake/build/bin/rzk-check "$HOME/.local/bin/rzk-check"
+
+work=$(mktemp -d)
+cp tests/source/identity.rzk "$work/example.rzk"
+(
+  cd "$work"
+  "$HOME/.local/bin/rzk-check" example.rzk
+  "$HOME/.local/bin/rzk-check" --level 1 --height 3 example.rzk
+)
+```
+
+`rzk-check [--level N --height H] FILE` checks one provisional J0.1
+definition in the [bounded fragment](#check-one-bounded-instance).
+The default instance has level value 0 and height 2. Supply both natural
+numbers in the order shown to change them. Prefix a filename starting with
+a dash with `./`. Exit 0 prints the checked name and instance. A source
+failure gives exit 1 and a zero-based byte offset on stderr. Usage and
+file I/O failures give exit 2.
+
+The [driver](CheckMain.lean) reads the whole file as bytes and reports
+success only on the `.ok` branch of `RzkSource.checkFile`. UTF-8 validation
+is inside the checker. The CLI relies on the filesystem, Lean compiler,
+runtime and OS to deliver the file, execute the definitions and report
+the result faithfully. It does not need another Rzk installation, Stack,
+Python, a network connection, source captures or an external proof.
+
+Run [`bash tests/source/Install.sh`](tests/source/Install.sh) from the
+repository root to test the committed HEAD. It builds in a fresh local
+clone and runs the installed binary in a separate client directory with
+an empty home and only the installation directory on PATH.
+
 ## Read one annotated declaration
 
 The [Lean frontend](RzkSource.lean) reads UTF-8 bytes without a source capture
@@ -82,7 +122,7 @@ type U i where A was required. The same body succeeds with result U i.
 A [second declaration](tests/source/trailing.rzk) fails during parsing.
 
 The result assumes faithful I/O and Lean execution. Rejection makes no
-claim of general nonderivability. Installation (#1093), correspondence to
+claim of general nonderivability. Correspondence to
 the adopted language including level rules and projects (#1374), and a
 concrete model interpretation (#530) remain separate obligations.
 

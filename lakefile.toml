@@ -17,3 +17,7 @@ globs = ["Semantics", "Semantics.+"]
 [[lean_lib]]
 name = "RzkSource"
 globs = ["RzkSource", "RzkSource.+"]
+
+[[lean_exe]]
+name = "rzk-check"
+root = "CheckMain"
