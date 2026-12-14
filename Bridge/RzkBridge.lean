@@ -61,3 +61,4 @@ import RzkBridge.OrdinalShapeProduct
 import RzkBridge.OrdinalIdentity
 import RzkBridge.VerticalEdgeColors
 import RzkBridge.OrdinalBasedJ
+import RzkBridge.DirectUniverses
