@@ -51,3 +51,4 @@ import RzkBridge.HorizontalEnds
 import RzkBridge.SelectedBool
 import RzkBridge.DecodedInterval
 import RzkBridge.IntervalTelescope
+import RzkBridge.IntervalBoundary

@@ -908,3 +908,27 @@ restriction itself and general evaluation coherence remain open.
 Run `lake env lean -DwarningAsError=true tests/IntervalTelescope.lean`
 from `Bridge` for the standard stack, a code test on the union, and
 Boolean readouts distinguishing the two variable orders.
+
+## The endpoint prescription over the telescope
+
+[IntervalBoundary](RzkBridge/IntervalBoundary.lean) pulls the endpoint
+union back along the interval projection. The preimages of the two
+vertices cover the resulting face in each bidegree and have empty
+intersection. The semantic `recOr` glues the older section over zero
+and the newest over one. The theorem `on_side` computes its value on
+every test factoring through one of those pieces.
+
+After the two-point assignment, the face pulls back to the original
+union. Transport the ambient cartesian square along the lookup type
+equality. The lookup equations identify the two branches, so pushout
+uniqueness and the cartesian square give `recOr_assign`, equality of
+the pulled-back typed boundary with the prescription in
+[DecodedInterval](RzkBridge/DecodedInterval.lean). See
+[Riehl–Shulman v5, Appendix A.9](https://arxiv.org/pdf/1705.07442v5#page=69)
+for gluing over unions. This uses no extension off the face.
+
+Run `lake env lean -DwarningAsError=true tests/IntervalBoundary.lean`
+from `Bridge` for the actual pulled-back colors. The next comparison
+for [#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703)
+is the selected restriction and its forgetting map under this change
+of base. General syntactic interpretation and model validity remain open.
