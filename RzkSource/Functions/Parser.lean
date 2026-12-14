@@ -14,6 +14,11 @@ open RzkSource.Grammar (Mark Name Rule)
 namespace Grammar
 
 inductive TermExpr (profile : Profile) : Rule Term where
+  | based {ts l s₁ k s₂ A s₃ a s₄ C s₅ d s₆ y s₇ p s₈ r rest} :
+      profile = .paths → Mark "[" ts l s₁ → Mark "J" s₁ k s₂ → Name s₂ A s₃ →
+      TermExpr profile s₃ a s₄ → Name s₄ C s₅ → TermExpr profile s₅ d s₆ →
+      TermExpr profile s₆ y s₇ → TermExpr profile s₇ p s₈ → Mark "]" s₈ r rest →
+      TermExpr profile ts (.based l k A a C d y p r) rest
   | refl {ts l s₁ k s₂ x s₃ r rest} :
       profile = .paths → Mark "[" ts l s₁ → Mark "refl" s₁ k s₂ →
       TermExpr profile s₂ x s₃ → Mark "]" s₃ r rest → TermExpr profile ts (.refl l k x r) rest
@@ -83,11 +88,23 @@ private def readTerm (profile : Profile) (eof : Nat) : Nat → Reader (TermExpr 
   | fuel + 1, ts => do
     if enabled : profile = .paths ∧ ts.head?.map Token.text = some "[" then
       let l ← readMark eof "[" ts
-      let k ← readMark eof "refl" l.rest
-      let x ← readTerm profile eof fuel k.rest
-      let r ← readMark eof "]" x.rest
-      return ⟨.refl l.value k.value x.value r.value, r.rest,
-        .refl enabled.1 l.valid k.valid x.valid r.valid⟩
+      if l.rest.head?.map Token.text == some "J" then
+        let k ← readMark eof "J" l.rest
+        let A ← readName eof k.rest
+        let a ← readTerm profile eof fuel A.rest
+        let C ← readName eof a.rest
+        let d ← readTerm profile eof fuel C.rest
+        let y ← readTerm profile eof fuel d.rest
+        let p ← readTerm profile eof fuel y.rest
+        let r ← readMark eof "]" p.rest
+        return ⟨.based l.value k.value A.value a.value C.value d.value y.value p.value r.value,
+          r.rest, .based enabled.1 l.valid k.valid A.valid a.valid C.valid d.valid y.valid p.valid r.valid⟩
+      else
+        let k ← readMark eof "refl" l.rest
+        let x ← readTerm profile eof fuel k.rest
+        let r ← readMark eof "]" x.rest
+        return ⟨.refl l.value k.value x.value r.value, r.rest,
+          .refl enabled.1 l.valid k.valid x.valid r.valid⟩
     else if ts.head?.map Token.text == some "(" then
       let l ← readMark eof "(" ts
       let fn ← readTerm profile eof fuel l.rest

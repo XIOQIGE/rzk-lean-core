@@ -15,6 +15,15 @@ private def lookup (names : List String) (token : Token) :
 private def resolveTerm (names : List String) (term : Term) :
     Except Diagnostic {e // TermAt names term e} :=
   match term with
+  | .based _ _ carrier start motive method endpoint path _ => do
+    let n ← lookup names carrier
+    let a ← resolveTerm names start
+    let c ← lookup names motive
+    let d ← resolveTerm names method
+    let y ← resolveTerm names endpoint
+    let p ← resolveTerm names path
+    return ⟨.idElim (.var n.val) a.val (openMotive c.val) d.val y.val p.val,
+      .based n.property a.property c.property d.property y.property p.property⟩
   | .refl _ _ point _ => do
     let x ← resolveTerm names point
     return ⟨.refl x.val, .refl x.property⟩
@@ -78,6 +87,7 @@ def resolve (d : Definition) : Except Diagnostic {c // Resolved d c} := do
 -- The head of every local application is a bound variable.
 private theorem noClosedTerm {t e} (h : TermAt [] t e) : False := by
   induction h with
+  | based found _ _ _ _ _ _ _ _ _ => cases found
   | refl _ ih => exact ih
   | var found => cases found
   | app _ _ ih _ => exact ih

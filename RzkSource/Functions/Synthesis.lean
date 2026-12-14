@@ -23,6 +23,10 @@ inductive Allowed (m : Profile) : Proof → Prop where
   | lam {A B t l k p q r} : Allowed m p → Allowed m q → Allowed m r →
       Allowed m (core (.lam A B t l k) [p, q, r])
   | app {A B f x p q} : Allowed m p → Allowed m q → Allowed m (core (.app A B f x) [p, q])
+  | based {A a B d y p l k t u v w x z r} : m = .paths →
+      Allowed m t → Allowed m u → Allowed m v → Allowed m w →
+      Allowed m x → Allowed m z → Allowed m r →
+      Allowed m (core (.idElim A a B d y p l k) [t, u, v, w, x, z, r])
   | refl {A x l p q} : m = .paths → Allowed m p → Allowed m q →
       Allowed m (core (.refl A x l) [p, q])
   | id {A x y l p q r} : m = .paths → Allowed m p → Allowed m q → Allowed m r →
@@ -60,11 +64,104 @@ private def localCarrier (s : Scope) (ds : Allowed m s.context) (n : Nat)
   let p := core (.var n (.univ l)) [s.context]
   ⟨l, [l], core (.decode (.var n) l) [p], .var found, .decode (.var ds)⟩
 
+private def inferVar (s : Scope) (ds : Allowed m s.context) (pos n : Nat) :
+    Except Diagnostic (Inferred m s.types (.var n)) :=
+  match found : s.types[n]? with
+  | none => .error ⟨pos, "variable outside telescope"⟩
+  | some A => .ok ⟨A.renameTerm (· + (n + 1)), core (.var n A) [s.context],
+      .var found, .var ds⟩
+
+private def applyTo {Γ f x} (fn : Inferred m Γ f) (pos argPos : Nat)
+    (argument : Unit → Except Diagnostic (Inferred m Γ x)) :
+    Except Diagnostic (Inferred m Γ (.app f x)) := do
+  match piEq : fn.type with
+  | .pi A B =>
+    let arg ← argument ()
+    if matchArg : arg.type = A then
+      return ⟨B.substTerm [] (.single x), core (.app A B f x) [fn.proof, arg.proof],
+        .app (piEq ▸ fn.typed) (matchArg ▸ arg.typed), .app fn.direct arg.direct⟩
+    else throw ⟨argPos, "application argument type mismatch"⟩
+  | _ => throw ⟨pos, "application requires a function"⟩
+
+private def Inferred.expect {Γ e} (a : Inferred m Γ e) (expected : Expr) (err : Diagnostic) :
+    Except Diagnostic (PLift (a.type = expected)) :=
+  if h : a.type = expected then .ok ⟨h⟩ else .error err
+
+/-- Check the named family against the fixed start before inspecting the method. -/
+private def motiveLevel {Γ c} (C : Inferred m Γ (.var c)) (pos : Nat) (A a : Expr) :
+    Except Diagnostic {k // Has Γ (.var c) (.pi A (.pi (A.pathBinder a) (.univ k)))} := do
+  let bad : Diagnostic := ⟨pos, "J: motive type mismatch"⟩
+  let .pi _ (.pi _ (.univ k)) := C.type | throw bad
+  if h : C.type = .pi A (.pi (A.pathBinder a) (.univ k)) then
+    return ⟨k, h ▸ C.typed⟩
+  else throw bad
+
+/-- Recheck the motive in the actual extension by the endpoint and path.
+The two fresh variables have indices 1 and 0 in that order. -/
+private def formMotive (s : Scope) (ds : Allowed m s.context) (pos c : Nat) :
+    Except Diagnostic (Domain m s.types (openMotive c)) := do
+  let C ← inferVar s ds pos (c + 2)
+  let f ← applyTo C pos pos (fun _ => inferVar s ds pos 1)
+  let B ← applyTo f pos pos (fun _ => inferVar s ds pos 0)
+  match h : B.type with
+  | .univ k =>
+    return ⟨k, [k], core (.decode (openMotive c) k) [B.proof],
+      .app (h ▸ B.typed), .decode B.direct⟩
+  | _ => throw ⟨pos, "J: motive application must have a universe type"⟩
+
+/-- Build the path binder using the start rechecked under the fresh endpoint. -/
+private def pathDomain (s : Scope) (ds : Allowed m s.context) (enabled : m = .paths)
+    {n l a} (found : s.types[n]? = some (.univ l))
+    (A : Domain m s.types (.var n))
+    (start : Inferred m (extend s A).types (a.renameTerm Nat.succ))
+    (h : start.type = .var (n + 1)) :
+    Domain m (extend s A).types ((Expr.var n).pathBinder a) :=
+  let dt : Allowed m (extend s A).context := .extend ds A.direct
+  let carrier := localCarrier (extend s A) dt (n + 1) l (by simpa [extend] using found)
+  let x := core (.var 0 (.var n)) [(extend s A).context]
+  ⟨l, [l, l], core (.id (.var (n + 1)) (a.renameTerm Nat.succ) (.var 0) l)
+      [carrier.proof, start.proof, x],
+    .id carrier.formed (h ▸ start.typed) (.var (A := .var n) rfl),
+    .id enabled carrier.direct start.direct (.var dt)⟩
+
 /-- Infer each side from its own local occurrences. The first application
 returns the substituted type used to check the next argument. -/
 def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
     Except Diagnostic (Inferred m s.types e) :=
   match tm, e with
+  | .based left _ carrier start motive method endpoint path _,
+      .idElim (.var n) a (.app (.app (.var (c + 2)) (.var 1)) (.var 0)) d y p => do
+    if enabled : m = .paths then
+      match found : s.types[n]? with
+      | some (.univ l) =>
+        let A := localCarrier s ds n l found
+        let base ← inferLocal s ds start a
+        let ha ← base.expect (.var n) ⟨start.span.start, "J: start type mismatch"⟩
+        let C ← inferVar s ds motive.span.start c
+        let k ← motiveLevel C motive.span.start (.var n) a
+        -- The path domain is formed under one binder, the motive under two.
+        let t := extend s A
+        have dt : Allowed m t.context := .extend ds A.direct
+        let shifted ← inferLocal t dt start (a.renameTerm Nat.succ)
+        let hs ← shifted.expect (.var (n + 1)) ⟨start.span.start, "J: start type mismatch under endpoint"⟩
+        let P := pathDomain s ds enabled (a := a) found A shifted hs.down
+        let B ← formMotive (extend t P) (.extend dt P.direct) motive.span.start c
+        if B.level ≠ k.val then throw ⟨motive.span.start, "J: motive level mismatch"⟩
+        -- The method, endpoint and path all live in the original telescope.
+        let md ← inferLocal s ds method d
+        let hd ← md.expect (.app (.app (.var c) a) (.refl a)) ⟨method.span.start, "J: method type mismatch"⟩
+        let target ← inferLocal s ds endpoint y
+        let hy ← target.expect (.var n) ⟨endpoint.span.start, "J: endpoint type mismatch"⟩
+        let proof ← inferLocal s ds path p
+        let hp ← proof.expect (.id (.var n) a y) ⟨path.span.start, "J: path type mismatch"⟩
+        return ⟨.app (.app (.var c) y) p,
+          core (.idElim (.var n) a (openMotive c) d y p l k.val)
+            [A.proof, base.proof, P.proof, B.proof, md.proof, target.proof, proof.proof],
+          .based found (ha.down ▸ base.typed) k.property (hd.down ▸ md.typed)
+            (hy.down ▸ target.typed) (hp.down ▸ proof.typed),
+          .based enabled A.direct base.direct P.direct B.direct md.direct target.direct proof.direct⟩
+      | _ => throw ⟨carrier.span.start, "J: expected a local type variable"⟩
+    else throw ⟨left.span.start, "J requires the paths profile"⟩
   | .refl left _ point _, .refl x => do
     if enabled : m = .paths then
       let a ← inferLocal s ds point x
@@ -78,21 +175,10 @@ def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
         | _ => throw ⟨left.span.start, "reflexivity carrier is not declared in a universe"⟩
       | _ => throw ⟨left.span.start, "unsupported reflexivity carrier: expected a local type variable"⟩
     else throw ⟨left.span.start, "reflexivity requires the paths profile"⟩
-  | .ref t, .var n => do
-    match found : s.types[n]? with
-    | none => throw ⟨t.span.start, "variable outside telescope"⟩
-    | some A => return ⟨A.renameTerm (· + (n + 1)), core (.var n A) [s.context],
-        .var found, .var ds⟩
+  | .ref t, .var n => inferVar s ds t.span.start n
   | .app _ u v _, .app f x => do
     let fn ← inferLocal s ds u f
-    match piEq : fn.type with
-    | .pi A B =>
-      let arg ← inferLocal s ds v x
-      if matchArg : arg.type = A then
-        return ⟨B.substTerm [] (.single x), core (.app A B f x) [fn.proof, arg.proof],
-          .app (piEq ▸ fn.typed) (matchArg ▸ arg.typed), .app fn.direct arg.direct⟩
-      else throw ⟨v.span.start, "application argument type mismatch"⟩
-    | _ => throw ⟨u.span.start, "application requires a function"⟩
+    applyTo fn u.span.start v.span.start (fun _ => inferLocal s ds v x)
   | _, _ => throw ⟨tm.span.start, "expected a resolved local term"⟩
 
 private def form (s : Scope) (ds : Allowed m s.context) (ty : Ty) (e : Expr) :

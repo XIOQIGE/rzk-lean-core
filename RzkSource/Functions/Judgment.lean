@@ -5,9 +5,9 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. The paths profile (G0.5) also
-admits identity formation, local family decoding and reflexivity at a
-named local carrier.
+imports. Both profiles allow nested products. The paths profile (G0.6) also
+admits identity formation, local family decoding, reflexivity and
+based elimination with a named local carrier and motive.
 -/
 
 namespace RzkSource.Functions
@@ -19,12 +19,15 @@ inductive Profile where
   deriving DecidableEq
 
 inductive Term where
+  | based (left keyword carrier : Token) (start : Term) (motive : Token)
+      (method endpoint path : Term) (right : Token)
   | refl (left keyword : Token) (point : Term) (right : Token)
   | ref (name : Token)
   | app (left : Token) (fn arg : Term) (right : Token)
   deriving Repr, DecidableEq
 
 def Term.span : Term → Span
+  | .based l _ _ _ _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .refl l _ _ r => ⟨l.span.start, r.span.stop⟩
   | .ref x => x.span
   | .app l _ _ r => ⟨l.span.start, r.span.stop⟩
@@ -62,7 +65,16 @@ structure Definition where
   span : Span
   deriving Repr, DecidableEq
 
+/-- The endpoint is introduced first, then the path from the fixed start.
+The motive variable shifts past both of these binders. -/
+def openMotive (c : Nat) : Expr :=
+  .app (.app (.var (c + 2)) (.var 1)) (.var 0)
+
 inductive TermAt (Γ : List String) : Term → Expr → Prop where
+  | based {l k A a C d y p r n c X D Y P} :
+      Γ[n]? = some A.text → TermAt Γ a X → Γ[c]? = some C.text →
+      TermAt Γ d D → TermAt Γ y Y → TermAt Γ p P →
+      TermAt Γ (.based l k A a C d y p r) (.idElim (.var n) X (openMotive c) D Y P)
   | refl {l k x r X} : TermAt Γ x X → TermAt Γ (.refl l k x r) (.refl X)
   | var {x i} : Γ[i]? = some x.text → TermAt Γ (.ref x) (.var i)
   | app {l r f x F X} : TermAt Γ f F → TermAt Γ x X → TermAt Γ (.app l f x r) (.app F X)
@@ -97,6 +109,12 @@ inductive Has : List Expr → Expr → Expr → Prop where
   | lam {Γ A t B} : Has (A :: Γ) t B → Has Γ (.lam A t) (.pi A B)
   | app {Γ f x A B} : Has Γ f (.pi A B) → Has Γ x A →
       Has Γ (.app f x) (B.substTerm [] (.single x))
+  | based {Γ n l a c k d y p} :
+      Γ[n]? = some (.univ l) → Has Γ a (.var n) →
+      Has Γ (.var c) (.pi (.var n) (.pi ((Expr.var n).pathBinder a) (.univ k))) →
+      Has Γ d (.app (.app (.var c) a) (.refl a)) →
+      Has Γ y (.var n) → Has Γ p (.id (.var n) a y) →
+      Has Γ (.idElim (.var n) a (openMotive c) d y p) (.app (.app (.var c) y) p)
   | refl {Γ x n l} : Has Γ x (.var n) → Γ[n]? = some (.univ l) →
       Has Γ (.refl x) (.id (.var n) x x)
 
@@ -109,6 +127,7 @@ theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
       rw [ha] at hb
       cases Option.some.inj hb
       rfl
+  | based => cases b; rfl
   | refl _ _ ih =>
     cases b with
     | refl point _ => rw [ih point]
@@ -120,6 +139,27 @@ theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
     | app fn _ =>
       obtain ⟨_, e⟩ := Expr.pi.inj (ih fn)
       rw [e]
+
+/-- The kernel instantiates the very same open family for the method
+and for the conclusion. -/
+theorem openMotive_subst (c : Nat) (y p : Expr) :
+    (openMotive c).substTerm [] (.forPath y p) = .app (.app (.var c) y) p := rfl
+
+/-- Recover the source premises, independently of the emitted certificate.
+In particular the method and conclusion use the same motive index. -/
+theorem Has.based_iff {Γ n a c d y p T} :
+    Has Γ (.idElim (.var n) a (openMotive c) d y p) T ↔
+      ∃ l k, Γ[n]? = some (.univ l) ∧ Has Γ a (.var n) ∧
+        Has Γ (.var c) (.pi (.var n) (.pi ((Expr.var n).pathBinder a) (.univ k))) ∧
+        Has Γ d (.app (.app (.var c) a) (.refl a)) ∧
+        Has Γ y (.var n) ∧ Has Γ p (.id (.var n) a y) ∧
+        T = .app (.app (.var c) y) p := by
+  constructor
+  · intro h
+    cases h with
+    | based A x C m z q => exact ⟨_, _, A, x, C, m, z, q, rfl⟩
+  · rintro ⟨_, _, A, x, C, m, z, q, rfl⟩
+    exact .based A x C m z q
 
 /-- The inferred identity repeats the actual point, at the carrier
 inferred from that point alone. -/
