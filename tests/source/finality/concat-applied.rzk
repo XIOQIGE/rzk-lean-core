@@ -1,0 +1,5 @@
+def concatMethod [i] :
+  Π (A:U i)(x:A)(y:A)(z:A)(p:[Id A x y])(q:[Id A y z]),
+    (([λ (z1:A), [λ (q1:[Id A y z1]), [Id A x z1]]] y) [refl y])
+  := λ (A:U i)(x:A)(y:A)(z:A)(p:[Id A x y])(q:[Id A y z]),
+       p

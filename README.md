@@ -522,10 +522,38 @@ Both replays remain closed under faithful file reads and Lean execution.
 The two examples specialize the outer binder of the corresponding
 BR-1 motive at the fixed start, then apply the remaining abstraction to
 reflexivity. The bodies are the fourth arguments p and `[refl (f x)]`.
-These are method checks only. The complete calls still need conversion
-inside another application and at argument positions, plus the ordered
-`ind-path` reference in both ledgers. Finality with FunExt, concrete
-model validity and Lean transfer remain open.
+These are method checks only.
+
+## Check a two-argument motive at the declared result
+
+```sh
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/concat-applied.rzk
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/ap-applied.rzk
+```
+
+G0.10 also accepts a written result of the form
+`(([λ (z:D), [λ (q:E), B]] x) p)` in `--paths`. The first argument x
+must be a local variable for this conversion. Substituting x preserves
+the source constructors, so the checker can recheck the specialized
+binder and body at their original spans. Under q, the substitution for
+z is lifted. The second argument p must check at E with x for z.
+
+The checker still tries the exact inferred type first.
+[`Checks.motive_iff`](RzkSource/Functions/Judgment.lean) states the
+additional comparison independently of certificate generation. Typed
+Π β for the first binder gives equality of functions. `appCongr`
+applies both to the same p. Transitivity with the second β step yields
+the equality of codes used by the result transport. The claimed type
+retains both applications. The [native test](tests/source/MethodBeta.lean)
+replaces just the fixed argument proof by a valid proof for a different
+point. The unchanged congruence rule rejects it.
+
+The two declarations keep the six outer binders and check the method
+at the full motive applied to the start and its reflexivity. They have
+empty ledgers. Complete calls still need conversion at argument positions
+and at the returned type, plus the ordered `ind-path` reference in both
+ledgers. General conversion, finality with FunExt, concrete model validity
+and Lean transfer remain open.
 
 ## Read one annotated declaration
 

@@ -112,7 +112,70 @@ private def checkMethod (filename name : String) (domains : List Expr) (inner te
   let .step (.core (.conversion (.transport ..))) _ := leaf r.bodyProof
     | throw (IO.userError s!"expected checked transport in {filename}")
 
+-- Both x and y have type A. At the fixed argument x of appCongr, a
+-- certificate of y is valid on its own and invalid in that child slot.
+private def checkLift (proof : Proof) : IO Unit := do
+  let .step (.core (.conversion (.transport _ _ written _))) (.cons _ (.cons symm .nil)) := leaf proof
+    | throw (IO.userError "expected transport at the motive")
+  let .step (.core (.conversion (.typeSymm ..))) (.cons eq .nil) := symm
+    | throw (IO.userError "expected symmetry")
+  let .step (.core (.conversion (.codeCongr ..))) (.cons _ (.cons _ (.cons chain .nil))) := eq
+    | throw (IO.userError "expected code congruence")
+  let .step (.core (.conversion (.termTrans a mid c T))) (.cons lifted (.cons last .nil)) := chain
+    | throw (IO.userError "expected transitivity")
+  let .step (.core (.conversion (.appCongr A B f g x))) (.cons first (.cons arg .nil)) := lifted
+    | throw (IO.userError "expected appCongr")
+  let .step (.core (.var 2 (.var 0))) (.cons context .nil) := arg
+    | throw (IO.userError "expected the second argument x")
+  let .step (.core (.conversion (.piBeta ..))) _ := first
+    | throw (IO.userError "expected first beta step")
+  let .step (.core (.conversion (.piBeta ..))) _ := last
+    | throw (IO.userError "expected terminal beta step")
+  require (decide (a = written ∧ a = .app f x ∧ mid = .app g x ∧ c = shortReduced ∧
+    A = shortDomain ∧ B = u ∧ x = .var 2 ∧ T = u)) "incorrect intermediate comparison"
+  let ctx := shortDomains.foldl Context.withTerm ⟨[], [], []⟩
+  let goal := Judgment.termEq ctx a mid T
+  let other := Proof.node (.core (.var 1 (.var 1))) [context]
+  let forged := Proof.node (.core (.conversion (.appCongr A B f g x))) [first, other]
+  require (kernel.verify goal lifted && kernel.verify (.hasType ctx (.var 1) A) other &&
+      !kernel.verify goal forged) "appCongr failed to distinguish valid children for x and y"
+
+private def motiveChecks : IO Unit := do
+  let result := "(([λ (z:A), [λ (w:A), [Id A x z]]] y) x)"
+  let src := declaration shortTel result "p"
+  let r ← accept src.toUTF8
+  let written := Expr.app (.app (.lam shortDomain (.lam (.var 4)
+    (.id (.var 5) (.var 4) (.var 1)))) (.var 1)) (.var 2)
+  require (r.claim == raw shortDomains written (.var 0)) "lost the written motive"
+  checkLift r.bodyProof
+  let wrong := declaration shortTel (result.replace " y)" " x)") "p"
+  reject wrong "result conversion: motive reduct differs from inferred type" (wrong.utf8ByteSize - 1)
+  let bad := declaration shortTel (result.replace " y)" " p)") "p"
+  reject bad "application argument type mismatch" (r.decl.result.span.stop - "p) x)".utf8ByteSize)
+  let second := declaration shortTel (result.replace " x)" " p)") "p"
+  reject second "application argument type mismatch" (r.decl.result.span.stop - 2)
+  let renamed := "def method [i] : Π " ++ shortTel ++ ", " ++ result ++
+    " := λ (T:U i)(a:T)(b:T)(h:[Id T a b]), h"
+  let higher ← accept renamed.toUTF8 1
+  require (higher.claim == r.claim) "renaming changed the motive"
+  reject renamed "type scope or universe bound failed" 12 1 2
+  let .error _ := parseProfile .functions src.toUTF8
+    | throw (IO.userError "a motive leaked into the functions profile")
+  let .error _ := RzkSource.parse src.toUTF8
+    | throw (IO.userError "a motive leaked into the legacy profile")
+  -- The second substitution matters independently of the lifted step.
+  let varies := "(([λ (z:A), [λ (w:A), [Id A x w]]] x) y)"
+  let _ ← accept (declaration shortTel varies "p").toUTF8
+  let other := declaration shortTel (varies.replace " y)" " x)") "p"
+  reject other "result conversion: motive reduct differs from inferred type" (other.utf8ByteSize - 1)
+  for name in ["concat", "ap"] do
+    let applied ← accept (← IO.FS.readBinFile s!"tests/source/finality/{name}-applied.rzk")
+    let specialized ← accept (← IO.FS.readBinFile s!"tests/source/finality/{name}-method.rzk")
+    require (applied.claim.body == specialized.claim.body && applied.claim.type != specialized.claim.type)
+      s!"expected an unchanged method and distinct written motive for {name}"
+
 def main : IO Unit := do
+  motiveChecks
   shortChecks
   checkMethod "tests/source/finality/concat-method.rzk" "concatMethod"
     [u, .var 0, .var 1, .var 2, .id (.var 3) (.var 2) (.var 1), .id (.var 4) (.var 2) (.var 1)]
@@ -121,4 +184,4 @@ def main : IO Unit := do
   checkMethod "tests/source/finality/ap-method.rzk" "apMethod"
     [u, u, .var 1, .var 2, .pi (.var 3) (.var 3), .id (.var 4) (.var 2) (.var 1)]
     (.id (.var 5) point point) (.refl (.app (.var 1) (.var 3)))
-  IO.println "Method beta transport, dependent result, exact result and one-step rejection controls passed"
+  IO.println "Motive application congruence, method beta transport, dependent result, exact result and one-step rejection controls passed"

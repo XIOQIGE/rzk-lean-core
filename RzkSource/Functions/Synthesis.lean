@@ -283,6 +283,12 @@ private def form (s : Scope) (ds : Allowed m s.context) (ty : Ty) (e : Expr) :
     else throw ⟨ty.span.start, "identity formation requires the paths profile"⟩
   | _, _ => throw ⟨ty.span.start, "expected a resolved type"⟩
 
+private def transportCode (lhs rhs t : Expr) (l : Level)
+    (written reduced step value : Proof) : Proof :=
+  let eq := core (.conversion (.codeCongr lhs rhs l)) [written, reduced, step]
+  let back := core (.conversion (.typeSymm lhs rhs l)) [eq]
+  core (.conversion (.transport t rhs lhs l)) [value, back]
+
 /-- Keep both raw codes in the comparison. Reduction supplies the
 right-hand formation proof by checked substitution at the same bounds.
 Transport the original term to the written application, without a cast. -/
@@ -294,9 +300,28 @@ def betaCertificate (D b x t : Expr) (j l : Level)
   let member := Proof.node (.letTerm D (.univ l) b x j l.succ) kids
   let reduced := core (.decode rhs l) [member]
   let step := core (.conversion (.piBeta D (.univ l) b x j l.succ)) kids
-  let eq := core (.conversion (.codeCongr lhs rhs l)) [written, reduced, step]
-  let back := core (.conversion (.typeSymm lhs rhs l)) [eq]
-  core (.conversion (.transport t rhs lhs l)) [value, back]
+  transportCode lhs rhs t l written reduced step value
+
+/-- Use the first β equality under the unchanged argument p. The second
+β is checked at the substituted domain, with its own formation proof. -/
+def motiveCertificate (D E b : Expr) (n : Nat) (p t : Expr) (j r k l : Level)
+    (dom cod inner point specialized univProof body arg written value : Proof) : Proof :=
+  let x := Expr.var n
+  let F := E.substTerm [] (.single x)
+  let c := b.substTerm [] (TermSubst.single x).lift
+  let f := Expr.app (.lam D (.lam E b)) x
+  let g := Expr.lam F c
+  let lhs := Expr.app f p
+  let mid := Expr.app g p
+  let rhs := c.substTerm [] (.single p)
+  let first := core (.conversion (.piBeta D (.pi E (.univ l)) (.lam E b) x j r))
+    [dom, cod, inner, point]
+  let lifted := core (.conversion (.appCongr F (.univ l) f g p)) [first, arg]
+  let kids := [specialized, univProof, body, arg]
+  let last := core (.conversion (.piBeta F (.univ l) c p k l.succ)) kids
+  let step := core (.conversion (.termTrans lhs mid rhs (.univ l))) [lifted, last]
+  let reduced := core (.decode rhs l) [Proof.node (.letTerm F (.univ l) c p k l.succ) kids]
+  transportCode lhs rhs t l written reduced step value
 
 /-- At most one result conversion, below declaration lambdas.
 In particular none of the β premises may themselves invoke conversion. -/
@@ -307,12 +332,17 @@ inductive ResultProof (m : Profile) : Proof → Prop where
   | beta {D b x t j l u v w z p q} : m = .paths →
       Allowed m u → Allowed m v → Allowed m w → Allowed m z → Allowed m p → Allowed m q →
       ResultProof m (betaCertificate D b x t j l u v w z p q)
+  | motive {D E b n p t j r k l d a f x u v w z q y} : m = .paths →
+      Allowed m d → Allowed m a → Allowed m f → Allowed m x → Allowed m u →
+      Allowed m v → Allowed m w → Allowed m z → Allowed m q → Allowed m y →
+      ResultProof m (motiveCertificate D E b n p t j r k l d a f x u v w z q y)
 
 theorem ResultProof.functions {p} (h : ResultProof .functions p) : Direct p := by
   induction h with
   | same a => exact a
   | lam a b _ ih => exact .lam a b ih
   | beta h => cases h
+  | motive h => cases h
 
 structure Evidence (m : Profile) (Γ : List Expr) (A e : Expr) where
   formation : Domain m Γ A
@@ -321,7 +351,7 @@ structure Evidence (m : Profile) (Γ : List Expr) (A e : Expr) where
   direct : ResultProof m proof
 
 /-- The declared type has already passed formation. Reconstruct the
-four premises from its source terms in their respective contexts. -/
+β premises from its source terms in their respective contexts. -/
 private def checkResult (s : Scope) (ds : Allowed m s.context) (ty : Ty)
     (pos : Nat) {e} (value : Inferred m s.types e) (T : Expr) (a : Domain m s.types T) :
     Except Diagnostic (Evidence m s.types T e) := do
@@ -347,6 +377,40 @@ private def checkResult (s : Scope) (ds : Allowed m s.context) (ty : Ty)
         hT.symm ▸ Checks.beta enabled hd (hf.down ▸ f.typed)
           (hu.down ▸ u.typed) (eq.down ▸ value.typed),
         .beta enabled d.direct (.univ du) f.direct u.direct a.direct value.direct⟩
+    else throw mismatch
+  | .app _ (.app _ (.family _ _ _ dom (inner@(.family _ _ _ dep body _)) _) point _) arg _,
+      .app (.app (.lam D (.lam E b)) (.var n)) p =>
+    if enabled : m = .paths then
+      let code ← inferLocal s ds dom D
+      let ⟨d, hd⟩ ← code.asDomain dom.span.start
+      let under := extend s d
+      have du : Allowed m under.context := .extend ds d.direct
+      let f ← inferLocal under du inner (.lam E b)
+      let ⟨cod, localFam⟩ ← familyResult under du f inner.span.start
+      let hf ← f.expect (.pi E (.univ a.level)) mismatch
+      let x ← inferVar s ds point.span.start n
+      let hx ← x.expect D ⟨point.span.start, "application argument type mismatch"⟩
+      -- Substitution by a variable preserves the source constructors.
+      -- Recheck the resolved expressions under the specialized binder.
+      let F := E.substTerm [] (.single (.var n))
+      let c := b.substTerm [] (TermSubst.single (.var n)).lift
+      let specialized ← inferLocal s ds dep F
+      let ⟨k, hk⟩ ← specialized.asDomain dep.span.start
+      let ext := extend s k
+      have de : Allowed m ext.context := .extend ds k.direct
+      let v ← inferLocal ext de body c
+      let hv ← v.expect (.univ a.level) mismatch
+      let u ← inferLocal s ds arg p
+      let hu ← u.expect F ⟨arg.span.start, "application argument type mismatch"⟩
+      let eq ← value.expect (c.substTerm [] (.single p))
+        ⟨pos, "result conversion: motive reduct differs from inferred type"⟩
+      let universeProof := core (.universe a.level) [ext.context]
+      return ⟨a, motiveCertificate D E b n p e d.level cod.level k.level a.level
+          d.proof cod.proof f.proof x.proof k.proof universeProof v.proof u.proof a.proof value.proof,
+        hT.symm ▸ Checks.motive enabled hd (hf.down ▸ localFam) (hx.down ▸ x.typed) hk
+          (hv.down ▸ v.typed) (show Has s.types p F from hu.down ▸ u.typed) (eq.down ▸ value.typed),
+        .motive enabled d.direct cod.direct f.direct x.direct k.direct (.univ de) v.direct
+          u.direct a.direct value.direct⟩
     else throw mismatch
   | _, _ => throw mismatch
 
