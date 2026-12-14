@@ -42,3 +42,4 @@ import RzkBridge.BoundaryBaseChange
 import RzkBridge.OrdinalRestriction
 import RzkBridge.OrdinalRestrictionTerms
 import RzkBridge.DependentProduct
+import RzkBridge.SectionAdjunction
