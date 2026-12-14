@@ -1,4 +1,4 @@
-import RzkBridge.DirectExtension
+import RzkBridge.DirectWorld
 import RzkBridge.IntervalObstruction
 
 open CategoryTheory RzkBridge RzkCore
@@ -186,5 +186,59 @@ example :
   have s : Selected L Q (δ paste) ((original c X v).ops (L := L) K hμ hints U paste) :=
     ⟨found, ok.2.1, ok.2.2⟩
   exact s.reject ((original c X v).read_type U paste) (by trivial) rfl
+
+private def before : World μ L := ⟨K, hμ, hints, atlas, faces, base, fun _ => none⟩
+
+-- One common model validates the old formation and its variable
+-- extension. The whole old interpretation survives this addition.
+example : ∃ J : PartialInterpretation (ordinary μ) L,
+    (∀ j, (before K hμ).model.Valid j → J.Valid j) ∧
+    J.Valid (.isType Γ restricted one) ∧
+    J.Valid (.hasType (δ paste) (castVar U .top paste) U) ∧
+    J.Valid (.convTerm ((δ paste).withFace .top) (castVar U .top paste) (weak paste) U) := by
+  obtain ⟨_, c, X, v, _, keep, form, _, _, _, app, eq⟩ :=
+    World.install (W := before K hμ) (A := U) (ctx := Γ) (φ := .top) (a := paste)
+      (l := one) (covered K hμ) rfl rfl rfl rfl
+  exact ⟨((before K hμ).add (Extension.program (L := L) K hμ hints c X v U paste)).model,
+    keep, form, app, eq⟩
+
+end
+
+open CategoryTheory RzkBridge RzkCore
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+open RzkBridge.Direct RzkBridge.IntervalCoercion
+
+noncomputable section
+
+variable {μ : Cardinal.{0}} (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible)
+
+local notation "W" => World.bounded K hμ pointContext
+local notation "I" => World.model (W)
+
+-- The same world reads the restricted variable, its boundary
+-- conversion, and the unrelated nonconstant dependent application.
+example :
+    (I).Valid (.hasType Γz cz Az) ∧
+    (I).Valid (.convTerm Direct.Interval.onFace cz bz Az) ∧
+    (I).Valid (.hasType PointedSyntax.Γ PointedSyntax.applied PointedSyntax.B) ∧
+    (I).Valid (.convTerm PointedSyntax.Γ PointedSyntax.applied PointedSyntax.d PointedSyntax.B) :=
+  ⟨(World.at_full K hμ pointContext rfl).mpr (Direct.Interval.pair_valid K).1.2,
+    (World.at_face K hμ pointContext rfl).mpr (Direct.Interval.pair_valid K).2.2,
+    (World.at_pointed K hμ pointContext rfl).mpr (Direct.Pointed.pair_valid K hμ pointContext).1.2,
+    (World.at_pointed K hμ pointContext rfl).mpr (Direct.Pointed.pair_valid K hμ pointContext).2.2⟩
+
+example : ¬ (I).Valid (.hasType Γz bz Az) :=
+  fun e => Direct.Interval.no_ambient_recOr K ((World.at_full K hμ pointContext rfl).mp e)
+
+example : (I).Valid (.hasType Direct.Interval.onFace bz Az) :=
+  (World.at_face K hμ pointContext rfl).mpr (Direct.Interval.prescribed K)
+
+example : ¬ (I).Valid (.hasType PointedSyntax.Γ
+    (.app (.lam PointedSyntax.A PointedSyntax.B) PointedSyntax.z) PointedSyntax.B) := by
+  intro e
+  apply Application.reject_first hμ (PointedDomain.X K hμ pointContext)
+    (PointedDomain.Y K hμ pointContext) (PointedDomain.body K hμ pointContext) K
+  exact (World.at_pointed K hμ pointContext rfl).mp e
 
 end
