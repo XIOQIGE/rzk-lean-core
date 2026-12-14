@@ -54,3 +54,4 @@ import RzkBridge.IntervalTelescope
 import RzkBridge.IntervalBoundary
 import RzkBridge.IntervalRestriction
 import RzkBridge.IntervalObstruction
+import RzkBridge.IntervalRecOr

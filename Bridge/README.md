@@ -997,3 +997,29 @@ test, including the codes and forgetful maps. These calculations give no
 such general induction, concrete sound model or proof transfer.
 Run `lake env lean -DwarningAsError=true tests/IntervalObstruction.lean`
 in `Bridge` for the standard hierarchy.
+
+## Evaluating a raw endpoint recursor
+
+[IntervalRecOr](RzkBridge/IntervalRecOr.lean) interprets a raw
+`RzkCore.Expr.recOr` with guards i = 0 and i = 1 in that order. Each
+branch may independently select either of the two element variables.
+`element` reads the actual interpreted telescope and transports the
+returned section to the common type. The selected semantics uses
+classical equality of tables. This partial evaluator is a mathematical
+definition in Bridge. It makes no change to executable acceptance.
+
+`combine` glues the two sections over the generic face, using the
+empty intersection. See [Riehl–Shulman v5, A.9](https://arxiv.org/pdf/1705.07442v5#page=69).
+`test_left` and `test_right` compute the value on each side.
+`natural` handles arbitrary changes of test on the entire union,
+including maps that meet both pieces. Under the same two-point
+assignment, interchanging the variables exchanges the prescribed
+colors. The definition chooses no side for a test spanning the union.
+
+Run `lake env lean -DwarningAsError=true tests/IntervalRecOr.lean`
+from `Bridge`. Unsupported indices, guards and term forms return
+`none` within this fragment. The next step for
+[#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703)
+is to evaluate the enclosing raw restriction, including substitution
+of its code and the forgetful action on sections. General coherent
+evaluation, concrete model validity and transfer remain open.
