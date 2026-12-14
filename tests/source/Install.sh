@@ -22,6 +22,7 @@ cp tests/source/{identity,renamed,wrong-body,trailing,endpoints,family,reflexivi
 test -z "$(git status --porcelain)"
 
 bash tests/source/Project.sh "$scratch/bin/rzk-check"
+bash tests/source/PathsProject.sh "$scratch/bin/rzk-check"
 cd "$scratch/client"
 cp identity.rzk 'my input.rzk'
 printf 'import Other\n' > unsupported.rzk

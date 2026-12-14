@@ -1,5 +1,5 @@
 import RzkSource.Project
-import RzkSource.Functions.Check
+import RzkSource.Functions.PathProject
 
 /-! Native driver for one closed definition or an ordered pair of local modules. -/
 
@@ -20,7 +20,7 @@ private def readModule (path : System.FilePath) : IO (Option ByteArray) := do
     IO.eprintln s!"{path}: I/O error: {e}"
     return none
 
-private def checkProject (path : System.FilePath) (bytes : ByteArray) (value height : Nat) :
+private def checkProject (paths : Bool) (path : System.FilePath) (bytes : ByteArray) (value height : Nat) :
     IO UInt32 := do
   match ordered : RzkSource.Project.manifest bytes with
   | .error e => badInput path e
@@ -28,7 +28,15 @@ private def checkProject (path : System.FilePath) (bytes : ByteArray) (value hei
     let dir := path.parent.getD "."
     let some base ← readModule (dir / modules.source) | return 2
     let some client ← readModule (dir / modules.document) | return 2
-    match RzkSource.Project.check ⟨bytes, modules, ordered, base, client⟩ value height with
+    let input : RzkSource.Project.Input := ⟨bytes, modules, ordered, base, client⟩
+    if paths then
+      match RzkSource.Functions.PathProject.check input value height with
+      | .error e => return ← badInput (dir / e.path) e.diagnostic
+      | .ok r =>
+        let d := r.sources.client.localFile.decl
+        let used := s!"{modules.base}.{r.sources.base.decl.name.text}"
+        return ← report path s!"{d.name.text} using {used}" d.level.text value height "G0.14"
+    match RzkSource.Project.check input value height with
     | .error e => badInput (dir / e.path) e.diagnostic
     | .ok r =>
       let d := r.data.application.decl
@@ -36,14 +44,14 @@ private def checkProject (path : System.FilePath) (bytes : ByteArray) (value hei
       report path s!"{d.name.text} using {used}" d.level.text value height
 
 private inductive Mode where
-  | ordinary | project | localFile (profile : RzkSource.Functions.Profile)
+  | ordinary | project (paths : Bool) | localFile (profile : RzkSource.Functions.Profile)
 
 private def checkPath (path : System.FilePath) (mode : Mode) (value height : Nat) :
     IO UInt32 := do
   try
     let bytes ← IO.FS.readBinFile path
     match mode with
-    | .project => checkProject path bytes value height
+    | .project paths => checkProject paths path bytes value height
     | .ordinary =>
       match RzkSource.checkFile bytes value height with
       | .error e => badInput path e
@@ -61,7 +69,7 @@ private def checkPath (path : System.FilePath) (mode : Mode) (value height : Nat
     return 2
 
 private def usage : IO UInt32 := do
-  IO.eprintln "usage: rzk-check [--level N --height H] [--project | --functions | --paths] FILE"
+  IO.eprintln "usage: rzk-check [--level N --height H] [--project | --functions | --paths | --paths-project] FILE"
   IO.eprintln "N and H are natural numbers (defaults 0 and 2)."
   return 2
 
@@ -70,7 +78,9 @@ private def run (args : List String) (v h : Nat) : IO UInt32 :=
   | [path] =>
     if path.startsWith "-" then usage else checkPath path .ordinary v h
   | ["--project", path] =>
-    if path.startsWith "-" then usage else checkPath path .project v h
+    if path.startsWith "-" then usage else checkPath path (.project false) v h
+  | ["--paths-project", path] =>
+    if path.startsWith "-" then usage else checkPath path (.project true) v h
   | ["--functions", path] =>
     if path.startsWith "-" then usage else checkPath path (.localFile .functions) v h
   | ["--paths", path] =>

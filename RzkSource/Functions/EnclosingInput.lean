@@ -33,7 +33,7 @@ termination_by structural bs
 /-- Prepare the candidate instance and certificate by instantiating
 the final parameter of a checked local paths file. The result must
 still pass ordered verification by `run`. -/
-def prepare {bytes v h} (localFile : ProfileChecked .paths bytes v h)
+def prepare {bytes v h sourceRule} (localFile : ProfileChecked .paths bytes v h sourceRule)
     (earlier : DeclarationInstance) (source : DeclarationId) :
     Except Diagnostic (DeclarationInstance × Input) := do
   let d := localFile.decl
