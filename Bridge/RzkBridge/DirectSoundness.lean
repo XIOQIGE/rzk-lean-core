@@ -2003,3 +2003,326 @@ end IntervalInstance
 
 end
 end RzkBridge.Direct.Composite
+
+/-!
+# Iterated term extension across partial context reads
+
+Reuse the chosen telescope at every previously interpreted prefix.
+For a missing ordinary extension compute its parent first, then use
+the same type reader as binder formation. An existing conflicting
+child is never replaced.
+-/
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.Extensions
+
+open IntervalObstruction IntervalCoercion Mounted Substitution
+noncomputable section
+variable {μ : Cardinal.{0}} (W : World μ L)
+
+def old (γ : Context) : Option (Tel μ) := W.model.interpCtx γ
+
+def extend (γ : Context) (a : Expr) (entry : Option (Tel μ)) : Option (Tel μ) :=
+  entry.bind fun G => (Composite.read W γ G a).map (push G)
+
+def collect (Ξ : CubeCtx) (Φ : TopeCtx) : TyCtx → Option (Tel μ)
+  | (.id, a) :: Γ =>
+    (old W ⟨Ξ, Φ, (.id, a) :: Γ⟩).orElse fun _ =>
+      extend W ⟨Ξ, Φ, Γ⟩ a (collect Ξ Φ Γ)
+  | Γ => old W ⟨Ξ, Φ, Γ⟩
+
+def context (γ : Context) := collect W γ.cubes γ.topes γ.types
+
+def model : PartialInterpretation (ordinary μ) L :=
+  { Composite.model W with interpCtx := context W }
+
+variable {W} {γ : Context} {a : Expr} {G : Tel μ} {X : RealizedTable μ μ G.1}
+
+theorem keep (ok : W.model.interpCtx γ = some G) : context W γ = some G := by
+  change old W γ = some G at ok
+  obtain ⟨Ξ, Φ, Γ⟩ := γ
+  cases Γ with
+  | nil => exact ok
+  | cons hd Γ =>
+    obtain ⟨m, A⟩ := hd
+    cases m <;> first | exact ok | simp only [context, collect, ok, Option.orElse_some]
+
+theorem step (p : context W γ = some G) (t : Composite.read W γ G a = some X)
+    (empty : W.model.interpCtx (γ.withTerm a) = none) :
+    context W (γ.withTerm a) = some (push G X) := by
+  have e : old W (γ.withTerm a) = none := empty
+  obtain ⟨Ξ, Φ, Γ⟩ := γ
+  unfold Context.withTerm at e
+  change collect W Ξ Φ ((.id, a) :: Γ) = _
+  rw [collect, e]
+  change extend W ⟨Ξ, Φ, Γ⟩ a (context W ⟨Ξ, Φ, Γ⟩) = _
+  rw [extend, p, Option.bind_some, t, Option.map_some]
+
+theorem miss (p : context W γ = some G) (t : Composite.read W γ G a = none)
+    (empty : W.model.interpCtx (γ.withTerm a) = none) :
+    context W (γ.withTerm a) = none := by
+  have e : old W (γ.withTerm a) = none := empty
+  obtain ⟨Ξ, Φ, Γ⟩ := γ
+  unfold Context.withTerm at e
+  change collect W Ξ Φ ((.id, a) :: Γ) = _
+  rw [collect, e]
+  change extend W ⟨Ξ, Φ, Γ⟩ a (context W ⟨Ξ, Φ, Γ⟩) = _
+  rw [extend, p, Option.bind_some, t, Option.map_none]
+
+theorem ready (h : (Composite.model W).ContextReady γ G) :
+    (model W).ContextReady γ G := ⟨keep h.1, h.2⟩
+
+theorem preserve {j : Judgment} (h : (Composite.model W).Valid j) : (model W).Valid j := by
+  cases j with
+  | isContext =>
+    obtain ⟨G, p⟩ := h
+    exact ⟨G, ready p⟩
+  | isType | hasType | convType | typeEq | termEq | convTerm | subType =>
+    obtain ⟨G, p, rest⟩ := h
+    exact ⟨G, ready p, rest⟩
+
+variable (W)
+
+def Fits (γ : Context) (a : Expr) : Prop :=
+  W.model.interpCtx (γ.withTerm a) = none ∨
+  ∀ ⦃G : Tel μ⦄ ⦃X : RealizedTable μ μ G.1⦄,
+    context W γ = some G → Composite.read W γ G a = some X →
+    W.model.interpCtx (γ.withTerm a) = some (push G X)
+
+variable {W}
+
+theorem Fits.join (h : Fits W γ a) (p : context W γ = some G)
+    (t : Composite.read W γ G a = some X) : context W (γ.withTerm a) = some (push G X) :=
+  h.elim (step p t) (fun e => keep (e p t))
+
+theorem Fits.ofJoined (j : Composite.Joined W γ a)
+    (p : (Composite.model W).Valid (.isContext γ)) : Fits W γ a := by
+  obtain ⟨F, e, _⟩ := p
+  right
+  intro G X g t
+  have eq := Option.some.inj ((keep (W := W) (γ := γ) e).symm.trans g)
+  subst G
+  exact j e t
+
+local notation "P" => ordinalComprehension μ
+
+/-- The new slot is generic at every test, and the old slots are
+pulled back by projection. The lifted square keeps the last argument. -/
+def Extension (γ : Context) (a : Expr) (G : Tel μ) (X : RealizedTable μ μ G.1)
+    (W : World μ L) : Prop :=
+  context W γ = some G ∧ Composite.read W γ G a = some X ∧
+  (model W).ContextReady (γ.withTerm a) (push G X) ∧
+  Renames G (push G X) Nat.succ X.display.proj ∧
+  slot (push G X) 0 = some (top X) ∧
+  (∀ {D : BisimplicialSet.{0}} (σ : D ⟶ G.1),
+    Composite.test W γ G σ a = some (X.reindex σ) ∧
+    pull ((P).square σ X).map (top X) = top (X.reindex σ) ∧
+    ∀ v : Section (ordinalSplit μ) (X.reindex σ),
+      pull ((P).pair σ X v).val (top X) = ⟨X.reindex σ, v⟩)
+
+theorem build {l : Level} (d : Derivable L (.isType γ a l))
+    (scope : a.checkScope γ.cubes γ.types.length = true)
+    (p : (model W).ContextReady γ G) (t : Composite.read W γ G a = some X)
+    (fit : Fits W γ a) : Extension γ a G X W := by
+  have e : (push G X).2.depth = (γ.withTerm a).types.length := congrArg Nat.succ p.2.2
+  exact ⟨p.1, t, ⟨fit.join p.1 t, .extendContext p.2.1 d scope, e⟩,
+    Renames.drop G X, rfl, fun σ => ⟨Composite.natural σ t, top_square σ X, top_pair σ X⟩⟩
+
+variable (W)
+
+/-- Inputs to the extension rule are derived formations. The second
+constructor uses restriction formation on the previously checked chart. -/
+inductive Annotation : Context → Expr → Level → Prop where
+  | formation {γ : Context} {a : Expr} {l : Level} :
+      Composite.Form W γ a l → Annotation γ a l
+  | weakened : Proof W .ambient → Proof W .prescription → Annotation Γz Tz .zero
+
+variable {W} {l : Level}
+
+theorem Annotation.sound (d : Annotation W γ a l) :
+    Derivable L (.isType γ a l) ∧ (model W).Valid (.isType γ a l) := by
+  cases d with
+  | formation f => exact ⟨f.valid.1, preserve f.valid.2⟩
+  | weakened a b =>
+    have ha := Mounted.sound a
+    have hb := Mounted.sound b
+    have p : Mounted.Input W := ha.2.2.1.1
+    have v := (source W).restricted_formation (Interval.select_full _)
+    have hit := World.same_chart (W := W) (ctx := Γz)
+      («P» := Interval.program (tower W)) (j := .isType Γz Tz .zero)
+      p (by rw [(Interval.select_full _).found]; rfl) rfl
+    exact ⟨.restrictForm ha.1 hb.1, preserve (Composite.preserve (hit.mpr v))⟩
+
+theorem Annotation.extend (d : Annotation W γ a l)
+    (scope : a.checkScope γ.cubes γ.types.length = true) (fit : Fits W γ a) :
+    Derivable L (.isContext (γ.withTerm a)) ∧
+    (model W).Valid (.isContext (γ.withTerm a)) ∧
+    ∃ (G : Tel μ) (X : RealizedTable μ μ G.1), Extension γ a G X W := by
+  obtain ⟨raw, G, p, X, t, _⟩ := d.sound
+  have e := build (W := W) raw scope p t fit
+  exact ⟨.extendContext p.2.1 raw scope, ⟨_, e.2.2.1⟩, G, X, e⟩
+
+section Replay
+
+variable (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (C : BisimplicialSet.{0})
+
+local notation "R" => replay K hμ C
+
+private theorem free (γ : Context) (h : 5 ≤ γ.types.length) :
+    (R).charts γ = none := by
+  have u : γ ≠ Γz := fun e => (by subst γ; exact (by decide : ¬ (5 ≤ Γz.types.length)) h)
+  have v : γ ≠ Interval.onFace := fun e => (by subst γ; exact (by decide : ¬ (5 ≤ Interval.onFace.types.length)) h)
+  have w : γ ≠ PointedSyntax.Γ := fun e => (by subst γ; exact (by decide : ¬ (5 ≤ PointedSyntax.Γ.types.length)) h)
+  have z : γ ≠ PrefixFace.key := fun e => (by subst γ; exact (by decide : ¬ (5 ≤ PrefixFace.key.types.length)) h)
+  change (if γ = PrefixFace.key then PrefixFace.program K (PrefixFace.changeBase K) hμ γ
+    else World.joined K hμ C γ) = none
+  rw [ite_eq_right z]
+  simp [World.joined, Interval.program, World.pointedProgram, Application.program, u, v, w]
+
+theorem missing (a : Expr) :
+    (R).model.interpCtx (Γz.withTerm a) = none := by
+  change ((R).atContext (Γz.withTerm a)).interpCtx (Γz.withTerm a) = none
+  rw [World.atContext, free K hμ C (Γz.withTerm a) (show 5 ≤ 5 from le_rfl)]
+  change Formation.telescope (R).H (R).large HorizontalEnds.H
+    ((.id, a) :: (.id, T) :: Γ.types) = none
+  rw [Formation.telescope, Formation.telescope, prefixEval (R), Option.bind_some]
+  rfl
+
+theorem weakened : Annotation (R) Γz Tz .zero := by
+  exact .weakened (.ambient (World.joined_full K hμ C) rfl (.shared (oldForm K hμ C)))
+    (Mounted.prescription K hμ C)
+
+theorem second :
+    Derivable L (.isContext (Γz.withTerm Tz)) ∧
+    (model (R)).Valid (.isContext (Γz.withTerm Tz)) ∧
+    ∃ (G : Tel μ) (X : RealizedTable μ μ G.1), Extension Γz Tz G X (R) :=
+  (weakened K hμ C).extend rfl (.inl (missing K hμ C Tz))
+
+theorem slotType :
+    Composite.read (R) Γz (source (R)).G Tz = some (source (R)).restricted := by
+  have p : Input (R) := World.joined_full K hμ C
+  have live : (Interval.program (tower (R)) Γz).isSome := by
+    rw [(Interval.select_full _).found]
+    rfl
+  apply Composite.keep
+  exact (World.type_at (W := R) («P» := Interval.program (tower (R))) (ctx := Γz)
+    (G := (source (R)).G) (a := Tz) p live).trans
+    (((Interval.select_full _).type (H := (R).H) Tz).trans
+      (((source (R)).ops_ty Tz).trans (source (R)).restricted_type))
+
+theorem secondRead :
+    context (R) (Γz.withTerm Tz) = some (push (source (R)).G (source (R)).restricted) := by
+  have p : (R).model.interpCtx Γz = some (source (R)).G :=
+    Composite.joinInterval K hμ C (Composite.old K hμ C).2.2.1 (Composite.atPrefix K hμ C)
+  exact step (keep p) (slotType K hμ C) (missing K hμ C Tz)
+
+end Replay
+
+/-- Ordinary annotations can follow a computed extension even when
+the standard telescope reader cannot reconstruct the whole prefix. -/
+inductive Tail (W : World μ L) : Context → Prop where
+  | start {γ : Context} {a : Expr} {l : Level} :
+      Annotation W γ a l → a.checkScope γ.cubes γ.types.length = true →
+      Fits W γ a → (∀ ⦃G : Tel μ⦄, context W (γ.withTerm a) = some G →
+        Slots L W.H (γ.withTerm a).types G) → Tail W (γ.withTerm a)
+  | more {γ : Context} {a : Expr} {l : Level} :
+      Tail W γ → W.charts γ = none → Formation.Form W.H γ.types a l →
+      Fits W γ a → Tail W (γ.withTerm a)
+
+def Last (W : World μ L) (δ : Context) : Prop :=
+  ∃ (γ : Context) (a : Expr) (G : Tel μ) (X : RealizedTable μ μ G.1),
+    δ = γ.withTerm a ∧ Extension γ a G X W
+
+theorem Tail.sound (h : Tail W γ) :
+    (model W).Valid (.isContext γ) ∧ Last W γ ∧
+    ∀ ⦃G : Tel μ⦄, context W γ = some G → Slots L W.H γ.types G := by
+  induction h with
+  | start d scope fit s =>
+    obtain ⟨_, v, G, X, e⟩ := d.extend scope fit
+    exact ⟨v, ⟨_, _, G, X, rfl, e⟩, s⟩
+  | @more γ a l _ free d fit ih =>
+    obtain ⟨⟨G, p⟩, _, slot⟩ := ih
+    have s : Slots L W.H γ.types G := slot p.1
+    obtain ⟨_, X, t, _⟩ := d.compute (hμ := W.large) s
+    have raw := d.erase p.2.1 rfl
+    have r : Composite.read W γ G a = some X := by
+      apply Composite.keep
+      change (W.atContext γ).interpType γ G a = _
+      rw [World.atContext, free]
+      exact Restricted.keep (ctx := γ) (base := W.base) (faces := W.faces) (hints := W.hints) t
+    have e := build raw (d.scope _) p r fit
+    refine ⟨⟨_, e.2.2.1⟩, ⟨γ, a, G, X, rfl, e⟩, ?_⟩
+    intro F f
+    have eq := Option.some.inj ((fit.join p.1 r).symm.trans f)
+    subst F
+    intro i j entry
+    exact Formation.extend_slots s t entry
+
+section More
+variable (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (C : BisimplicialSet.{0})
+local notation "R" => replay K hμ C
+
+private theorem prefixSlots :
+    Slots L (R).H Γ.types (Mounted.initial (R)) := by
+  have t : Formation.Telescope (L := L) (R).H Γ.types :=
+    .extend (.extend (.extend .nil (.basic ((PrincipalLevel.univ .zero).universeType
+      PointedSyntax.allowed))) (.basic ((PrincipalLevel.var (i := 0) rfl).universeType zero)))
+        (.basic ((PrincipalLevel.var (i := 1) rfl).universeType zero))
+  obtain ⟨G, e, _, s, _⟩ := t.compute (hμ := hμ) HorizontalEnds.H
+  have eq := Option.some.inj (e.symm.trans (prefixEval (R)))
+  subst G
+  intro i l h
+  exact s h
+
+theorem restrictedSlots {B : Tel μ} {δ : TyCtx} {t : Expr} {φ : Tope}
+    {Y : RealizedTable μ μ B.1} (w : World μ L) (s : Slots L w.H δ B) (b : Expr) :
+    Slots L w.H ((.id, .restrict t φ b) :: δ) (push B Y) := by
+  intro i j h
+  cases i with
+  | zero => cases h
+  | succ i =>
+    obtain ⟨r⟩ := s (k := i) h
+    exact ⟨r.weaken Y⟩
+
+theorem secondTail : Tail (R) (Γz.withTerm Tz) := by
+  apply Tail.start (weakened K hμ C) rfl (.inl (missing K hμ C Tz))
+  intro G p
+  have eq := Option.some.inj (p.symm.trans (secondRead K hμ C))
+  subst G
+  have s : Slots L (R).H Γz.types (source (R)).G := by
+    intro i j h
+    exact restrictedSlots (Y := table (tower (R))) (R) (prefixSlots K hμ C) b
+      (t := A) (φ := face) h
+  intro i j e
+  exact restrictedSlots (Y := (source (R)).restricted) (R) s bz (t := Az) (φ := face) e
+
+end More
+
+section OlderVariable
+variable (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (C : BisimplicialSet.{0})
+local notation "R" => replay K hμ C
+
+abbrev two := Γz.withTerm Tz
+
+theorem another :
+    Tail (R) (two.withTerm (.var 4)) := by
+  have f : Formation.Form (R).H two.types (.var 4) .zero :=
+    .basic ((PrincipalLevel.var (i := 4) rfl).universeType zero)
+  apply Tail.more (secondTail K hμ C) (free K hμ C two (by decide)) f
+  left
+  change ((R).atContext (two.withTerm (.var 4))).interpCtx (two.withTerm (.var 4)) = none
+  rw [World.atContext, free K hμ C _ (by decide)]
+  have e := missing K hμ C Tz
+  change ((R).atContext two).interpCtx two = none at e
+  rw [World.atContext, free K hμ C _ (by decide)] at e
+  change Formation.telescope (R).H (R).large HorizontalEnds.H two.types = none at e
+  change Formation.telescope (R).H (R).large HorizontalEnds.H ((.id, .var 4) :: two.types) = none
+  rw [Formation.telescope, e, Option.bind_none]
+
+end OlderVariable
+
+end
+end RzkBridge.Direct.Extensions
