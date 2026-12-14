@@ -69,3 +69,4 @@ import RzkBridge.DirectFormation
 import RzkBridge.DirectTerms
 import RzkBridge.DirectComparison
 import RzkBridge.DirectGluing
+import RzkBridge.DirectProjected
