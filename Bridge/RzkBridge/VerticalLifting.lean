@@ -1,6 +1,8 @@
 module
 
 public import RzkBridge.Endpoints
+import RzkBridge.VerticalSides
+public import LeanFormalizations.CompleteSegalSpaces.ReedyExternalProductLifting
 public import Mathlib.AlgebraicTopology.SimplicialSet.AnodyneExtensions.PushoutProduct
 import LeanFormalizations.CompleteSegalSpaces.BisimplicialReedyTrivialLifting
 import Mathlib.CategoryTheory.Adjunction.Whiskering
@@ -15,6 +17,9 @@ extension is Reedy trivial. Associativity moves the anodyne extension
 onto the vertical factor of each exterior pushout product. The resulting
 simplicial pushout product is anodyne, so it lifts against the relative
 horizontal restriction, a Kan fibration.
+When the first map is a Reedy generator, its vertical factor is already
+anodyne. This allows a monomorphism as the second vertical factor, in
+particular the two endpoints together for vertical path lifting.
 
 At either endpoint, the resulting lift extends an entire homotopy on the
 subobject. The endpoint argument adapts Keima Akasaka's
@@ -199,5 +204,63 @@ theorem exists_relativeVerticalHomotopyLift {p : E ⟶ X} (i : A ⟶ B) [Mono i]
   dsimp only [U] at hk
   simpa only [← Category.assoc, CartesianMonoidalCategory.lift_fst, Category.id_comp] using
     congrArg (lift (𝟙 B) t ≫ ·) hk
+
+/-- A Reedy generator can be paired with any vertical monomorphism in
+the lifting test. Reassociate to pair its vertical horn with that mono. -/
+theorem hasLiftingProperty_generator_verticalPushoutProduct {p : E ⟶ X}
+    {i : A ⟶ B} (hi : reedyGeneratingTrivialCofibrations i)
+    (j : K ⟶ L) [Mono j] (hp : IsReedyFibration p) :
+    HasLiftingProperty (Functor.PushoutObjObj.ofHasPushout (curriedTensor BisimplicialSet.{u})
+      i ((Functor.const Degree).map j)).ι p := by
+  rcases hi with ⟨⟨m, n, k⟩⟩
+  apply (HasLiftingProperty.iff_of_arrow_iso_left
+    (externalAssoc (SSet.boundary m).ι (SSet.horn (n + 1) k).ι j) p).2
+  apply (relativeHorizontalRestriction_hasLiftingProperty_iff_externalPushoutProduct
+    (SSet.boundary m).ι _ p).1
+  have h := (isReedyFibration_iff_relativeHorizontalRestriction_boundary p).1 hp m
+  exact SSet.anodyneExtensions_pushoutObjObjι'
+    (Functor.PushoutObjObj.ofHasPushout (curriedTensor SSet) (SSet.horn (n + 1) k).ι j)
+    (SSet.anodyneExtensions.horn_ι k) _ ((HomotopicalAlgebra.fibration_iff _).1 h)
+
+namespace VerticalPath
+
+/-- Lift a vertical path over a Reedy generator, keeping both endpoints
+fixed at the given sections. No fibrancy of the base is required. -/
+theorem exists_lift {E Γ X Y : BisimplicialSet.{u}} {p : E ⟶ Γ}
+    (hp : IsReedyFibration p) {a b : Γ ⟶ E} (ha : a ≫ p = 𝟙 Γ) (hb : b ≫ p = 𝟙 Γ)
+    {i : X ⟶ Y} (hi : reedyGeneratingTrivialCofibrations i) (τ : Y ⟶ Γ)
+    (f : X ⊗ verticalInterval ⟶ E) (hf : f ≫ p = fst X verticalInterval ≫ i ≫ τ)
+    (h₀ : verticalEndpoint X 0 ≫ f = i ≫ τ ≫ a)
+    (h₁ : verticalEndpoint X 1 ≫ f = i ≫ τ ≫ b) :
+    ∃ g : Y ⊗ verticalInterval ⟶ E, (i ▷ verticalInterval) ≫ g = f ∧
+      g ≫ p = fst Y verticalInterval ≫ τ ∧ verticalEndpoint Y 0 ≫ g = τ ≫ a ∧
+      verticalEndpoint Y 1 ≫ g = τ ≫ b := by
+  let H := fst Y verticalInterval ≫ τ
+  let sides := verticalEndpoint (Y ⊗ verticalSides) 0 ≫
+    verticalSideCylinder (H ≫ a) (H ≫ b)
+  have s₀ : verticalSide Y 0 ≫ sides = τ ≫ a := by
+    simp [sides, H, ← verticalEndpoint_whiskerRight_assoc]
+  have s₁ : verticalSide Y 1 ≫ sides = τ ≫ b := by
+    simp [sides, H, ← verticalEndpoint_whiskerRight_assoc]
+  let P := Functor.PushoutObjObj.ofHasPushout (curriedTensor BisimplicialSet)
+    i verticalSidesInclusion
+  have hP : HasLiftingProperty P.ι p :=
+    hasLiftingProperty_generator_verticalPushoutProduct hi
+      (verticalSidesInclusion.app (op ⦋0⦌)) hp
+  obtain ⟨g, hs, hg, hgp⟩ := liftFaces P hP sides f H
+    (by
+      apply verticalSide_hom_ext
+      intro k
+      fin_cases k <;> simp [s₀, s₁, h₀, h₁])
+    (by
+      apply verticalSide_hom_ext
+      intro k
+      rw [← Category.assoc]
+      fin_cases k <;> simp [s₀, s₁, H, ha, hb])
+    (by rw [hf, CartesianMonoidalCategory.whiskerRight_fst_assoc])
+  exact ⟨g, hg, hgp, by rw [← verticalSide_inclusion, Category.assoc, hs, s₀],
+    by rw [← verticalSide_inclusion, Category.assoc, hs, s₁]⟩
+
+end VerticalPath
 
 end RzkBridge
