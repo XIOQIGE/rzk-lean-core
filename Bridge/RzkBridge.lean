@@ -71,3 +71,4 @@ import RzkBridge.DirectComparison
 import RzkBridge.DirectGluing
 import RzkBridge.DirectProjected
 import RzkBridge.DirectRestriction
+import RzkBridge.DirectExtension
