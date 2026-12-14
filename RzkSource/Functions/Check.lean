@@ -1,3 +1,4 @@
+import RzkSource.Functions.ContextReplay
 import RzkSource.Functions.Parser
 import RzkSource.Functions.Resolve
 import RzkSource.Functions.Synthesis
@@ -52,25 +53,27 @@ def checkProfile (profile : Profile) (input : ByteArray) (v h : Nat) :
     let form := c.val.formation a.level
     let body := c.val.typing
     let sig := signature a.levels
-    let kernel := checker (limits v h)
+    let verify := ContextReplay.check (limits v h)
     let tf ← requireOK ((bounded v h form).check [] sig) d.level.span.start
       "type scope or universe bound failed"
     let tb ← requireOK ((bounded v h body).check [] sig) d.level.span.start
       "body scope or universe bound failed"
-    let pf ← requireOK (kernel.verify form a.proof) d.typeSpan.start "kernel rejected formation"
-    let pb ← requireOK (kernel.verify body ev.proof) d.bodySpan.start "kernel rejected typing"
+    let pf ← requireOK (verify form a.proof) d.typeSpan.start "kernel rejected formation"
+    let pb ← requireOK (verify body ev.proof) d.bodySpan.start "kernel rejected typing"
+    have pt := (ContextReplay.agrees (limits v h) form a.proof).symm.trans pf.down
+    have pbod := (ContextReplay.agrees (limits v h) body ev.proof).symm.trans pb.down
     have scopedType := SchemaInstance.check_iff.mp tf.down
     have mem := first_level c.property a.formed
     have height : v + 1 < h := scopedType.levels.2.2.2 _
       (List.mem_append_left _ (List.mem_append_left _ mem))
     return ⟨d, c.val, a.level, a.levels, a.proof, ev.proof,
       ⟨parseProfile_sound parsed, c.property, a.formed, ev.typed, height, scopedType,
-        SchemaInstance.check_iff.mp tb.down, kernel.sound pf.down, kernel.sound pb.down⟩,
-      ⟨a.direct, ev.direct⟩, pf.down, pb.down⟩
+        SchemaInstance.check_iff.mp tb.down, (checker _).sound pt, (checker _).sound pbod⟩,
+      ⟨a.direct, ev.direct⟩, pt, pbod⟩
 
 /-- Every successful profile check supplies the independent source judgment
 and closed replay of both emitted trees. The `proofs` field limits
-conversion to the result spine of the body proof. -/
+conversion to the result and argument spine of the body proof. -/
 theorem checkProfile_sound {profile input v h} {r : ProfileChecked profile input v h}
     (_ok : checkProfile profile input v h = .ok r) :
     ProfileTyped profile input v h r.decl r.claim r.level r.levels ∧

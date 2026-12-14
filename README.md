@@ -550,10 +550,52 @@ point. The unchanged congruence rule rejects it.
 
 The two declarations keep the six outer binders and check the method
 at the full motive applied to the start and its reflexivity. They have
-empty ledgers. Complete calls still need conversion at argument positions
-and at the returned type, plus the ordered `ind-path` reference in both
-ledgers. General conversion, finality with FunExt, concrete model validity
-and Lean transfer remain open.
+empty ledgers. The next check puts the method in its argument position.
+
+## Check a method as the last supplied argument
+
+G0.11 extends `--paths` at a final application whose declared result
+is a product. If ordinary synthesis succeeds, the existing result check
+runs unchanged. Otherwise the checker can handle `(((g x) M) d)` when
+x is a local variable and M is a two-binder local family. The function
+`((g x) M)` and d must each synthesize directly. The actual function
+domain must equal `((M x) [refl x])`. Recheck this code, check d at
+that domain by the G0.10 comparison, then apply the original function
+to d. The substituted codomain must equal the written product exactly.
+
+[`Checks.method_iff`](RzkSource/Functions/Judgment.lean) states the
+source alternatives. The new certificate has an ordinary application
+at its root and a converted method at its second child.
+[`checkProfile_sound`](RzkSource/Functions/Check.lean) supplies the
+bounded judgments and closed replays at the same limits. The native
+test replaces the method with another valid converted term at the
+same domain and checks that the unchanged parent rejects the proof.
+
+The two examples bind a local variable of the exact `ind-path` type
+after the six outer variables. The first four arguments are shifted
+by one. The result still binds the endpoint and path. The installed
+CLI suite exercises both examples and rejects changes to the start
+and the method.
+
+Each variable carries a proof of the entire preceding telescope.
+For both local function profiles, [ContextReplay](RzkSource/Functions/ContextReplay.lean)
+keeps successful context checks during one closed verification. Reuse
+requires the same universe limits, conversion flag, judgment and shared
+proof. Lean's `withPtrEq` checks the actual child on a miss. The theorem
+`ContextReplay.agrees` proves equality with the original Boolean verifier
+for every input tree, including malformed certificates. A regression
+changes a context proof after a successful lookup, checking both an
+alternative valid derivation and invalid proofs of shorter contexts.
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/concat-slot.rzk
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/ap-slot.rzk
+```
+
+Both local examples have empty ledgers. The two remaining arguments,
+return conversion, ordered `ind-path` references in both channels,
+finality with FunExt, concrete validity and Lean transfer remain open.
 
 ## Read one annotated declaration
 
