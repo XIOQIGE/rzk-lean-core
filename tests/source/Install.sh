@@ -20,6 +20,7 @@ install -m 755 .lake/build/bin/rzk-check "$scratch/bin/rzk-check"
 cp tests/source/{identity,renamed,wrong-body,trailing}.rzk "$scratch/client/"
 test -z "$(git status --porcelain)"
 
+bash tests/source/Project.sh "$scratch/bin/rzk-check"
 cd "$scratch/client"
 cp identity.rzk 'my input.rzk'
 printf 'import Other\n' > unsupported.rzk

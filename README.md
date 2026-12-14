@@ -25,8 +25,9 @@ cp tests/source/identity.rzk "$work/example.rzk"
 )
 ```
 
-`rzk-check [--level N --height H] FILE` checks one provisional J0.1
-definition in the [bounded fragment](#check-one-bounded-instance).
+`rzk-check [--level N --height H] [--project] FILE` checks one provisional J0.1
+definition in the [bounded fragment](#check-one-bounded-instance) or, with
+`--project`, an [ordered pair](#check-an-ordered-project).
 The default instance has level value 0 and height 2. Supply both natural
 numbers in the order shown to change them. Prefix a filename starting with
 a dash with `./`. Exit 0 prints the checked name and instance. A source
@@ -44,6 +45,64 @@ Run [`bash tests/source/Install.sh`](tests/source/Install.sh) from the
 repository root to test the committed HEAD. It builds in a fresh local
 clone and runs the installed binary in a separate client directory with
 an empty home and only the installation directory on PATH.
+
+## Check an ordered project
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --project tests/source/project/pair.rzkp
+lake env lean -DwarningAsError=true --run tests/source/Literate.lean
+lake env lean -DwarningAsError=true --run tests/source/Project.lean
+```
+
+The provisional [manifest](tests/source/project/pair.rzkp) is UTF-8 with two
+lines, `Base.rzk` followed by `Client.rzk.md` in the example. Use distinct
+identifier stems, LF or CRLF and an optional final line ending. Both paths
+are basenames relative to the manifest. The [first file](tests/source/project/Base.rzk)
+is a checked ordinary definition. The [literate client](tests/source/project/Client.rzk.md)
+contains the following active code across two fences.
+
+```text
+import Base
+def use [j] : Π (T : U j) (z : T), T := λ (B : U j) (y : B), id [j] B y
+```
+
+The [extractor](RzkSource/Literate.lean) recognizes backtick and tilde fences
+of length at least three with up to three leading spaces. The exact info
+word `rzk` activates a block. Options on this tag and unclosed fences fail.
+A closing run must use the same marker, be at least as long and have only
+horizontal whitespace after it. Prose and unrelated fenced examples are
+masked with spaces byte for byte, retaining line endings. All input must be
+UTF-8. The ordinary lexer sees every active line at its original byte
+offset. This is a restricted line grammar, independent of Markdown rendering.
+
+The [client parser](RzkSource/ProjectSyntax.lean) consumes one import of the
+first module by stem and one annotated declaration. In the final body
+position it requires the earlier name, the client's declared level in
+brackets and two local variables. The imported name must be unshadowed.
+Both definitions use the same supplied level value and height. The
+[checker](RzkSource/Project.lean) records the ordered bytes and uses
+`SourceFiles.importsOK` on the file keys. For this local snapshot the
+revision is the three length-framed UTF-8 texts, and the raw and extracted
+fields use the text itself in place of hashes. Even a prose edit changes
+the snapshot identity. Each run reads both files anew.
+
+The checker weakens the earlier closed term into the client scope,
+substitutes the first argument into its product family and replays both
+applications. `FullVerify.run` checks both submissions with no authorized
+assumptions. The only allowed dependency is the exact earlier judgment
+at its original key. `Project.Checked` stores the computation equations,
+including extraction, parsing, resolution and replay. `Project.Checked.sound`
+gives the base source relation, extraction size, import order, bounded
+derivations and exact client dependency closure with no assumptions.
+The tests reject mixing certificates across file edits or instance bounds.
+
+Trust the OS to resolve paths and read the intended files. Sequential reads
+do not guarantee an atomic snapshot. The theorems start at the supplied
+bytes. A full independent specification of fence selection, client grammar,
+resolution and snapshot identity remains under #1374 and #708. This pair
+leaves larger projects, a real dependency of constant finality (#1373),
+library coverage (#714) and concrete interpretation (#530) open.
 
 ## Read one annotated declaration
 

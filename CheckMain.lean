@@ -1,33 +1,66 @@
-import RzkSource.Check
+import RzkSource.Project
 
-/-! Native driver for one closed, bounded instance of a J0.1 declaration. -/
+/-! Native driver for one closed definition or an ordered pair of local modules. -/
 
-private def checkPath (path : String) (value height : Nat) : IO UInt32 := do
+private def badInput (path : System.FilePath) (e : RzkSource.Diagnostic) : IO UInt32 := do
+  IO.eprintln s!"{path}: byte {e.offset}: {e.message}"
+  return 1
+
+private def report (path : System.FilePath) (name level : String) (value height : Nat) :
+    IO UInt32 := do
+  IO.println s!"{path}: checked {name} (provisional J0.1, {level}={value}, height={height})"
+  (← IO.getStdout).flush
+  return 0
+
+private def readModule (path : System.FilePath) : IO (Option ByteArray) := do
+  try
+    return some (← IO.FS.readBinFile path)
+  catch e =>
+    IO.eprintln s!"{path}: I/O error: {e}"
+    return none
+
+private def checkProject (path : System.FilePath) (bytes : ByteArray) (value height : Nat) :
+    IO UInt32 := do
+  match ordered : RzkSource.Project.manifest bytes with
+  | .error e => badInput path e
+  | .ok modules =>
+    let dir := path.parent.getD "."
+    let some base ← readModule (dir / modules.source) | return 2
+    let some client ← readModule (dir / modules.document) | return 2
+    match RzkSource.Project.check ⟨bytes, modules, ordered, base, client⟩ value height with
+    | .error e => badInput (dir / e.path) e.diagnostic
+    | .ok r =>
+      let d := r.data.application.decl
+      let used := s!"{modules.base}.{r.data.base.decl.name.text}"
+      report path s!"{d.name.text} using {used}" d.level.text value height
+
+private def checkPath (path : System.FilePath) (project : Bool) (value height : Nat) :
+    IO UInt32 := do
   try
     let bytes ← IO.FS.readBinFile path
+    if project then return ← checkProject path bytes value height
     match RzkSource.checkFile bytes value height with
-    | .error e =>
-      IO.eprintln s!"{path}: byte {e.offset}: {e.message}"
-      return 1
-    | .ok r =>
-      IO.println s!"{path}: checked {r.decl.name.text} (provisional J0.1, {r.decl.level.text}={value}, height={height})"
-      (← IO.getStdout).flush
-      return 0
+    | .error e => badInput path e
+    | .ok r => report path r.decl.name.text r.decl.level.text value height
   catch e =>
     IO.eprintln s!"{path}: I/O error: {e}"
     return 2
 
 private def usage : IO UInt32 := do
-  IO.eprintln "usage: rzk-check [--level N --height H] FILE"
+  IO.eprintln "usage: rzk-check [--level N --height H] [--project] FILE"
   IO.eprintln "N and H are natural numbers (defaults 0 and 2)."
   return 2
 
+private def run (args : List String) (v h : Nat) : IO UInt32 :=
+  match args with
+  | [path] => if path.startsWith "-" then usage else checkPath path false v h
+  | ["--project", path] => if path.startsWith "-" then usage else checkPath path true v h
+  | _ => usage
+
 def main (args : List String) : IO UInt32 := do
   match args with
-  | [path] =>
-    if path.startsWith "-" then usage else checkPath path 0 2
-  | ["--level", n, "--height", h, path] =>
+  | "--level" :: n :: "--height" :: h :: rest =>
     let some value := n.toNat? | return ← usage
     let some height := h.toNat? | return ← usage
-    if path.startsWith "-" then usage else checkPath path value height
-  | _ => usage
+    run rest value height
+  | _ => run args 0 2
