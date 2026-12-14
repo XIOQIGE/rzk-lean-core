@@ -5,8 +5,9 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. The paths profile (G0.4) also
-admits bracketed identities and decodes local applications in type position.
+imports. Both profiles allow nested products. The paths profile (G0.5) also
+admits identity formation, local family decoding and reflexivity at a
+named local carrier.
 -/
 
 namespace RzkSource.Functions
@@ -18,11 +19,13 @@ inductive Profile where
   deriving DecidableEq
 
 inductive Term where
+  | refl (left keyword : Token) (point : Term) (right : Token)
   | ref (name : Token)
   | app (left : Token) (fn arg : Term) (right : Token)
   deriving Repr, DecidableEq
 
 def Term.span : Term → Span
+  | .refl l _ _ r => ⟨l.span.start, r.span.stop⟩
   | .ref x => x.span
   | .app l _ _ r => ⟨l.span.start, r.span.stop⟩
 
@@ -60,6 +63,7 @@ structure Definition where
   deriving Repr, DecidableEq
 
 inductive TermAt (Γ : List String) : Term → Expr → Prop where
+  | refl {l k x r X} : TermAt Γ x X → TermAt Γ (.refl l k x r) (.refl X)
   | var {x i} : Γ[i]? = some x.text → TermAt Γ (.ref x) (.var i)
   | app {l r f x F X} : TermAt Γ f F → TermAt Γ x X → TermAt Γ (.app l f x r) (.app F X)
 
@@ -93,6 +97,8 @@ inductive Has : List Expr → Expr → Expr → Prop where
   | lam {Γ A t B} : Has (A :: Γ) t B → Has Γ (.lam A t) (.pi A B)
   | app {Γ f x A B} : Has Γ f (.pi A B) → Has Γ x A →
       Has Γ (.app f x) (B.substTerm [] (.single x))
+  | refl {Γ x n l} : Has Γ x (.var n) → Γ[n]? = some (.univ l) →
+      Has Γ (.refl x) (.id (.var n) x x)
 
 /-- No expected result can change an earlier application's domain. -/
 theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
@@ -103,6 +109,9 @@ theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
       rw [ha] at hb
       cases Option.some.inj hb
       rfl
+  | refl _ _ ih =>
+    cases b with
+    | refl point _ => rw [ih point]
   | lam _ ih =>
     cases b with
     | lam body => rw [ih body]
@@ -111,6 +120,18 @@ theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
     | app fn _ =>
       obtain ⟨_, e⟩ := Expr.pi.inj (ih fn)
       rw [e]
+
+/-- The inferred identity repeats the actual point, at the carrier
+inferred from that point alone. -/
+theorem Has.refl_iff {Γ x T} :
+    Has Γ (.refl x) T ↔ ∃ n l, Has Γ x (.var n) ∧ Γ[n]? = some (.univ l) ∧
+      T = .id (.var n) x x := by
+  constructor
+  · intro h
+    cases h with
+    | refl a b => exact ⟨_, _, a, b, rfl⟩
+  · rintro ⟨_, _, a, b, rfl⟩
+    exact .refl a b
 
 /-- The domain inventory precedes the maximum and the principal output.
 For atomic domains this agrees with the G0.1 telescope order. -/
