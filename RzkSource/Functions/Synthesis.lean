@@ -23,6 +23,8 @@ inductive Allowed (m : Profile) : Proof → Prop where
   | lam {A B t l k p q r} : Allowed m p → Allowed m q → Allowed m r →
       Allowed m (core (.lam A B t l k) [p, q, r])
   | app {A B f x p q} : Allowed m p → Allowed m q → Allowed m (core (.app A B f x) [p, q])
+  | refl {A x l p q} : m = .paths → Allowed m p → Allowed m q →
+      Allowed m (core (.refl A x l) [p, q])
   | id {A x y l p q r} : m = .paths → Allowed m p → Allowed m q → Allowed m r →
       Allowed m (core (.id A x y l) [p, q, r])
 
@@ -53,11 +55,29 @@ structure Inferred (m : Profile) (Γ : List Expr) (e : Expr) where
   typed : Has Γ e type
   direct : Allowed m proof
 
+private def localCarrier (s : Scope) (ds : Allowed m s.context) (n : Nat)
+    (l : Level) (found : s.types[n]? = some (.univ l)) : Domain m s.types (.var n) :=
+  let p := core (.var n (.univ l)) [s.context]
+  ⟨l, [l], core (.decode (.var n) l) [p], .var found, .decode (.var ds)⟩
+
 /-- Infer each side from its own local occurrences. The first application
 returns the substituted type used to check the next argument. -/
 def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
     Except Diagnostic (Inferred m s.types e) :=
   match tm, e with
+  | .refl left _ point _, .refl x => do
+    if enabled : m = .paths then
+      let a ← inferLocal s ds point x
+      match hx : a.type with
+      | .var n =>
+        match found : s.types[n]? with
+        | some (.univ l) =>
+          let A := localCarrier s ds n l found
+          return ⟨.id (.var n) x x, core (.refl (.var n) x l) [A.proof, a.proof],
+            .refl (hx ▸ a.typed) found, .refl enabled A.direct a.direct⟩
+        | _ => throw ⟨left.span.start, "reflexivity carrier is not declared in a universe"⟩
+      | _ => throw ⟨left.span.start, "unsupported reflexivity carrier: expected a local type variable"⟩
+    else throw ⟨left.span.start, "reflexivity requires the paths profile"⟩
   | .ref t, .var n => do
     match found : s.types[n]? with
     | none => throw ⟨t.span.start, "variable outside telescope"⟩
@@ -91,9 +111,7 @@ private def form (s : Scope) (ds : Allowed m s.context) (ty : Ty) (e : Expr) :
     return ⟨.succ l, [.succ l], core (.universe l) [s.context], .univ, .univ ds⟩
   | .ref t, .var n => do
     match found : s.types[n]? with
-    | some (.univ l) =>
-      let p := core (.var n (.univ l)) [s.context]
-      return ⟨l, [l], core (.decode (.var n) l) [p], .var found, .decode (.var ds)⟩
+    | some (.univ l) => return localCarrier s ds n l found
     | _ => throw ⟨t.span.start, "type formation: expected a variable declared in a universe"⟩
   | .pi _ _ u v, .pi A B => do
     let a ← form s ds u A

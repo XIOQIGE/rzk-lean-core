@@ -13,15 +13,18 @@ open RzkSource.Grammar (Mark Name Rule)
 
 namespace Grammar
 
-inductive TermExpr : Rule Term where
-  | ref {ts name rest} : Name ts name rest → TermExpr ts (.ref name) rest
+inductive TermExpr (profile : Profile) : Rule Term where
+  | refl {ts l s₁ k s₂ x s₃ r rest} :
+      profile = .paths → Mark "[" ts l s₁ → Mark "refl" s₁ k s₂ →
+      TermExpr profile s₂ x s₃ → Mark "]" s₃ r rest → TermExpr profile ts (.refl l k x r) rest
+  | ref {ts name rest} : Name ts name rest → TermExpr profile ts (.ref name) rest
   | app {ts l s₁ fn s₂ arg s₃ r rest} :
-      Mark "(" ts l s₁ → TermExpr s₁ fn s₂ → TermExpr s₂ arg s₃ →
-      Mark ")" s₃ r rest → TermExpr ts (.app l fn arg r) rest
+      Mark "(" ts l s₁ → TermExpr profile s₁ fn s₂ → TermExpr profile s₂ arg s₃ →
+      Mark ")" s₃ r rest → TermExpr profile ts (.app l fn arg r) rest
 
 inductive TypeExpr (profile : Profile) : Rule Ty where
   | app {ts l s₁ fn s₂ arg s₃ r rest} :
-      profile = .paths → Mark "(" ts l s₁ → TermExpr s₁ fn s₂ → TermExpr s₂ arg s₃ →
+      profile = .paths → Mark "(" ts l s₁ → TermExpr profile s₁ fn s₂ → TermExpr profile s₂ arg s₃ →
       Mark ")" s₃ r rest → TypeExpr profile ts (.app l fn arg r) rest
   | ref {ts name rest} : Name ts name rest → TypeExpr profile ts (.ref name) rest
   | univ {ts u mid level rest} : Mark "U" ts u mid → Name mid level rest →
@@ -32,7 +35,7 @@ inductive TypeExpr (profile : Profile) : Rule Ty where
       TypeExpr profile s₇ family rest → TypeExpr profile ts (.pi k name domain family) rest
   | id {ts l s₁ k s₂ carrier s₃ x s₄ y s₅ r rest} :
       profile = .paths → Mark "[" ts l s₁ → Mark "Id" s₁ k s₂ →
-      TypeExpr profile s₂ carrier s₃ → TermExpr s₃ x s₄ → TermExpr s₄ y s₅ →
+      TypeExpr profile s₂ carrier s₃ → TermExpr profile s₃ x s₄ → TermExpr profile s₄ y s₅ →
       Mark "]" s₅ r rest → TypeExpr profile ts (.id l k carrier x y r) rest
 
 inductive Binder (profile : Profile) : Rule Binding where
@@ -53,7 +56,7 @@ inductive Decl (profile : Profile) : Rule Definition where
       Mark "]" s₄ r s₅ → Mark ":" s₅ colon s₆ → Mark "Π" s₆ p s₇ →
       Binders profile s₇ domains s₈ → Mark "," s₈ comma₁ s₉ → TypeExpr profile s₉ result s₁₀ →
       Mark ":=" s₁₀ assign s₁₁ → Mark "λ" s₁₁ lam s₁₂ → Binders profile s₁₂ binders s₁₃ →
-      Mark "," s₁₃ comma₂ s₁₄ → TermExpr s₁₄ term rest →
+      Mark "," s₁₃ comma₂ s₁₄ → TermExpr profile s₁₄ term rest →
       Decl profile ts ⟨name, level, domains, result, binders, term,
         ⟨p.span.start, result.span.stop⟩, ⟨lam.span.start, term.span.stop⟩,
         ⟨k.span.start, term.span.stop⟩⟩ rest
@@ -75,13 +78,20 @@ private def expected (eof : Nat) (wanted : String) (ts : List Token) : Diagnosti
 
 -- Each recursive expression starts after consuming at least one token.
 -- The initial token count bounds the depth of each branch.
-private def readTerm (eof : Nat) : Nat → Reader TermExpr
+private def readTerm (profile : Profile) (eof : Nat) : Nat → Reader (TermExpr profile)
   | 0, ts => .error (expected eof "term" ts)
   | fuel + 1, ts => do
-    if ts.head?.map Token.text == some "(" then
+    if enabled : profile = .paths ∧ ts.head?.map Token.text = some "[" then
+      let l ← readMark eof "[" ts
+      let k ← readMark eof "refl" l.rest
+      let x ← readTerm profile eof fuel k.rest
+      let r ← readMark eof "]" x.rest
+      return ⟨.refl l.value k.value x.value r.value, r.rest,
+        .refl enabled.1 l.valid k.valid x.valid r.valid⟩
+    else if ts.head?.map Token.text == some "(" then
       let l ← readMark eof "(" ts
-      let fn ← readTerm eof fuel l.rest
-      let arg ← readTerm eof fuel fn.rest
+      let fn ← readTerm profile eof fuel l.rest
+      let arg ← readTerm profile eof fuel fn.rest
       let r ← readMark eof ")" arg.rest
       return ⟨.app l.value fn.value arg.value r.value, r.rest,
         .app l.valid fn.valid arg.valid r.valid⟩
@@ -96,15 +106,15 @@ private def readType (profile : Profile) (eof : Nat) : Nat → Reader (TypeExpr 
       let l ← readMark eof "[" ts
       let k ← readMark eof "Id" l.rest
       let a ← readType profile eof fuel k.rest
-      let x ← readTerm eof fuel a.rest
-      let y ← readTerm eof fuel x.rest
+      let x ← readTerm profile eof fuel a.rest
+      let y ← readTerm profile eof fuel x.rest
       let r ← readMark eof "]" y.rest
       return ⟨.id l.value k.value a.value x.value y.value r.value, r.rest,
         .id enabled.1 l.valid k.valid a.valid x.valid y.valid r.valid⟩
     else if enabled : profile = .paths ∧ ts.head?.map Token.text = some "(" then
       let l ← readMark eof "(" ts
-      let fn ← readTerm eof fuel l.rest
-      let arg ← readTerm eof fuel fn.rest
+      let fn ← readTerm profile eof fuel l.rest
+      let arg ← readTerm profile eof fuel fn.rest
       let r ← readMark eof ")" arg.rest
       return ⟨.app l.value fn.value arg.value r.value, r.rest,
         .app enabled.1 l.valid fn.valid arg.valid r.valid⟩
@@ -163,7 +173,7 @@ private def readDecl (profile : Profile) (eof : Nat) : Reader (Decl profile) := 
   let lam ← readMark eof "λ" assign.rest
   let binders ← readBinders profile eof lam.rest.length lam.rest
   let comma₂ ← readMark eof "," binders.rest
-  let term ← readTerm eof comma₂.rest.length comma₂.rest
+  let term ← readTerm profile eof comma₂.rest.length comma₂.rest
   return ⟨⟨name.value, level.value, domains.value, result.value, binders.value, term.value,
     ⟨p.value.span.start, result.value.span.stop⟩, ⟨lam.value.span.start, term.value.span.stop⟩,
     ⟨k.value.span.start, term.value.span.stop⟩⟩, term.rest,

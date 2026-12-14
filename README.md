@@ -29,8 +29,9 @@ cp tests/source/identity.rzk "$work/example.rzk"
 one [bounded G0.1 definition](#check-one-bounded-instance) by default.
 Use `--project` for an [ordered pair](#check-an-ordered-project),
 `--functions` for [explicit local functions](#check-local-functions), or
-`--paths` for [identity formation](#check-identity-formation) and
-[applied types](#decode-an-applied-type-family).
+`--paths` for [identity formation](#check-identity-formation),
+[applied types](#decode-an-applied-type-family) and
+[local reflexivity](#check-local-reflexivity).
 The default instance has level value 0 and height 2. Supply both natural
 numbers in the order shown to change them. Prefix a filename starting with
 a dash with `./`. Exit 0 prints the checked name and instance. A source
@@ -254,7 +255,7 @@ lake env lean -DwarningAsError=true --run tests/source/IdentityFormation.lean
 ```
 
 The `--paths` profile retains the identity production introduced in G0.3
-and adds applied types in G0.4.
+and the applied types introduced in G0.4.
 
 ```text
 type ::= … | "[" "Id" type term term "]"
@@ -320,10 +321,41 @@ must agree with the domain after substituting x. The
 variable and checks rejection at p, before decoding. It also tests a
 forged application child and stale proofs.
 
-This supports the result type of the fifth BR-1 entry. Its method
-needs reflexivity, and its body needs based elimination. Neither is
-admitted here. Restricted families, ordered imports through the root
-and concrete validity remain open.
+This supports the result type of the fifth BR-1 entry.
+
+## Check local reflexivity
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --paths tests/source/reflexivity.rzk
+lake env lean -DwarningAsError=true --run tests/source/Reflexivity.lean
+```
+
+G0.5 adds one term production to `--paths`, including terms in type
+annotations. Bare `refl` remains an ordinary identifier. The G0.1
+and G0.2 profiles keep their existing grammars.
+
+```text
+term ::= … | "[" "refl" term "]"
+```
+
+Infer the point t in the current telescope. In this fragment its type
+must be a local variable A declared in a universe `U l`. The inferred
+type of `[refl t]` is `[Id A t t]`. [`Has.refl_iff`](RzkSource/Functions/Judgment.lean)
+fixes both copies of the point. The kernel checks the formation proof
+for A at l, then the typing proof for t at A. Reflexivity at a compound
+carrier is outside this inference rule.
+
+In the [example](tests/source/reflexivity.rzk), both a and x have
+type A. Changing `[refl a]` to `[refl x]` changes both inferred
+endpoints. At byte 73 the new identity fails to match the declared
+`[Id A a a]`. The [regression](tests/source/Reflexivity.lean) also
+alters the proof children while keeping the reflexivity node fixed.
+
+In the fifth BR-1 entry, `((C a) [refl a])` is the type of the method
+at the fixed starting point. This covers the method annotation. The
+body needs based elimination. Restricted families, ordered imports
+through the finality root and concrete validity remain open.
 
 ## Read one annotated declaration
 

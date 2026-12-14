@@ -1,0 +1,1 @@
+def same [i] : Π (A:U i)(a:A)(x:A), [Id A a a] := λ (A:U i)(a:A)(x:A), [refl a]
