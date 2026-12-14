@@ -824,6 +824,32 @@ and [Riehl–Shulman Theorem A.3](https://arxiv.org/pdf/1705.07442v5#page=65).
 
 Run `lake env lean -DwarningAsError=true tests/OrdinalProduct.lean`
 from `Bridge` for Boolean sections, size and substitution controls.
-[Issue #696](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/696)
-retains the equations for selected abstraction, evaluation and level
-codes. Concrete validity and proof transfer remain open.
+
+## Terms and names of the selected dependent product
+
+[OrdinalFunctions](RzkBridge/OrdinalFunctions.lean) constructs
+`ordinalDependentProducts` for `ordinalComprehension μ` when μ is
+strongly inaccessible. A body over Γ.A gives a section on the pullback
+of the index along the identity of Γ. Abstract this section by the
+adjunction, then compose with `piComparison`. Both operations are
+invertible. The inverse recovers the whole body, so application
+specializes that body along the given argument.
+
+`currySection_map` compares the actual abstractions by evaluating
+over the same test. `piComparison_reindex` checks that the selected
+labels agree after transporting the reindexed table. Together these
+give `piSections_reindex`. The resulting structure supplies β and η
+and the substitution laws for abstraction, bodies and application,
+including transport of the dependent result type.
+
+`OrdinalHierarchy.piName` names that table at a separately supplied
+strongly inaccessible level where both input displays are small.
+The name commutes with substitution and with lifting to a higher
+admissible level. This construction does not produce the required
+cardinals. The remaining operations in
+[issue #696](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/696),
+concrete validity and proof transfer remain open.
+
+Run `lake env lean -DwarningAsError=true tests/OrdinalFunctions.lean`
+from `Bridge` to compare a body returning its argument with a constant
+false body before and after substitution along the true vertex.
