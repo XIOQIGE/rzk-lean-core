@@ -1,4 +1,4 @@
-import RzkSource.Project
+import RzkSource.ProjectProof
 
 open RzkCore RzkCore.FullVerify RzkSource RzkSource.Project
 
@@ -8,9 +8,10 @@ private def project (m b c : ByteArray) : IO Input := do
   | .ok mods => return ⟨m, mods, h, b, c⟩
 
 private def checked (p : Input) (v h : Nat) : IO (Project.Checked p v h) := do
-  match Project.check p v h with
+  match ok : Project.check p v h with
   | .error e => throw (IO.userError s!"unexpected project error {repr e}")
   | .ok r =>
+    have ⟨_, _, _, _, _⟩ := Project.check_sound ok
     have _ := r.sound
     have _ := r.data.parsed
     have _ := r.data.resolved

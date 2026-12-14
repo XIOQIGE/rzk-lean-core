@@ -1,5 +1,4 @@
-import RzkSource.Project
-import RzkSource.Correspondence
+import RzkSource.ProjectProof
 
 open RzkCore RzkCore.FullVerify RzkSource
 
@@ -56,14 +55,37 @@ def main : IO Unit := do
   | .error _ => throw (IO.userError "bad manifest")
   | .ok names =>
     let p : Project.Input := ⟨m, names, ordered, b, c⟩
-    let .ok pr := Project.check p 0 3 | throw (IO.userError "project failed")
-    have _ := pr.sound
-    let first := pr.first
-    unless first.key.levelValues = [0] ∧ first.key.height = 3 ∧ first.key.args = [] ∧
-        first.key.source.name = "product" ∧ first.declaration.instanceData.judgment = expected.typing ∧
-        first.footprint.declarations = [] ∧ first.reportedAssumptions = [] ∧
-        pr.second.footprint.proofDeps.declarations = [⟨first.key, expected.typing⟩] do
-      throw (IO.userError "BR-1 instance or client import mismatch")
+    match ok : Project.check p 0 3 with
+    | .error _ => throw (IO.userError "project failed")
+    | .ok pr =>
+      have ⟨_, _, _, _, _⟩ := Project.check_sound ok
+      let first := pr.first
+      let a := pr.data.application
+      let call := Expr.app (.app productTerm (.var 1)) (.var 0)
+      let use : Claim := ⟨ty, .lam U (.lam U call)⟩
+      let slot := [i.succ, Level.max i.succ i.succ, i.succ]
+      let inventory := slot ++ slot ++ [i.succ]
+      unless first.key.levelValues = [0] ∧ first.key.height = 3 ∧ first.key.args = [] ∧
+          first.key.source.name = "product" ∧ first.declaration.instanceData.judgment = expected.typing ∧
+          first.footprint.declarations = [] ∧ first.reportedAssumptions = [] ∧
+          pr.second.footprint.proofDeps.declarations = [⟨first.key, expected.typing⟩] ∧
+          pr.second.declaration.instanceData.judgment = use.typing ∧
+          pr.data.evidence.formation.level = i.succ ∧ pr.data.evidence.levels = inventory ∧
+          pr.second.declaration.signature.levels = inventory ++ r.levels ∧
+          c.extract a.second.span.start a.second.span.stop = "Y".toUTF8 do
+        throw (IO.userError "BR-1 instance or client import mismatch")
+      -- X X is still well typed. The second occurrence has a different binding.
+      let q := {p with client := c.set! a.second.span.start 88}
+      match edited : Project.check q 0 3 with
+      | .error _ => throw (IO.userError "rejected repeated argument")
+      | .ok other =>
+        have ⟨_, _, _, _, _⟩ := Project.check_sound edited
+        let changed := Expr.app (.app productTerm (.var 1)) (.var 1)
+        unless q.client.size = c.size ∧ other.data.claim.body = .lam U (.lam U changed) ∧
+            other.first.key ≠ first.key do
+          throw (IO.userError "lost changed binding or document identity")
+        let mixed := other.data.submissions.take 1 ++ pr.data.submissions.drop 1
+        if (run [] mixed).isSome then throw (IO.userError "reused dependency after client edit")
   formationControl (← expectProduct b 1 3)
   let _ ← expectProduct
     "def pair [j]:Π(A:U j)(B:U j),U j:=λ(X:U j)(Y:U j),Σ(z:X),Y".toUTF8 5 7

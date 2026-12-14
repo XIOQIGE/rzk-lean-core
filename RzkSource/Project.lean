@@ -18,14 +18,15 @@ structure Failure where
   diagnostic : Diagnostic
   deriving Repr
 
-private def located {α} (path : String) (r : Except Diagnostic α) : Except Failure α :=
+def located {α} (path : String) (r : Except Diagnostic α) : Except Failure α :=
   r.mapError (Failure.mk path)
 
 /-- Local identities store the complete UTF-8 strings in place of lossy
 digests. Length framing separates the manifest and both input texts. -/
-private def framed (s : String) := toString s.utf8ByteSize ++ ":" ++ s
+def framed (s : String) := toString s.utf8ByteSize ++ ":" ++ s
 
-private def files (p : Input) (a : Application) (code : ByteArray) :
+/-- Construct both local file identities, including the written import. -/
+def files (p : Input) (a : Application) (code : ByteArray) :
     Except Diagnostic (List SourceFiles.File) := do
   let some manifestText := String.fromUTF8? p.contents | throw ⟨0, "invalid manifest"⟩
   let some source := String.fromUTF8? p.base | throw ⟨0, "invalid source"⟩
@@ -48,7 +49,7 @@ private def reference (d : DeclarationInstance) : DeclarationUse :=
 
 /-- Weaken the closed imported definition under the client's two binders.
 The second domain is computed by substitution of the actual first argument. -/
-private def applyEarlier (dep : DeclarationInstance) (s : Scope) (pos : Nat) (e : Expr) :
+def applyEarlier (dep : DeclarationInstance) (s : Scope) (pos : Nat) (e : Expr) :
     Except Diagnostic TermEvidence := do
   let .hasType _ f (.pi A B) := dep.instanceData.judgment
     | throw ⟨pos, "expected imported function"⟩

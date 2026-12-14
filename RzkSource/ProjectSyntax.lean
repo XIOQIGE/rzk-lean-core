@@ -1,6 +1,6 @@
 import RzkSource.Check
 
-/-! Provisional ordered pair of local modules with one explicit import. -/
+/-! G0.1 ordered pair of local modules with one explicit import. -/
 
 namespace RzkSource.Project
 open RzkCore
@@ -13,7 +13,8 @@ structure Modules where
 def Modules.source (m : Modules) := m.base ++ ".rzk"
 def Modules.document (m : Modules) := m.client ++ ".rzk.md"
 
-private def moduleName (line suffix : String) (offset : Nat) : Except Diagnostic String := do
+/-- Read one manifest path, returning its name before the expected suffix. -/
+def moduleName (line suffix : String) (offset : Nat) : Except Diagnostic String := do
   let name := (line.dropEnd suffix.length).toString
   unless line.endsWith suffix && identifier name do
     throw ⟨offset, s!"expected {suffix} file with a simple module name"⟩

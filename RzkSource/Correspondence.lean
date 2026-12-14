@@ -156,7 +156,7 @@ private theorem lam_body {L prior Γ t A p q u B l k}
   have fail := Option.not_isSome_iff_eq_none.mp bad
   simp [premises, fail] at h
 
-private theorem goal_ok {L prior Γ t T r cs}
+theorem goal_ok {L prior Γ t T r cs}
     (h : Replays L prior Γ t T (core r cs)) :
     ∃ a, Verify.compile L Γ r = some a ∧ a.goal = .hasType Γ t T := by
   unfold Replays at h
@@ -207,14 +207,14 @@ theorem body_ok {s pos e a L prior Γ T}
 /-- The proof follows the executable recursion. The output classifier and
 every inventory slot come from synthesis. At the leaf we also recover
 the exact expected type from the successful replay of the generated tree. -/
-theorem synthesis_ok {leaf : Scope → Nat → Expr → Except Diagnostic TermEvidence}
+theorem synthesis_at {leaf : Scope → Nat → Expr → Except Diagnostic TermEvidence}
     {rule : List Expr → Expr → Expr → List Level → Prop}
-    {L prior Γ}
+    {L prior Γ} (cubes : CubeCtx)
     (sound : ∀ {s pos e a Δ T}, leaf s pos e = .ok a →
-      Replays L prior Δ e T a.proof → rule s.types e T a.levels)
+      Replays L prior Δ e T a.proof → Δ.cubes = cubes → rule s.types e T a.levels)
     {s result body bs ty tm ev}
     (ok : synthesize leaf s result body bs ty tm = .ok ev)
-    (typed : Replays L prior Γ tm ty ev.typing) :
+    (typed : Replays L prior Γ tm ty ev.typing) (sameCubes : Γ.cubes = cubes) :
     Telescope rule s.types ty tm ev.formation.level ev.levels := by
   induction bs generalizing s ty tm ev Γ with
   | nil =>
@@ -222,7 +222,7 @@ theorem synthesis_ok {leaf : Scope → Nat → Expr → Except Diagnostic TermEv
     obtain ⟨_, form, step⟩ := bind_ok ok
     obtain ⟨_, term, done⟩ := bind_ok step
     cases done
-    exact .result (atom_ok form) (sound term typed)
+    exact .result (atom_ok form) (sound term typed sameCubes)
   | cons b bs ih =>
     rw [synthesize.eq_def] at ok
     split at ok <;> try contradiction
@@ -240,7 +240,18 @@ theorem synthesis_ok {leaf : Scope → Nat → Expr → Except Diagnostic TermEv
       obtain ⟨_, tail, done⟩ := bind_ok step
       cases done
       simp only [join_eq]
-      exact .binder (atom_ok form) (ih tail (lam_body typed))
+      exact .binder (atom_ok form) (ih tail (lam_body typed) sameCubes)
+
+theorem synthesis_ok {leaf : Scope → Nat → Expr → Except Diagnostic TermEvidence}
+    {rule : List Expr → Expr → Expr → List Level → Prop}
+    {L prior Γ}
+    (sound : ∀ {s pos e a Δ T}, leaf s pos e = .ok a →
+      Replays L prior Δ e T a.proof → rule s.types e T a.levels)
+    {s result body bs ty tm ev}
+    (ok : synthesize leaf s result body bs ty tm = .ok ev)
+    (typed : Replays L prior Γ tm ty ev.typing) :
+    Telescope rule s.types ty tm ev.formation.level ev.levels := by
+  exact synthesis_at Γ.cubes (fun a b _ => sound a b) ok typed rfl
 
 private theorem initial_annotation {level a A} (r : ResolvesAtom level [] a A) :
     A = .univ (.var 0) := by
