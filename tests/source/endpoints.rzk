@@ -1,0 +1,3 @@
+def first [i] :
+  Π (A:U i)(B:U i)(a:A)(x:A)(y:B)(p:[Id A a x]), A
+  := λ (A:U i)(B:U i)(a:A)(x:A)(y:B)(p:[Id A a x]), a

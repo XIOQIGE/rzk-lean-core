@@ -5,22 +5,17 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. A type annotation may itself be a dependent product.
+imports. Both profiles allow nested products. Only G0.3 admits the
+bracketed identity formation rule in the grammar.
 -/
 
 namespace RzkSource.Functions
 open RzkCore
 
-inductive Ty where
-  | ref (name : Token)
-  | univ (keyword level : Token)
-  | pi (keyword name : Token) (domain family : Ty)
-  deriving Repr, DecidableEq
-
-def Ty.span : Ty → Span
-  | .ref x => x.span
-  | .univ u l => ⟨u.span.start, l.span.stop⟩
-  | .pi k _ _ B => ⟨k.span.start, B.span.stop⟩
+inductive Profile where
+  | functions
+  | paths
+  deriving DecidableEq
 
 inductive Term where
   | ref (name : Token)
@@ -30,6 +25,19 @@ inductive Term where
 def Term.span : Term → Span
   | .ref x => x.span
   | .app l _ _ r => ⟨l.span.start, r.span.stop⟩
+
+inductive Ty where
+  | ref (name : Token)
+  | univ (keyword level : Token)
+  | pi (keyword name : Token) (domain family : Ty)
+  | id (left keyword : Token) (carrier : Ty) (x y : Term) (right : Token)
+  deriving Repr, DecidableEq
+
+def Ty.span : Ty → Span
+  | .ref x => x.span
+  | .univ u l => ⟨u.span.start, l.span.stop⟩
+  | .pi k _ _ B => ⟨k.span.start, B.span.stop⟩
+  | .id l _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
 
 structure Binding where
   name : Token
@@ -49,6 +57,10 @@ structure Definition where
   span : Span
   deriving Repr, DecidableEq
 
+inductive TermAt (Γ : List String) : Term → Expr → Prop where
+  | var {x i} : Γ[i]? = some x.text → TermAt Γ (.ref x) (.var i)
+  | app {l r f x F X} : TermAt Γ f F → TermAt Γ x X → TermAt Γ (.app l f x r) (.app F X)
+
 /-- Resolve the family in the extended context. The name in a nested
 product is local to that family. -/
 inductive TypeAt (l : String) : List String → Ty → Expr → Prop where
@@ -56,10 +68,8 @@ inductive TypeAt (l : String) : List String → Ty → Expr → Prop where
   | univ {Γ u x} : x.text = l → TypeAt l Γ (.univ u x) (.univ (.var 0))
   | pi {Γ k x a b A B} : x.text ∉ Γ → TypeAt l Γ a A → TypeAt l (x.text :: Γ) b B →
       TypeAt l Γ (.pi k x a b) (.pi A B)
-
-inductive TermAt (Γ : List String) : Term → Expr → Prop where
-  | var {x i} : Γ[i]? = some x.text → TermAt Γ (.ref x) (.var i)
-  | app {l r f x F X} : TermAt Γ f F → TermAt Γ x X → TermAt Γ (.app l f x r) (.app F X)
+  | id {Γ left k a x y right A X Y} : TypeAt l Γ a A → TermAt Γ x X → TermAt Γ y Y →
+      TypeAt l Γ (.id left k a x y right) (.id A X Y)
 
 inductive ScopeAt (l : String) (bind : Expr → Expr → Expr)
     (leaf : List String → Expr → Prop) : List String → List Binding → Expr → Prop where
@@ -72,6 +82,14 @@ structure Resolved (d : Definition) (c : Claim) : Prop where
   type : ScopeAt d.level.text .pi (fun Γ => TypeAt d.level.text Γ d.result) [] d.domains c.type
   body : ScopeAt d.level.text .lam (fun Γ => TermAt Γ d.term) [] d.binders c.body
 
+/-- Newest entry first. Each argument is checked after substitution of
+all preceding arguments. No conversion or implicit insertion. -/
+inductive Has : List Expr → Expr → Expr → Prop where
+  | var {Γ n A} : Γ[n]? = some A → Has Γ (.var n) (A.renameTerm (· + (n + 1)))
+  | lam {Γ A t B} : Has (A :: Γ) t B → Has Γ (.lam A t) (.pi A B)
+  | app {Γ f x A B} : Has Γ f (.pi A B) → Has Γ x A →
+      Has Γ (.app f x) (B.substTerm [] (.single x))
+
 /-- The domain inventory precedes the maximum and the principal output.
 For atomic domains this agrees with the G0.1 telescope order. -/
 inductive Forms : List Expr → Expr → Level → List Level → Prop where
@@ -80,14 +98,8 @@ inductive Forms : List Expr → Expr → Level → List Level → Prop where
   | pi {Γ A B l k ls ks} : Forms Γ A l ls → Forms (A :: Γ) B k ks →
       Forms Γ (.pi A B) (Ordinary.principal l k)
         (ls ++ .max l k :: Ordinary.principal l k :: ks)
-
-/-- Newest entry first. Each argument is checked after substitution of
-all preceding arguments. No conversion or implicit insertion. -/
-inductive Has : List Expr → Expr → Expr → Prop where
-  | var {Γ n A} : Γ[n]? = some A → Has Γ (.var n) (A.renameTerm (· + (n + 1)))
-  | lam {Γ A t B} : Has (A :: Γ) t B → Has Γ (.lam A t) (.pi A B)
-  | app {Γ f x A B} : Has Γ f (.pi A B) → Has Γ x A →
-      Has Γ (.app f x) (B.substTerm [] (.single x))
+  | id {Γ A x y l ls} : Forms Γ A l ls → Has Γ x A → Has Γ y A →
+      Forms Γ (.id A x y) l (ls ++ [l])
 
 /-- The raw type fixes the structural output and the whole inventory. -/
 theorem Forms.unique {Γ A l k ls ks} (a : Forms Γ A l ls) (b : Forms Γ A k ks) :
@@ -105,6 +117,11 @@ theorem Forms.unique {Γ A l k ls ks} (a : Forms Γ A l ls) (b : Forms Γ A k ks
     | pi a b =>
       obtain ⟨rfl, rfl⟩ := ihA a
       obtain ⟨rfl, rfl⟩ := ihB b
+      exact ⟨rfl, rfl⟩
+  | id _ _ _ ih =>
+    cases b with
+    | id h _ _ =>
+      obtain ⟨rfl, rfl⟩ := ih h
       exact ⟨rfl, rfl⟩
 
 /-- No expected result can change an earlier application's domain. -/

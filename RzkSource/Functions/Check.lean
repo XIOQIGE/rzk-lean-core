@@ -9,9 +9,9 @@ open RzkCore RzkCore.FullVerify
 
 /-- A source judgment on the original bytes. Local typing and formation
 refer to the same closed declaration, including every raw annotation. -/
-structure Typed (input : ByteArray) (v h : Nat) (d : Definition) (c : Claim)
-    (l : Level) (ls : List Level) : Prop where
-  source : Source input d
+structure ProfileTyped (profile : Profile) (input : ByteArray) (v h : Nat)
+    (d : Definition) (c : Claim) (l : Level) (ls : List Level) : Prop where
+  source : ProfileSource profile input d
   resolved : Resolved d c
   inventory : Forms [] c.type l ls
   localTyping : Has [] c.body c.type
@@ -21,15 +21,15 @@ structure Typed (input : ByteArray) (v h : Nat) (d : Definition) (c : Claim)
   formation : Derivable (limits v h) (c.formation l)
   typing : Derivable (limits v h) c.typing
 
-structure Checked (input : ByteArray) (v h : Nat) where
+structure ProfileChecked (profile : Profile) (input : ByteArray) (v h : Nat) where
   decl : Definition
   claim : Claim
   level : Level
   levels : List Level
   typeProof : Proof
   bodyProof : Proof
-  judgment : Typed input v h decl claim level levels
-  direct : Direct typeProof ∧ Direct bodyProof
+  judgment : ProfileTyped profile input v h decl claim level levels
+  direct : Allowed profile typeProof ∧ Allowed profile bodyProof
   typeOK : (checker (limits v h)).verify (claim.formation level) typeProof = true
   bodyOK : (checker (limits v h)).verify claim.typing bodyProof = true
 
@@ -39,12 +39,14 @@ private def requireOK (b : Bool) (pos : Nat) (reason : String) :
 
 /-- Read only the bytes and instance parameters. Kernel replay starts
 without assumptions, supplied proofs or earlier declarations. -/
-def checkFile (input : ByteArray) (v h : Nat) : Except Diagnostic (Checked input v h) :=
-  match parsed : parse input with
+def checkProfile (profile : Profile) (input : ByteArray) (v h : Nat) :
+    Except Diagnostic (ProfileChecked profile input v h) :=
+  match parsed : parseProfile profile input with
   | .error e => .error e
   | .ok d => do
     let c ← resolve d
-    let ev ← synthesize ⟨[], Synthesis.core .base⟩ .base d.result d.term d.binders
+    let ev ← synthesize (m := profile) ⟨[], Synthesis.core .base⟩ .base
+      d.result d.term d.binders
       c.val.type c.val.body
     let a := ev.formation
     let form := c.val.formation a.level
@@ -62,18 +64,30 @@ def checkFile (input : ByteArray) (v h : Nat) : Except Diagnostic (Checked input
     have height : v + 1 < h := scopedType.levels.2.2.2 _
       (List.mem_append_left _ (List.mem_append_left _ mem))
     return ⟨d, c.val, a.level, a.levels, a.proof, ev.proof,
-      ⟨parse_sound parsed, c.property, a.formed, ev.typed, height, scopedType,
+      ⟨parseProfile_sound parsed, c.property, a.formed, ev.typed, height, scopedType,
         SchemaInstance.check_iff.mp tb.down, kernel.sound pf.down, kernel.sound pb.down⟩,
       ⟨a.direct, ev.direct⟩, pf.down, pb.down⟩
 
-/-- Every successful G0.2 check supplies the independent source judgment
+/-- Every successful profile check supplies the independent source judgment
 and closed replay of both emitted trees. The returned `direct` proofs
 also restrict both trees to the explicit rule set. -/
-theorem checkFile_sound {input v h} {r : Checked input v h}
-    (_ok : checkFile input v h = .ok r) :
-    Typed input v h r.decl r.claim r.level r.levels ∧
+theorem checkProfile_sound {profile input v h} {r : ProfileChecked profile input v h}
+    (_ok : checkProfile profile input v h = .ok r) :
+    ProfileTyped profile input v h r.decl r.claim r.level r.levels ∧
     Ordinary.ClosedReplay (limits v h) (r.claim.formation r.level) r.typeProof ∧
     Ordinary.ClosedReplay (limits v h) r.claim.typing r.bodyProof :=
   ⟨r.judgment, Ordinary.closed_of_verify r.typeOK, Ordinary.closed_of_verify r.bodyOK⟩
+
+-- Existing G0.2 clients use the original profile.
+abbrev Typed := ProfileTyped .functions
+abbrev Checked := ProfileChecked .functions
+abbrev checkFile := checkProfile .functions
+
+theorem checkFile_sound {input v h} {r : Checked input v h}
+    (ok : checkFile input v h = .ok r) :
+    Typed input v h r.decl r.claim r.level r.levels ∧
+    Ordinary.ClosedReplay (limits v h) (r.claim.formation r.level) r.typeProof ∧
+    Ordinary.ClosedReplay (limits v h) r.claim.typing r.bodyProof :=
+  checkProfile_sound ok
 
 end RzkSource.Functions

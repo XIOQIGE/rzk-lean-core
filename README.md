@@ -25,10 +25,11 @@ cp tests/source/identity.rzk "$work/example.rzk"
 )
 ```
 
-`rzk-check [--level N --height H] [--project | --functions] FILE` checks
+`rzk-check [--level N --height H] [--project | --functions | --paths] FILE` checks
 one [bounded G0.1 definition](#check-one-bounded-instance) by default.
-Use `--project` for an [ordered pair](#check-an-ordered-project) or
-`--functions` for [explicit local functions](#check-local-functions).
+Use `--project` for an [ordered pair](#check-an-ordered-project),
+`--functions` for [explicit local functions](#check-local-functions), or
+`--paths` for [identity formation](#check-identity-formation).
 The default instance has level value 0 and height 2. Supply both natural
 numbers in the order shown to change them. Prefix a filename starting with
 a dash with `./`. Exit 0 prints the checked name and instance. A source
@@ -37,7 +38,7 @@ file I/O failures give exit 2.
 
 The [driver](CheckMain.lean) reads the whole file as bytes and reports
 success only on the `.ok` branch of `RzkSource.checkFile`,
-`RzkSource.Project.check` or `RzkSource.Functions.checkFile` as appropriate. UTF-8 validation
+`RzkSource.Project.check` or `RzkSource.Functions.checkProfile` as appropriate. UTF-8 validation
 is inside the checker. The CLI relies on the filesystem, Lean compiler,
 runtime and OS to deliver the file, execute the definitions and report
 the result faithfully. It does not need another Rzk installation, Stack,
@@ -242,6 +243,48 @@ dependent application after renaming, reorders proof children and tries
 a captured family with the same instantiated result. It proves no
 equation about swap. Referenced declarations, implicit arguments and
 concrete model validity remain separate obligations.
+
+## Check identity formation
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/endpoints.rzk
+lake env lean -DwarningAsError=true --run tests/source/IdentityFormation.lean
+```
+
+The G0.3 profile selected by `--paths` adds one production to G0.2.
+
+```text
+type ::= … | "[" "Id" type term term "]"
+```
+
+The first argument is the carrier. Both endpoints are ordinary local
+terms in the same scope. No binder is introduced. Brackets belong to the
+span of the whole type. The word `Id` remains an ordinary name outside
+this production. The [fixture](tests/source/endpoints.rzk) uses
+`[Id A a x]` where a and x have type A. Changing x to y of type B in
+both telescopes passes syntax and resolution but fails at byte 116.
+The checker first compares resolved annotations, then forms each
+matching domain using the λ annotation for diagnostics. An endpoint
+type mismatch points to its first byte. An ill-typed application within
+an endpoint points to the failing subterm.
+
+[`checkProfile_sound`](RzkSource/Functions/Check.lean) gives the
+original-byte judgment and both closed replays in the selected profile.
+For a carrier formed at l, `Forms.id` requires each written endpoint
+at that carrier and appends l to the carrier's level inventory. The
+[certificate](RzkSource/Functions/Synthesis.lean) supplies the carrier
+proof, then the two endpoint proofs in order to the existing kernel
+rule. `Allowed` restricts this ninth rule to G0.3. The original
+`Functions.checkFile` and `--functions` remain G0.2 specializations.
+
+The [tests](tests/source/IdentityFormation.lean) also check a nested
+identity with endpoint f x and the third domain of the
+[BR-1 path-induction declaration](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/01-paths.rzk.md#L15-L23).
+The domain Π(x:A), Π(p:Id A a x), U i appears under A and a in both
+telescopes. The test stops at that domain. Decoding applied type
+families, reflexivity, based elimination, restricted endpoint variance
+and concrete validity require additional work.
 
 ## Read one annotated declaration
 

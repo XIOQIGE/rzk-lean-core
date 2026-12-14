@@ -13,61 +13,50 @@ open RzkCore RzkCore.FullVerify RzkSource.Synthesis
 
 /-- The emitted fragment contains no conversion, reference or placeholder
 nodes. Empty dependency ledgers alone would not establish this. -/
-inductive Direct : Proof → Prop where
-  | base : Direct (core .base)
-  | extend {A l p q} : Direct p → Direct q → Direct (core (.extend A l) [p, q])
-  | univ {l p} : Direct p → Direct (core (.universe l) [p])
-  | var {n A p} : Direct p → Direct (core (.var n A) [p])
-  | decode {e l p} : Direct p → Direct (core (.decode e l) [p])
-  | pi {A B l k m p q} : Direct p → Direct q → Direct (core (.pi A B l k m) [p, q])
-  | lam {A B t l k p q r} : Direct p → Direct q → Direct r →
-      Direct (core (.lam A B t l k) [p, q, r])
-  | app {A B f x p q} : Direct p → Direct q → Direct (core (.app A B f x) [p, q])
+inductive Allowed (m : Profile) : Proof → Prop where
+  | base : Allowed m (core .base)
+  | extend {A l p q} : Allowed m p → Allowed m q → Allowed m (core (.extend A l) [p, q])
+  | univ {l p} : Allowed m p → Allowed m (core (.universe l) [p])
+  | var {n A p} : Allowed m p → Allowed m (core (.var n A) [p])
+  | decode {e l p} : Allowed m p → Allowed m (core (.decode e l) [p])
+  | pi {A B l k j p q} : Allowed m p → Allowed m q → Allowed m (core (.pi A B l k j) [p, q])
+  | lam {A B t l k p q r} : Allowed m p → Allowed m q → Allowed m r →
+      Allowed m (core (.lam A B t l k) [p, q, r])
+  | app {A B f x p q} : Allowed m p → Allowed m q → Allowed m (core (.app A B f x) [p, q])
+  | id {A x y l p q r} : m = .paths → Allowed m p → Allowed m q → Allowed m r →
+      Allowed m (core (.id A x y l) [p, q, r])
 
-structure Domain (Γ : List Expr) (A : Expr) where
+abbrev Direct := Allowed .functions
+
+variable {m : Profile}
+
+structure Domain (m : Profile) (Γ : List Expr) (A : Expr) where
   level : Level
   levels : List Level
   proof : Proof
   formed : Forms Γ A level levels
-  direct : Direct proof
+  direct : Allowed m proof
 
-private def product {Γ A B} (a : Domain Γ A) (b : Domain (A :: Γ) B) :
-    Domain Γ (.pi A B) :=
-  let m := Ordinary.principal a.level b.level
-  ⟨m, a.levels ++ .max a.level b.level :: m :: b.levels,
-    core (.pi A B a.level b.level m) [a.proof, b.proof],
+private def product {Γ A B} (a : Domain m Γ A) (b : Domain m (A :: Γ) B) :
+    Domain m Γ (.pi A B) :=
+  let j := Ordinary.principal a.level b.level
+  ⟨j, a.levels ++ .max a.level b.level :: j :: b.levels,
+    core (.pi A B a.level b.level j) [a.proof, b.proof],
     .pi a.formed b.formed, .pi a.direct b.direct⟩
 
-private def extend (s : Scope) {A} (a : Domain s.types A) : Scope :=
+private def extend (s : Scope) {A} (a : Domain m s.types A) : Scope :=
   ⟨A :: s.types, core (.extend A a.level) [s.context, a.proof]⟩
 
-private def form (s : Scope) (ds : Direct s.context) (ty : Ty) (e : Expr) :
-    Except Diagnostic (Domain s.types e) :=
-  match ty, e with
-  | .univ .., .univ l => do
-    return ⟨.succ l, [.succ l], core (.universe l) [s.context], .univ, .univ ds⟩
-  | .ref t, .var n => do
-    match found : s.types[n]? with
-    | some (.univ l) =>
-      let p := core (.var n (.univ l)) [s.context]
-      return ⟨l, [l], core (.decode (.var n) l) [p], .var found, .decode (.var ds)⟩
-    | _ => throw ⟨t.span.start, "type formation: expected a variable declared in a universe"⟩
-  | .pi _ _ u v, .pi A B => do
-    let a ← form s ds u A
-    let b ← form (extend s a) (.extend ds a.direct) v B
-    return product a b
-  | _, _ => throw ⟨ty.span.start, "expected a resolved type"⟩
-
-structure Inferred (Γ : List Expr) (e : Expr) where
+structure Inferred (m : Profile) (Γ : List Expr) (e : Expr) where
   type : Expr
   proof : Proof
   typed : Has Γ e type
-  direct : Direct proof
+  direct : Allowed m proof
 
 /-- Infer each side from its own local occurrences. The first application
 returns the substituted type used to check the next argument. -/
-def inferLocal (s : Scope) (ds : Direct s.context) (tm : Term) (e : Expr) :
-    Except Diagnostic (Inferred s.types e) :=
+def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
+    Except Diagnostic (Inferred m s.types e) :=
   match tm, e with
   | .ref t, .var n => do
     match found : s.types[n]? with
@@ -86,16 +75,47 @@ def inferLocal (s : Scope) (ds : Direct s.context) (tm : Term) (e : Expr) :
     | _ => throw ⟨u.span.start, "application requires a function"⟩
   | _, _ => throw ⟨tm.span.start, "expected a resolved local term"⟩
 
-structure Evidence (Γ : List Expr) (A e : Expr) where
-  formation : Domain Γ A
+private def form (s : Scope) (ds : Allowed m s.context) (ty : Ty) (e : Expr) :
+    Except Diagnostic (Domain m s.types e) :=
+  match ty, e with
+  | .univ .., .univ l => do
+    return ⟨.succ l, [.succ l], core (.universe l) [s.context], .univ, .univ ds⟩
+  | .ref t, .var n => do
+    match found : s.types[n]? with
+    | some (.univ l) =>
+      let p := core (.var n (.univ l)) [s.context]
+      return ⟨l, [l], core (.decode (.var n) l) [p], .var found, .decode (.var ds)⟩
+    | _ => throw ⟨t.span.start, "type formation: expected a variable declared in a universe"⟩
+  | .pi _ _ u v, .pi A B => do
+    let a ← form s ds u A
+    let b ← form (extend s a) (.extend ds a.direct) v B
+    return product a b
+  | .id _ _ carrier x y _, .id A X Y => do
+    if enabled : m = .paths then
+      let a ← form s ds carrier A
+      let left ← inferLocal s ds x X
+      if hx : left.type = A then
+        let right ← inferLocal s ds y Y
+        if hy : right.type = A then
+          return ⟨a.level, a.levels ++ [a.level],
+            core (.id A X Y a.level) [a.proof, left.proof, right.proof],
+            .id a.formed (hx ▸ left.typed) (hy ▸ right.typed),
+            .id enabled a.direct left.direct right.direct⟩
+        else throw ⟨y.span.start, "identity formation: right endpoint type mismatch"⟩
+      else throw ⟨x.span.start, "identity formation: left endpoint type mismatch"⟩
+    else throw ⟨ty.span.start, "identity formation requires the paths profile"⟩
+  | _, _ => throw ⟨ty.span.start, "expected a resolved type"⟩
+
+structure Evidence (m : Profile) (Γ : List Expr) (A e : Expr) where
+  formation : Domain m Γ A
   proof : Proof
   typed : Has Γ e A
-  direct : Direct proof
+  direct : Allowed m proof
 
 /-- Traverse the two telescopes together, comparing raw scoped domains.
 The type of the final local expression must agree with the written result. -/
-def synthesize (s : Scope) (ds : Direct s.context) (result : Ty) (term : Term)
-    (bs : List Binding) (ty tm : Expr) : Except Diagnostic (Evidence s.types ty tm) :=
+def synthesize (s : Scope) (ds : Allowed m s.context) (result : Ty) (term : Term)
+    (bs : List Binding) (ty tm : Expr) : Except Diagnostic (Evidence m s.types ty tm) :=
   match bs, ty, tm with
   | [], A, e => do
     let a ← form s ds result A

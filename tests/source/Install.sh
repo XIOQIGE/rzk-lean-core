@@ -18,7 +18,7 @@ lake --wfail build rzk-check
 mkdir -p "$scratch"/{bin,home,client}
 install -m 755 .lake/build/bin/rzk-check "$scratch/bin/rzk-check"
 cp -R tests/source/finality "$scratch/client/"
-cp tests/source/{identity,renamed,wrong-body,trailing}.rzk "$scratch/client/"
+cp tests/source/{identity,renamed,wrong-body,trailing,endpoints}.rzk "$scratch/client/"
 test -z "$(git status --porcelain)"
 
 bash tests/source/Project.sh "$scratch/bin/rzk-check"
@@ -43,6 +43,21 @@ expect() {
     grep -F -- "$text" err
   fi
 }
+
+# Identity formation checks both endpoints without changing older profiles.
+expect 0 'checked first (G0.3, i=0, height=3)' --level 0 --height 3 --paths endpoints.rzk
+expect 0 'checked first (G0.3, i=1, height=3)' --level 1 --height 3 --paths endpoints.rzk
+expect 1 'universe bound' --level 1 --height 2 --paths endpoints.rzk
+sed 's/Id A a x/Id A a y/g' endpoints.rzk >right.rzk
+sed 's/Id A a x/Id A y x/g' endpoints.rzk >left.rzk
+expect 1 'byte 116: identity formation: right endpoint type mismatch' --paths right.rzk
+expect 1 'byte 114: identity formation: left endpoint type mismatch' --paths left.rzk
+expect 1 'byte 53: expected identifier' --functions endpoints.rzk
+expect 1 'byte 53: expected identifier' endpoints.rzk
+expect 2 'usage:' --functions --paths endpoints.rzk
+expect 2 'usage:' --paths --project endpoints.rzk
+expect 2 'usage:' --paths
+expect 2 'missing.rzk: I/O error' --paths missing.rzk
 
 # Composition requires explicit function mode. Keep both older modes separate.
 expect 0 'checked comp (G0.2, i=0, height=3)' --level 0 --height 3 --functions finality/comp.rzk
