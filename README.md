@@ -649,9 +649,46 @@ forward and transports the whole call with its original method proof.
 The [regression](tests/source/MethodBeta.lean) checks both formation
 proofs independently and rejects the first in place of the second.
 
-The extra local binder remains. Ordered `ind-path` references in proof
-and conversion, finality with explicit FunExt, concrete validity and
-Lean transfer remain open.
+The single-file examples still have an extra local binder. The next
+operation instantiates it in the certificate under the six outer binders.
+
+## Substitute a checked earlier declaration
+
+[`NamedSubstitution.extract`](RzkSource/Functions/NamedSubstitution.lean)
+selects a lambda from a certificate by depth. For the two examples use
+depth six and the key and value of the earlier `indPath` declaration.
+`NamedSubstitution.check` replays the substitution at the supplied
+limits and history. The four premises include formation of the domain
+and codomain, typing of the open body and weakening of the exact
+closed earlier judgment into the outer context.
+
+* `letTerm` checks the substituted term at the substituted type. The
+  proof ledger must contain just the earlier reference.
+* `piBeta` checks equality from the application to this same term at
+  this same type. Here the reference must occur only in conversion.
+  Both runs reject extra assumptions or other dependencies.
+
+`check_iff` specifies both original kernel runs. `sound` requires a
+derivation of the earlier judgment, and `closed_sound` discharges it
+from an assumption-free ordered run at the declaration key's bounds.
+[`ContextReplay.footprint_agrees`](RzkSource/Functions/ContextReplay.lean)
+proves exact agreement with kernel replay for every history, flag,
+goal and proof. Reusing a shared context preserves repeated uses in
+order, including any external assumptions.
+
+```sh
+bash tests/source/FunctionSwap.sh
+```
+
+The [native controls](tests/source/NamedSubstitution.lean) include a
+type depending on the binder, a changed earlier judgment at the same
+key, and a valid proof in the wrong child slot. At level zero and
+height three the `concat` and `ap` results match the historical terms
+and identity returns in the six-variable context, using a local key
+for `indPath`. This API checks the selected substitution. The installed
+project reader still needs to resolve the import and check the full
+enclosing declarations and their histories. Finality with explicit
+FunExt, concrete validity and Lean transfer remain open.
 
 ## Read one annotated declaration
 
