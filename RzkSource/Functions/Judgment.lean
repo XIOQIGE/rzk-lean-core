@@ -5,9 +5,9 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. The paths profile (G0.15) also
+imports. Both profiles allow nested products. The paths profile (G0.16) also
 admits local type-valued abstraction, identity formation and encoding,
-same-universe dependent product codes,
+same-universe dependent product and sum codes,
 local family decoding, reflexivity and based elimination with a named
 local carrier and motive. Result checking permits one typed β step or the two
 steps of a local motive applied to a variable and a fixed argument.
@@ -27,6 +27,7 @@ inductive Profile where
 
 inductive Term where
   | piCode (left keyword name : Token) (domain body : Term) (right : Token)
+  | sigmaCode (left keyword name : Token) (domain body : Term) (right : Token)
   | family (left keyword name : Token) (domain body : Term) (right : Token)
   | based (left keyword carrier : Token) (start : Term) (motive : Token)
       (method endpoint path : Term) (right : Token)
@@ -37,7 +38,7 @@ inductive Term where
   deriving Repr, DecidableEq
 
 def Term.span : Term → Span
-  | .piCode l _ _ _ _ r | .family l _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
+  | .piCode l _ _ _ _ r | .sigmaCode l _ _ _ _ r | .family l _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .based l _ _ _ _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .idCode l _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .refl l _ _ r => ⟨l.span.start, r.span.stop⟩
@@ -86,6 +87,9 @@ inductive TermAt : List String → Term → Expr → Prop where
   | piCode {Γ l k name a b r A B} :
       name.text ∉ Γ → TermAt Γ a A → TermAt (name.text :: Γ) b B →
       TermAt Γ (.piCode l k name a b r) (.pi A B)
+  | sigmaCode {Γ l k name a b r A B} :
+      name.text ∉ Γ → TermAt Γ a A → TermAt (name.text :: Γ) b B →
+      TermAt Γ (.sigmaCode l k name a b r) (.sigma A B)
   | family {Γ l k name a b r A B} :
       name.text ∉ Γ → TermAt Γ a A → TermAt (name.text :: Γ) b B →
       TermAt Γ (.family l k name a b r) (.lam A B)
@@ -137,6 +141,8 @@ inductive Has : List Expr → Expr → Expr → Prop where
       Has Γ (.idElim (.var n) a (openMotive c) d y p) (.app (.app (.var c) y) p)
   | piCode {Γ A B l} : Has Γ A (.univ l) → Has (A :: Γ) B (.univ l) →
       Has Γ (.pi A B) (.univ l)
+  | sigmaCode {Γ A B l} : Has Γ A (.univ l) → Has (A :: Γ) B (.univ l) →
+      Has Γ (.sigma A B) (.univ l)
   | idCode {Γ n l x y} : Γ[n]? = some (.univ l) → Has Γ x (.var n) → Has Γ y (.var n) →
       Has Γ (.id (.var n) x y) (.univ l)
   | refl {Γ x n l} : Has Γ x (.var n) → Γ[n]? = some (.univ l) →
@@ -155,6 +161,9 @@ theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
   | piCode _ _ ih _ =>
     cases b with
     | piCode domain _ => exact ih domain
+  | sigmaCode _ _ ih _ =>
+    cases b with
+    | sigmaCode domain _ => exact ih domain
   | idCode found _ _ _ _ =>
     cases b with
     | idCode other _ _ =>
@@ -184,6 +193,18 @@ theorem Has.piCode_iff {Γ A B T} :
     | piCode a b => exact ⟨_, a, b, rfl⟩
   · rintro ⟨_, a, b, rfl⟩
     exact .piCode a b
+
+/-- The two codes must be in the same universe. Only the second
+premise sees the newly bound point. -/
+theorem Has.sigmaCode_iff {Γ A B T} :
+    Has Γ (.sigma A B) T ↔
+      ∃ l, Has Γ A (.univ l) ∧ Has (A :: Γ) B (.univ l) ∧ T = .univ l := by
+  constructor
+  · intro h
+    cases h with
+    | sigmaCode a b => exact ⟨_, a, b, rfl⟩
+  · rintro ⟨_, a, b, rfl⟩
+    exact .sigmaCode a b
 
 /-- A local identity code has exactly the universe of its carrier.
 Both endpoints must inhabit that same carrier before encoding. -/
@@ -239,6 +260,9 @@ inductive Forms : List Expr → Expr → Level → List Level → Prop where
   | pi {Γ A B l k ls ks} : Forms Γ A l ls → Forms (A :: Γ) B k ks →
       Forms Γ (.pi A B) (Ordinary.principal l k)
         (ls ++ .max l k :: Ordinary.principal l k :: ks)
+  | sigma {Γ A B l k ls ks} : Forms Γ A l ls → Forms (A :: Γ) B k ks →
+      Forms Γ (.sigma A B) (Ordinary.principal l k)
+        (ls ++ .max l k :: Ordinary.principal l k :: ks)
   | id {Γ A x y l ls} : Forms Γ A l ls → Has Γ x A → Has Γ y A →
       Forms Γ (.id A x y) l (ls ++ [l])
 
@@ -246,7 +270,7 @@ inductive Forms : List Expr → Expr → Level → List Level → Prop where
 of the same expression in type position. -/
 def codeLevels (A : Expr) (l : Level) : List Level :=
   match A with
-  | .pi D C => codeLevels D l ++ .max l l :: l :: codeLevels C l
+  | .pi D C | .sigma D C => codeLevels D l ++ .max l l :: l :: codeLevels C l
   | .id .. => [l, l]
   | _ => [l]
 
@@ -263,6 +287,9 @@ theorem Has.code_formed {Γ A l} (h : Has Γ A (.univ l)) :
   | piCode _ _ ihA ihB =>
     cases e
     simpa [codeLevels, Ordinary.principal] using Forms.pi (ihA rfl) (ihB rfl)
+  | sigmaCode _ _ ihA ihB =>
+    cases e
+    simpa [codeLevels, Ordinary.principal] using Forms.sigma (ihA rfl) (ihB rfl)
   | idCode found a b _ _ =>
     cases e
     exact Forms.id (.var found) a b
@@ -483,6 +510,12 @@ theorem Forms.unique {Γ A l k ls ks} (a : Forms Γ A l ls) (b : Forms Γ A k ks
       obtain ⟨rfl, rfl⟩ := ihA a
       obtain ⟨rfl, rfl⟩ := ihB b
       exact ⟨rfl, rfl⟩
+  | sigma _ _ ihA ihB =>
+    cases b with
+    | sigma a b =>
+      obtain ⟨rfl, rfl⟩ := ihA a
+      obtain ⟨rfl, rfl⟩ := ihB b
+      exact ⟨rfl, rfl⟩
   | id _ _ _ ih =>
     cases b with
     | id h _ _ =>
@@ -493,6 +526,13 @@ theorem Forms.unique {Γ A l k ls ks} (a : Forms Γ A l ls) (b : Forms Γ A k ks
 declared result of its enclosing definition is just a universe. -/
 theorem Has.piCode_inventory {Γ A B l j levels}
     (code : Has Γ (.pi A B) (.univ l)) (formed : Forms Γ (.pi A B) j levels) :
+    j = l ∧ levels = codeLevels A l ++ .max l l :: l :: codeLevels B l := by
+  simpa only [codeLevels] using formed.unique code.code_formed
+
+/-- The inventory of the encoded sum is determined even if the
+declared result of its enclosing definition is just a universe. -/
+theorem Has.sigmaCode_inventory {Γ A B l j levels}
+    (code : Has Γ (.sigma A B) (.univ l)) (formed : Forms Γ (.sigma A B) j levels) :
     j = l ∧ levels = codeLevels A l ++ .max l l :: l :: codeLevels B l := by
   simpa only [codeLevels] using formed.unique code.code_formed
 

@@ -1,6 +1,6 @@
 import RzkSource.Functions.PathProject
 
-/-! Source correspondence for G0.15, from the three byte arrays read
+/-! Source correspondence for G0.16, from the three byte arrays read
 by the driver. No caller-provided certificate or source name is needed. -/
 
 namespace RzkSource.Functions.PathProject

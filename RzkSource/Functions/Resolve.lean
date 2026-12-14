@@ -21,6 +21,12 @@ private def resolveTerm (names : List String) (term : Term) :
       let b ← resolveTerm (name.text :: names) body
       return ⟨.pi A.val b.val, .piCode fresh A.property b.property⟩
     else throw ⟨name.span.start, s!"duplicate binder '{name.text}'"⟩
+  | .sigmaCode _ _ name domain body _ => do
+    if fresh : name.text ∉ names then
+      let A ← resolveTerm names domain
+      let b ← resolveTerm (name.text :: names) body
+      return ⟨.sigma A.val b.val, .sigmaCode fresh A.property b.property⟩
+    else throw ⟨name.span.start, s!"duplicate binder '{name.text}'"⟩
   | .family _ _ name domain body _ => do
     if fresh : name.text ∉ names then
       let A ← resolveTerm names domain
@@ -107,6 +113,9 @@ private theorem noClosedTerm {t e} (h : TermAt [] t e) : False := by
   | piCode _ _ _ _ _ _ ih _ =>
     cases h with
     | piCode _ domain _ => exact ih domain
+  | sigmaCode _ _ _ _ _ _ ih _ =>
+    cases h with
+    | sigmaCode _ domain _ => exact ih domain
   | family _ _ _ _ _ _ ih _ =>
     cases h with
     | family _ domain _ => exact ih domain
