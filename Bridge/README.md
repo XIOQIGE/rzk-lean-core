@@ -1046,8 +1046,33 @@ face and recover the entire prescribed value.
 
 Run `lake env lean -DwarningAsError=true tests/EvaluateRestriction.lean`
 from `Bridge`. This partial interpretation supports the stated variable,
-face and recursor fragment. It adds no certificate acceptance. The
-next comparison for [#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703)
-is the raw coercion of the newest variable in the extended telescope
-and its boundary conversion with the weakened recursor. The general
-induction and concrete model remain open.
+face and recursor fragment. It adds no certificate acceptance.
+
+## Generic coercion and its boundary conversion
+
+[IntervalCoercion](RzkBridge/IntervalCoercion.lean) proves the two
+remaining bounded judgments from the [interval probe](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1402#issuecomment-7688134094).
+In the context extended by `z : T`, the kernel derives the typing of
+the generic forgetting term (`czd`) and its conversion to the weakened
+recursor on the face (`czbd`). These are derivations at the verification
+limits. This work adds no parser or certificate case.
+
+For the selected hierarchy of height three, `evaluated` computes
+the table used for the extension. Lookup reads the generic section
+and pulls older variables back along the projection. The partial
+evaluator recognizes the displayed inclusion and newest variable.
+It computes the chosen forgetful map and gives a section of the
+weakened ambient type. The recursor evaluator on the face first
+inverts one weakening, checking the round trip to exclude capture.
+
+The equation `substitute` computes the value after substituting any
+decoded term for z. Both evaluations commute with further tests.
+On every test that projects into the face, `boundary_test` identifies
+their results. The regression pulls the generic term back over both
+endpoints with distinct assigned values. It requires no section over
+the entire interval.
+
+Run `lake env lean -DwarningAsError=true tests/IntervalCoercion.lean`
+from `Bridge`. These comparisons cover the specified terms and tests.
+Coherence for general syntax and concrete model soundness remain open
+in [#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703).
