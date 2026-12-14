@@ -6,6 +6,7 @@ import Semantics.DependentValidity
 import Semantics.SectionValues
 import Semantics.Examples.DependentTypes
 import Semantics.Soundness
+import Semantics.FinalitySection
 import Semantics.HeightComparison
 import Semantics.HistoryHeight
 import Semantics.LowerCoherence
