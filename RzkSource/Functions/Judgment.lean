@@ -5,12 +5,13 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. The paths profile (G0.11) also
+imports. Both profiles allow nested products. The paths profile (G0.12) also
 admits local type-valued abstraction, identity formation and encoding,
 local family decoding, reflexivity and based elimination with a named
 local carrier and motive. Result checking permits one typed β step or the two
 steps of a local motive applied to a variable and a fixed argument.
-A final application can use this motive comparison for its method.
+A method application can use this comparison and then take further
+arguments that synthesize at the exact substituted domains.
 -/
 
 namespace RzkSource.Functions
@@ -349,6 +350,46 @@ theorem Checks.method_iff {Γ g n D E b d A C} :
   · rintro (h | ⟨_, f, t, eq⟩)
     · exact .same h
     · exact .method rfl f t eq
+
+/-- Start at a checked method with a residual product. All later
+arguments synthesize directly. This relation has no conversion rule. -/
+inductive Continued (m : Profile) (Γ : List Expr) : Expr → Expr → Prop where
+  | method {g n D E b d A C} : m = .paths →
+      Checks m Γ (.app (.app (.app g (.var n)) (.lam D (.lam E b))) d) (.pi A C) →
+      Continued m Γ (.app (.app (.app g (.var n)) (.lam D (.lam E b))) d) (.pi A C)
+  | app {A B f x} : Continued m Γ f (.pi A B) → Has Γ x A →
+      Continued m Γ (.app f x) (B.substTerm [] (.single x))
+
+/-- Continuing an exact application cannot change its inferred type. -/
+theorem Continued.compatible {m Γ t A B} (h : Continued m Γ t A) (b : Has Γ t B) :
+    A = B := by
+  induction h generalizing B with
+  | method _ checked =>
+    cases checked with
+    | same a => exact a.unique b
+    | method _ f _ eq =>
+      cases b with
+      | app g _ =>
+        obtain ⟨_, rfl⟩ := Expr.pi.inj (f.unique g)
+        exact eq.symm
+  | app _ _ ih =>
+    cases b with
+    | app g _ =>
+      obtain ⟨_, rfl⟩ := Expr.pi.inj (ih g)
+      rfl
+
+/-- Preserve the original result and method comparisons independently
+of continuing a call under the outer declaration lambdas. -/
+inductive BodyChecks (m : Profile) : List Expr → Expr → Expr → Prop where
+  | checked {Γ t A} : Checks m Γ t A → BodyChecks m Γ t A
+  | continued {Γ t A} : m = .paths → Continued m Γ t A → BodyChecks m Γ t A
+  | lam {Γ A t B} : BodyChecks m (A :: Γ) t B → BodyChecks m Γ (.lam A t) (.pi A B)
+
+theorem BodyChecks.functions {Γ t T} (h : BodyChecks .functions Γ t T) : Has Γ t T := by
+  induction h with
+  | checked c => exact c.functions
+  | continued h => cases h
+  | lam _ ih => exact .lam ih
 
 /-- The entire applied term must synthesize the universe used to
 decode it. A partially applied function is insufficient. -/

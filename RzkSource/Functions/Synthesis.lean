@@ -328,7 +328,7 @@ def motiveCertificate (D E b : Expr) (n : Nat) (p t : Expr) (j r k l : Level)
   transportCode lhs rhs t l written reduced step value
 
 /-- Below declaration lambdas a conversion can occur at the result
-or on the argument spine, with each function proof kept direct.
+or in a method position. Subsequent argument proofs are direct.
 In particular none of the β premises may themselves invoke conversion. -/
 inductive ResultProof (m : Profile) : Proof → Prop where
   | same {p} : Allowed m p → ResultProof m p
@@ -344,6 +344,8 @@ inductive ResultProof (m : Profile) : Proof → Prop where
   | method {g D E b n d B p q} : m = .paths → Allowed m p → ResultProof m q →
       ResultProof m (core (.app (atStart (.lam D (.lam E b)) n) B
         (.app (.app g (.var n)) (.lam D (.lam E b))) d) [p, q])
+  | app {A B f x p q} : m = .paths → ResultProof m p → Allowed m q →
+      ResultProof m (core (.app A B f x) [p, q])
 
 theorem ResultProof.functions {p} (h : ResultProof .functions p) : Direct p := by
   induction h with
@@ -352,11 +354,13 @@ theorem ResultProof.functions {p} (h : ResultProof .functions p) : Direct p := b
   | beta h => cases h
   | motive h => cases h
   | method h => cases h
+  | app h => cases h
 
-structure Evidence (m : Profile) (Γ : List Expr) (A e : Expr) where
+structure Evidence (m : Profile) (Γ : List Expr) (A e : Expr)
+    (judges : Profile → List Expr → Expr → Expr → Prop := Checks) where
   formation : Domain m Γ A
   proof : Proof
-  typed : Checks m Γ e A
+  typed : judges m Γ e A
   direct : ResultProof m proof
 
 /-- Shared typed conversion for a written result and for a method whose
@@ -435,20 +439,27 @@ private def checkResult (s : Scope) (ds : Allowed m s.context) (ty : Ty)
     else throw mismatch
   | _, _ => throw mismatch
 
+private structure Call (m : Profile) (Γ : List Expr) (e : Expr) where
+  type : Expr
+  proof : Proof
+  typed : Continued m Γ e type
+  direct : ResultProof m proof
+
 /-- The function and method each synthesize independently. Recover the
 expected domain from the function. Its motive and start must be the
-ones actually supplied, and its residual product must match literally. -/
+ones actually supplied. Return the actual residual product. -/
 private def checkMethod (s : Scope) (ds : Allowed m s.context) (enabled : m = .paths)
-    (fn point family dom inner dep body arg : Term) (g D E b d A C : Expr) (n : Nat)
-    (a : Domain m s.types (.pi A C)) (err : Diagnostic) :
-    Except Diagnostic (Evidence m s.types (.pi A C)
+    (fn point family dom inner dep body arg : Term) (g D E b d : Expr) (n : Nat)
+    (err : Diagnostic) :
+    Except Diagnostic (Call m s.types
       (.app (.app (.app g (.var n)) (.lam D (.lam E b))) d)) := do
   let M := Expr.lam D (.lam E b)
   let f ← inferLocal s ds fn (.app (.app g (.var n)) M)
   let value ← inferLocal s ds arg d
   let .pi _ B := f.type | throw err
   let hf ← f.expect (.pi (atStart M n) B) err
-  if result : B.substTerm [] (.single d) = .pi A C then
+  match result : B.substTerm [] (.single d) with
+  | .pi A C =>
     let motive ← inferLocal s ds family M
     let x ← inferVar s ds point.span.start n
     let r ← inferRefl s ds enabled point.span.start x
@@ -457,30 +468,57 @@ private def checkMethod (s : Scope) (ds : Allowed m s.context) (enabled : m = .p
     let ⟨domain, _⟩ ← code.asDomain family.span.start
     let method ← checkMotive s ds enabled dom inner dep body point.span.start point.span.start
       arg.span.start value r D E b n domain
-    return ⟨a, core (.app (atStart M n) B (.app (.app g (.var n)) M) d) [f.proof, method.proof],
-      .method enabled (hf.down ▸ f.typed) method.typed result,
+    return ⟨.pi A C, core (.app (atStart M n) B (.app (.app g (.var n)) M) d) [f.proof, method.proof],
+      .method enabled (.method enabled (hf.down ▸ f.typed) method.typed result),
       .method enabled f.direct method.direct⟩
-  else throw err
+  | _ => throw err
+
+/-- Locate the first failed application, then continue it with direct
+arguments only. Never search for a different method if that check fails. -/
+private def continueCall (s : Scope) (ds : Allowed m s.context) (enabled : m = .paths)
+    (err : Diagnostic) (tm : Term) (e : Expr) : Except Diagnostic (Call m s.types e) :=
+  match tm, e with
+  | .app _ u v _, .app f x => do
+    match inferLocal s ds u f with
+    | .ok _ =>
+      match u, hf : f with
+      | .app _ (.app _ _ point _) (family@(.family _ _ _ dom
+          (inner@(.family _ _ _ dep body _)) _)) _,
+          .app (.app g (.var n)) (.lam D (.lam E b)) =>
+        let r ← checkMethod s ds enabled u point family dom inner dep body v g D E b x n err
+        return hf.symm ▸ r
+      | _, _ => throw err
+    | .error _ =>
+      let fn ← continueCall s ds enabled err u f
+      match h : fn.type with
+      | .pi A B =>
+        let arg ← inferLocal s ds v x
+        let eq ← arg.expect A ⟨v.span.start, "application argument type mismatch"⟩
+        return ⟨B.substTerm [] (.single x), core (.app A B f x) [fn.proof, arg.proof],
+          .app (h ▸ fn.typed) (eq.down ▸ arg.typed), .app enabled fn.direct arg.direct⟩
+      | _ => throw ⟨u.span.start, "application requires a function"⟩
+  | _, _ => throw err
+termination_by structural tm
 
 private def checkLeaf (s : Scope) (ds : Allowed m s.context) (result : Ty) (term : Term)
-    (A e : Expr) (a : Domain m s.types A) : Except Diagnostic (Evidence m s.types A e) := do
+    (A e : Expr) (a : Domain m s.types A) :
+    Except Diagnostic (Evidence m s.types A e BodyChecks) := do
   match inferLocal s ds term e with
-  | .ok r => checkResult s ds result term.span.start r A a
+  | .ok r =>
+    let out ← checkResult s ds result term.span.start r A a
+    return ⟨a, out.proof, .checked out.typed, out.direct⟩
   | .error err =>
     if enabled : m = .paths then
-      match term, he : e, hA : A with
-      | .app _ (fn@(.app _ (.app _ _ point _) (family@(.family _ _ _ dom
-          (inner@(.family _ _ _ dep body _)) _)) _)) arg _,
-          .app (.app (.app g (.var n)) (.lam D (.lam E b))) d, .pi U C =>
-        let r ← checkMethod s ds enabled fn point family dom inner dep body arg g D E b d U C n (hA ▸ a) err
-        return ⟨a, r.proof, he.symm ▸ hA.symm ▸ r.typed, r.direct⟩
-      | _, _, _ => throw err
+      let call ← continueCall s ds enabled err term e
+      if h : call.type = A then
+        return ⟨a, call.proof, .continued enabled (h ▸ call.typed), call.direct⟩
+      else throw ⟨result.span.start, "application result differs from the declared type"⟩
     else throw err
 
 /-- Traverse the two telescopes together, comparing raw scoped domains.
 At the leaf, check the inferred type against the original written result. -/
 def synthesize (s : Scope) (ds : Allowed m s.context) (result : Ty) (term : Term)
-    (bs : List Binding) (ty tm : Expr) : Except Diagnostic (Evidence m s.types ty tm) :=
+    (bs : List Binding) (ty tm : Expr) : Except Diagnostic (Evidence m s.types ty tm BodyChecks) :=
   match bs, ty, tm with
   | [], A, e => do
     let a ← form s ds result A
