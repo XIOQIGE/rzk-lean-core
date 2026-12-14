@@ -244,9 +244,6 @@ private def callChecks : IO Unit := do
   let result := "application result differs from the declared type"
   reject (src.replace "]]] z) q)" "]]] y) [refl y])") result 204
   let _ ← accept ((bad " p) y) [refl y])").replace "]]] z) q)" "]]] y) [refl y])").toUTF8
-  -- Even the mathematically expected reduced result is outside this check.
-  reject (src.replace "(([λ (z1:A), [λ (q1:[Id A y z1]), [Id A x z1]]] z) q)"
-    "[Id A x z]") result 204
   reject src "type scope or universe bound failed" r.decl.level.span.start 1 2
   let .error _ := parseProfile .functions src.toUTF8 | throw (IO.userError "leaked into functions")
   let .error _ := RzkSource.parse src.toUTF8 | throw (IO.userError "leaked into legacy")
@@ -272,7 +269,66 @@ private def callChecks : IO Unit := do
     check (.hasType Γ (.var 2) (.id (.var 6) (.var 5) (.var 4))) alt && !check goal wrong)
     "accepted the valid proof of p in the slot of q"
 
+private def returnChecks : IO Unit := do
+  let src ← IO.FS.readFile "tests/source/finality/concat-result.rzk"
+  let r ← accept src.toUTF8
+  let higher ← accept (src.replace "ind" "elim").toUTF8 1
+  require (r.claim == higher.claim) "changing the consumer name changed the returned type"
+  let ap ← IO.FS.readFile "tests/source/finality/ap-result.rzk"
+  let mapped ← accept ap.toUTF8
+  let old ← accept (← IO.FS.readBinFile "tests/source/finality/ap-call.rzk")
+  require (mapped.claim.body == old.claim.body && mapped.claim.type != old.claim.type)
+    "the return conversion changed the application"
+  let mismatch := "application result differs from the declared type"
+  -- Even another well-typed family on the same path domain cannot
+  -- take over the return conversion from an earlier checked method.
+  let extra ← IO.FS.readFile "tests/source/finality/second-family.rzk"
+  let _ ← accept extra.toUTF8
+  reject (extra.replace "(([λ (u:A), [λ (r:[Id A x u]), [Id A u u]]] z) q)"
+    "[Id A z z]") mismatch 228
+  reject (src.replace "[Id A x z]" "[Id A z x]") mismatch 206
+  reject (src.replace "[Id A x z]" "[Id A x y]") mismatch 206
+  reject (ap.replace "[Id B (f x) (f y)]" "[Id B (f y) (f x)]") mismatch 203
+  -- For a constant family both applications reduce to the same identity.
+  -- Still require the actual endpoint and path in the inferred application.
+  let fixed := (src.replace "[Id A x z1]" "[Id A x y]").replace "[Id A x z]" "[Id A x y]"
+  let _ ← accept fixed.toUTF8
+  reject (fixed.replace "((C v) s)" "((C a) [refl a])") mismatch
+    (206 + "((C a) [refl a])".utf8ByteSize - "((C v) s)".utf8ByteSize)
+  reject src "type scope or universe bound failed" r.decl.level.span.start 1 2
+  let .error _ := parseProfile .functions src.toUTF8 | throw (IO.userError "leaked into functions")
+  let .error _ := RzkSource.parse src.toUTF8 | throw (IO.userError "leaked into legacy")
+
+  let .lam A (.lam X (.lam Y (.lam Z (.lam P (.lam Q (.lam I t)))))) := r.claim.body
+    | throw (IO.userError "missing binders")
+  let Γ := [A, X, Y, Z, P, Q, I].foldl Context.withTerm ⟨[], [], []⟩
+  let .app (.app (.app (.app _ M) _) z) q := t | throw (IO.userError "missing call")
+  let .step (.core (.conversion (.transport e lhs rhs l))) (.cons call (.cons eq .nil)) := leaf r.bodyProof
+    | throw (IO.userError "missing return transport")
+  let .step (.core (.conversion (.codeCongr a b k))) (.cons left (.cons right (.cons chain .nil))) := eq
+    | throw (IO.userError "missing forward code congruence")
+  let .step (.core (.conversion (.termTrans ..))) (.cons liftStep (.cons last .nil)) := chain
+    | throw (IO.userError "missing comparison chain")
+  let .step (.core (.conversion (.appCongr ..))) (.cons first (.cons _ .nil)) := liftStep
+    | throw (IO.userError "missing lifted step")
+  let .step (.core (.conversion (.piBeta ..))) _ := first | throw (IO.userError "missing first step")
+  let .step (.core (.conversion (.piBeta ..))) _ := last | throw (IO.userError "missing second step")
+  let .step (.core (.app ..)) (.cons fn (.cons _ .nil)) := call | throw (IO.userError "missing path")
+  let .step (.core (.app ..)) (.cons slot (.cons _ .nil)) := fn | throw (IO.userError "missing endpoint")
+  let .step (.core (.app ..)) (.cons _ (.cons (.step (.core (.conversion (.transport ..))) _) .nil)) := slot
+    | throw (IO.userError "missing method transport")
+  require (decide (e = t ∧ lhs = .app (.app M z) q ∧ rhs = .id (.var 6) (.var 5) (.var 3) ∧
+    l = i ∧ a = lhs ∧ b = rhs ∧ k = i)) "incorrect return comparison"
+  let check := ContextReplay.check (RzkSource.limits 0 3)
+  let goal := Judgment.hasType Γ e rhs
+  let wrongEq := Proof.node (.core (.conversion (.codeCongr a b k))) [left, left, chain]
+  let forged := Proof.node (.core (.conversion (.transport e lhs rhs l))) [call, wrongEq]
+  require (check goal (leaf r.bodyProof) && check (.isType Γ lhs l) left &&
+    check (.isType Γ rhs l) right && !check goal forged)
+    "accepted the raw formation proof in the slot of the written identity"
+
 def main : IO Unit := do
+  returnChecks
   callChecks
   contextChecks
   slotChecks
@@ -285,4 +341,4 @@ def main : IO Unit := do
   checkMethod "tests/source/finality/ap-method.rzk" "apMethod"
     [u, u, .var 1, .var 2, .pi (.var 3) (.var 3), .id (.var 4) (.var 2) (.var 1)]
     (.id (.var 5) point point) (.refl (.app (.var 1) (.var 3)))
-  IO.println "Continued applications, context replay, method argument, motive application congruence, method beta transport, dependent result, exact result and one-step rejection controls passed"
+  IO.println "Return conversion, continued applications, context replay, method argument, motive application congruence, method beta transport, dependent result, exact result and one-step rejection controls passed"

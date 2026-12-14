@@ -621,10 +621,37 @@ of p separately and rejects it under the unchanged final application to q.
 
 The two examples use the original six arguments under the additional
 local binder. Their written results retain the unreduced motive applied
-to the endpoint and path. Changing the written result to the reduced
-identity type still fails. Return conversion, ordered `ind-path`
-references in both channels, finality with FunExt, concrete validity
-and Lean transfer remain open.
+to the endpoint and path.
+
+## Check the written identity at the return
+
+```sh
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/concat-result.rzk
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/ap-result.rzk
+```
+
+G0.13 first tries the exact result. In these two calls the inferred
+result is the supplied family applied to the actual endpoint variable
+and path. The written types are `[Id A x z]` and `[Id B (f x) (f y)]`.
+[`BodyChecks.returned`](RzkSource/Functions/Judgment.lean) requires this
+exact application and a literal identity after both substitutions.
+`MethodAt` ties the family to the method immediately before those
+two arguments. Its second domain must be the path from the supplied
+start to the fresh endpoint. A [longer call](tests/source/finality/second-family.rzk)
+can keep its exact result but cannot switch to another family for
+this conversion. Changing the inferred arguments fails even for a
+constant family.
+
+The [certificate](RzkSource/Functions/Synthesis.lean) uses the same
+two product β steps as the method. Application congruence keeps the
+path fixed under the first step. At the return, code congruence goes
+forward and transports the whole call with its original method proof.
+The [regression](tests/source/MethodBeta.lean) checks both formation
+proofs independently and rejects the first in place of the second.
+
+The extra local binder remains. Ordered `ind-path` references in proof
+and conversion, finality with explicit FunExt, concrete validity and
+Lean transfer remain open.
 
 ## Read one annotated declaration
 

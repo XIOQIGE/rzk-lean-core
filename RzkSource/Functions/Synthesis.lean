@@ -308,8 +308,8 @@ def betaCertificate (D b x t : Expr) (j l : Level)
 
 /-- Use the first β equality under the unchanged argument p. The second
 β is checked at the substituted domain, with its own formation proof. -/
-def motiveCertificate (D E b : Expr) (n : Nat) (p t : Expr) (j r k l : Level)
-    (dom cod inner point specialized univProof body arg written value : Proof) : Proof :=
+private def motiveStep (D E b : Expr) (n : Nat) (p : Expr) (j r k l : Level)
+    (dom cod inner point specialized univProof body arg : Proof) : Proof :=
   let x := Expr.var n
   let F := E.substTerm [] (.single x)
   let c := b.substTerm [] (TermSubst.single x).lift
@@ -323,9 +323,29 @@ def motiveCertificate (D E b : Expr) (n : Nat) (p t : Expr) (j r k l : Level)
   let lifted := core (.conversion (.appCongr F (.univ l) f g p)) [first, arg]
   let kids := [specialized, univProof, body, arg]
   let last := core (.conversion (.piBeta F (.univ l) c p k l.succ)) kids
-  let step := core (.conversion (.termTrans lhs mid rhs (.univ l))) [lifted, last]
+  core (.conversion (.termTrans lhs mid rhs (.univ l))) [lifted, last]
+
+/-- A method needs the reverse direction of the two-step comparison. -/
+def motiveCertificate (D E b : Expr) (n : Nat) (p t : Expr) (j r k l : Level)
+    (dom cod inner point specialized univProof body arg written value : Proof) : Proof :=
+  let lhs := Expr.app (.app (.lam D (.lam E b)) (.var n)) p
+  let F := E.substTerm [] (.single (.var n))
+  let c := b.substTerm [] (TermSubst.single (.var n)).lift
+  let rhs := c.substTerm [] (.single p)
+  let kids := [specialized, univProof, body, arg]
+  let step := motiveStep D E b n p j r k l dom cod inner point specialized univProof body arg
   let reduced := core (.decode rhs l) [Proof.node (.letTerm F (.univ l) c p k l.succ) kids]
   transportCode lhs rhs t l written reduced step value
+
+/-- At the return, transport the complete application forward. Both
+formation proofs come from the original checked expressions. -/
+def returnCertificate (D E b : Expr) (n : Nat) (p t : Expr) (j r k l : Level)
+    (dom cod inner point specialized univProof body arg raw written value : Proof) : Proof :=
+  let lhs := Expr.app (.app (.lam D (.lam E b)) (.var n)) p
+  let rhs := (b.substTerm [] (TermSubst.single (.var n)).lift).substTerm [] (.single p)
+  let step := motiveStep D E b n p j r k l dom cod inner point specialized univProof body arg
+  let eq := core (.conversion (.codeCongr lhs rhs l)) [raw, written, step]
+  core (.conversion (.transport t lhs rhs l)) [value, eq]
 
 /-- Below declaration lambdas a conversion can occur at the result
 or in a method position. Subsequent argument proofs are direct.
@@ -341,6 +361,10 @@ inductive ResultProof (m : Profile) : Proof → Prop where
       Allowed m d → Allowed m a → Allowed m f → Allowed m x → Allowed m u →
       Allowed m v → Allowed m w → Allowed m z → Allowed m q → Allowed m y →
       ResultProof m (motiveCertificate D E b n p t j r k l d a f x u v w z q y)
+  | returned {D E b n p t j r k l d a f x u v w z q y c} : m = .paths →
+      Allowed m d → Allowed m a → Allowed m f → Allowed m x → Allowed m u →
+      Allowed m v → Allowed m w → Allowed m z → Allowed m q → Allowed m y → ResultProof m c →
+      ResultProof m (returnCertificate D E b n p t j r k l d a f x u v w z q y c)
   | method {g D E b n d B p q} : m = .paths → Allowed m p → ResultProof m q →
       ResultProof m (core (.app (atStart (.lam D (.lam E b)) n) B
         (.app (.app g (.var n)) (.lam D (.lam E b))) d) [p, q])
@@ -353,6 +377,7 @@ theorem ResultProof.functions {p} (h : ResultProof .functions p) : Direct p := b
   | lam a b _ ih => exact .lam a b ih
   | beta h => cases h
   | motive h => cases h
+  | returned h => cases h
   | method h => cases h
   | app h => cases h
 
@@ -363,13 +388,28 @@ structure Evidence (m : Profile) (Γ : List Expr) (A e : Expr)
   typed : judges m Γ e A
   direct : ResultProof m proof
 
-/-- Shared typed conversion for a written result and for a method whose
-domain is obtained by specializing the actual function type. -/
-private def checkMotive (s : Scope) (ds : Allowed m s.context) (enabled : m = .paths)
+private structure Reduction (m : Profile) (Γ : List Expr) (D E b : Expr)
+    (n : Nat) (p : Expr) (l : Level) where
+  j : Level
+  r : Level
+  k : Level
+  dom : Proof
+  cod : Proof
+  inner : Proof
+  point : Proof
+  specialized : Proof
+  universeProof : Proof
+  body : Proof
+  arg : Proof
+  typed : MotiveReduction Γ D E b n p j k l
+  direct : Allowed m dom ∧ Allowed m cod ∧ Allowed m inner ∧ Allowed m point ∧
+    Allowed m specialized ∧ Allowed m universeProof ∧ Allowed m body ∧ Allowed m arg
+
+/-- Check the common premises once, independently of transport direction. -/
+private def checkReduction (s : Scope) (ds : Allowed m s.context)
     (dom inner dep body : Term) (pointPos argPos pos : Nat)
-    {e p} (value : Inferred m s.types e) (u : Inferred m s.types p) (D E b : Expr) (n : Nat)
-    (a : Domain m s.types (.app (.app (.lam D (.lam E b)) (.var n)) p)) :
-    Except Diagnostic (Evidence m s.types (.app (.app (.lam D (.lam E b)) (.var n)) p) e) := do
+    {p} (u : Inferred m s.types p) (D E b : Expr) (n : Nat) (l : Level) :
+    Except Diagnostic (Reduction m s.types D E b n p l) := do
   let mismatch := Diagnostic.mk pos "local term does not have the declared result type"
   let code ← inferLocal s ds dom D
   let ⟨d, hd⟩ ← code.asDomain dom.span.start
@@ -377,7 +417,7 @@ private def checkMotive (s : Scope) (ds : Allowed m s.context) (enabled : m = .p
   have du : Allowed m under.context := .extend ds d.direct
   let f ← inferLocal under du inner (.lam E b)
   let ⟨cod, localFam⟩ ← familyResult under du f inner.span.start
-  let hf ← f.expect (.pi E (.univ a.level)) mismatch
+  let hf ← f.expect (.pi E (.univ l)) mismatch
   let x ← inferVar s ds pointPos n
   let hx ← x.expect D ⟨pointPos, "application argument type mismatch"⟩
   -- Substitution by a variable preserves the source constructors.
@@ -389,17 +429,31 @@ private def checkMotive (s : Scope) (ds : Allowed m s.context) (enabled : m = .p
   let ext := extend s k
   have de : Allowed m ext.context := .extend ds k.direct
   let v ← inferLocal ext de body c
-  let hv ← v.expect (.univ a.level) mismatch
+  let hv ← v.expect (.univ l) mismatch
   let hu ← u.expect F ⟨argPos, "application argument type mismatch"⟩
+  return ⟨d.level, cod.level, k.level, d.proof, cod.proof, f.proof, x.proof, k.proof,
+    core (.universe l) [ext.context], v.proof, u.proof,
+    ⟨hd, hf.down ▸ localFam, hx.down ▸ x.typed, hk, hv.down ▸ v.typed, (show Has s.types p F from hu.down ▸ u.typed)⟩,
+    d.direct, cod.direct, f.direct, x.direct, k.direct, .univ de, v.direct, u.direct⟩
+
+/-- Shared typed conversion for a written result and for a method whose
+domain is obtained by specializing the actual function type. -/
+private def checkMotive (s : Scope) (ds : Allowed m s.context) (enabled : m = .paths)
+    (dom inner dep body : Term) (pointPos argPos pos : Nat)
+    {e p} (value : Inferred m s.types e) (u : Inferred m s.types p) (D E b : Expr) (n : Nat)
+    (a : Domain m s.types (.app (.app (.lam D (.lam E b)) (.var n)) p)) :
+    Except Diagnostic (Evidence m s.types (.app (.app (.lam D (.lam E b)) (.var n)) p) e) := do
+  let r ← checkReduction s ds dom inner dep body pointPos argPos pos u D E b n a.level
+  let c := b.substTerm [] (TermSubst.single (.var n)).lift
   let eq ← value.expect (c.substTerm [] (.single p))
     ⟨pos, "result conversion: motive reduct differs from inferred type"⟩
-  let universeProof := core (.universe a.level) [ext.context]
-  return ⟨a, motiveCertificate D E b n p e d.level cod.level k.level a.level
-      d.proof cod.proof f.proof x.proof k.proof universeProof v.proof u.proof a.proof value.proof,
-    Checks.motive enabled hd (hf.down ▸ localFam) (hx.down ▸ x.typed) hk
-      (hv.down ▸ v.typed) (show Has s.types p F from hu.down ▸ u.typed) (eq.down ▸ value.typed),
-    .motive enabled d.direct cod.direct f.direct x.direct k.direct (.univ de) v.direct
-      u.direct a.direct value.direct⟩
+  have t := r.typed
+  let ⟨hd, hc, hf, hx, hk, hv, hb, hu⟩ := r.direct
+  return ⟨a, motiveCertificate D E b n p e r.j r.r r.k a.level
+      r.dom r.cod r.inner r.point r.specialized r.universeProof r.body r.arg a.proof value.proof,
+    Checks.motive enabled t.domain t.family t.point t.specialized t.body t.argument
+      (eq.down ▸ value.typed),
+    .motive enabled hd hc hf hx hk hv hb hu a.direct value.direct⟩
 
 /-- The declared type has already passed formation. Reconstruct the
 β premises from its source terms in their respective contexts. -/
@@ -442,6 +496,8 @@ private def checkResult (s : Scope) (ds : Allowed m s.context) (ty : Ty)
 private structure Call (m : Profile) (Γ : List Expr) (e : Expr) where
   type : Expr
   proof : Proof
+  method : Expr
+  origin : MethodAt m Γ method
   typed : Continued m Γ e type
   direct : ResultProof m proof
 
@@ -469,6 +525,7 @@ private def checkMethod (s : Scope) (ds : Allowed m s.context) (enabled : m = .p
     let method ← checkMotive s ds enabled dom inner dep body point.span.start point.span.start
       arg.span.start value r D E b n domain
     return ⟨.pi A C, core (.app (atStart M n) B (.app (.app g (.var n)) M) d) [f.proof, method.proof],
+      .app (.app (.app g (.var n)) M) d, .checked (hf.down ▸ f.typed) method.typed result,
       .method enabled (.method enabled (hf.down ▸ f.typed) method.typed result),
       .method enabled f.direct method.direct⟩
   | _ => throw err
@@ -495,10 +552,44 @@ private def continueCall (s : Scope) (ds : Allowed m s.context) (enabled : m = .
         let arg ← inferLocal s ds v x
         let eq ← arg.expect A ⟨v.span.start, "application argument type mismatch"⟩
         return ⟨B.substTerm [] (.single x), core (.app A B f x) [fn.proof, arg.proof],
-          .app (h ▸ fn.typed) (eq.down ▸ arg.typed), .app enabled fn.direct arg.direct⟩
+          fn.method, fn.origin, .app (h ▸ fn.typed) (eq.down ▸ arg.typed), .app enabled fn.direct arg.direct⟩
       | _ => throw ⟨u.span.start, "application requires a function"⟩
   | _, _ => throw err
 termination_by structural tm
+
+/-- Only a literal identity reduct of the very family and final two
+arguments in the continued call can discharge this comparison. -/
+private def checkReturn (s : Scope) (ds : Allowed m s.context) (enabled : m = .paths)
+    (term : Term) (pos : Nat) (A e : Expr) (a : Domain m s.types A) (call : Call m s.types e) :
+    Except Diagnostic (Evidence m s.types A e BodyChecks) := do
+  let err := Diagnostic.mk pos "application result differs from the declared type"
+  match term, he : e, hA : A with
+  | .app _ (.app _ (.app _ (.app _ _ (family@(.family _ _ _ dom
+       (inner@(.family _ _ _ dep body _)) _)) _) _ _) point _) arg _,
+      .app (.app (.app (.app (.app g (.var start)) (.lam D (.lam E b))) d) (.var n)) p, .id T x y =>
+    let M := Expr.lam D (.lam E b)
+    if exactCall : call.method = .app (.app (.app g (.var start)) M) d ∧
+        E = D.pathBinder (.var start) ∧ call.type = .app (.app M (.var n)) p then
+      have h := exactCall.2.2
+      let c := b.substTerm [] (TermSubst.single (.var n)).lift
+      if reduced : c.substTerm [] (.single p) = .id T x y then
+        let motive ← inferLocal s ds family M
+        let first ← applyTo motive family.span.start point.span.start
+          (fun _ => inferVar s ds point.span.start n)
+        let u ← inferLocal s ds arg p
+        let code ← applyTo first family.span.start arg.span.start (fun _ => pure u)
+        let ⟨raw, _⟩ ← code.asDomain family.span.start
+        unless raw.level = a.level do throw err
+        let r ← checkReduction s ds dom inner dep body point.span.start arg.span.start pos u D E b n a.level
+        let ⟨hd, hc, hf, hx, hk, hv, hb, hu⟩ := r.direct
+        return ⟨a, returnCertificate D E b n p e r.j r.r r.k a.level
+            r.dom r.cod r.inner r.point r.specialized r.universeProof r.body r.arg raw.proof a.proof call.proof,
+          he.symm ▸ hA.symm ▸ BodyChecks.returned enabled (exactCall.1 ▸ call.origin)
+            exactCall.2.1 (he ▸ h ▸ call.typed) r.typed reduced,
+          .returned enabled hd hc hf hx hk hv hb hu raw.direct a.direct call.direct⟩
+      else throw err
+    else throw err
+  | _, _, _ => throw err
 
 private def checkLeaf (s : Scope) (ds : Allowed m s.context) (result : Ty) (term : Term)
     (A e : Expr) (a : Domain m s.types A) :
@@ -512,7 +603,7 @@ private def checkLeaf (s : Scope) (ds : Allowed m s.context) (result : Ty) (term
       let call ← continueCall s ds enabled err term e
       if h : call.type = A then
         return ⟨a, call.proof, .continued enabled (h ▸ call.typed), call.direct⟩
-      else throw ⟨result.span.start, "application result differs from the declared type"⟩
+      else checkReturn s ds enabled term result.span.start A e a call
     else throw err
 
 /-- Traverse the two telescopes together, comparing raw scoped domains.
