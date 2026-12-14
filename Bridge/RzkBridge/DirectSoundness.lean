@@ -599,6 +599,204 @@ end
 end RzkBridge.Direct
 
 /-!
+# The original face of the bounded interval telescope
+
+The fourth slot is introduced after evaluating the prescription.
+Pull the original three slots back to both endpoints, read the
+prescribed raw section there, and compare it to the weakened one.
+-/
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+namespace RzkBridge.Direct.PrefixFace
+
+open RzkBridge.IntervalObstruction RzkBridge.IntervalTelescope
+
+noncomputable section
+
+variable {μ : Cardinal.{0}} (K : OrdinalHierarchy μ 3)
+
+local notation "P" => ordinalComprehension μ
+
+abbrev key := Γ.withFace face
+abbrev changeBase := IntervalCoercionFace.prefixChange K
+
+abbrev Change := OrdinalTelescope.BaseChange (IntervalObstruction.telescope K) HorizontalEnds.ends
+
+variable (F : Change K)
+
+abbrev tel : Tel μ := ⟨F.obj, F.telescope⟩
+abbrev σ := F.map
+abbrev ambient := (lookupTy K).reindex (σ K F)
+
+theorem cartesian :
+    IsPullback (σ K F) F.toBase (interval K) HorizontalEnds.ends := by
+  have eq : OrdinalTelescope.projection (IntervalObstruction.telescope K) = interval K := by
+    change dropSecond K ≫ (dropFirst K ≫ (dropCode K ≫ 𝟙 HorizontalEnds.H)) = _
+    simp [interval, toCode, Category.assoc]
+  exact eq ▸ F.square
+
+def overFace : (tel K F).1 ⟶ IntervalBoundary.face K :=
+  (IntervalBoundary.faceSquare K).lift F.toBase (σ K F) (cartesian K F).w.symm
+
+theorem overFace_inc : overFace K F ≫ IntervalBoundary.inc K = σ K F :=
+  (IntervalBoundary.faceSquare K).lift_snd _ _ _
+
+
+private def pulledSlot {D : BisimplicialSet.{0}} (F : Tel μ)
+    (g : F.1 ⟶ D) (c : K.Code D 0)
+    (hit : F.2.lookup (P) 2 = some ((SectionValues.tagged (P)).pull g ⟨_, c⟩)) :
+    Slot L K F 2 .zero where
+  allowed := zero
+  code := K.subst g c
+  lookup := hit.trans (congrArg some
+    (Substitution.pack (a := (P).reindex g c) ((K.family 0).stable g) rfl))
+
+
+private def fromLookup {D : BisimplicialSet.{0}} (T : InterpretedTelescope (ordinalSplit μ) D)
+    {B : BisimplicialSet.{0}} (F : InterpretedTelescope (ordinalSplit μ) B)
+    (g : B ⟶ D) (c : K.Code D 0)
+    (e : T.lookup (P) 2 = some ⟨_, c⟩)
+    (h : F.lookup (P) 2 = (T.lookup (P) 2).map ((SectionValues.tagged (P)).pull g)) :
+    Slot L K ⟨B, F⟩ 2 .zero :=
+  pulledSlot K ⟨B, F⟩ g c (by rw [e] at h; exact h)
+
+def slot : Slot L K (tel K F) 2 .zero :=
+  fromLookup K (IntervalObstruction.telescope K) F.telescope
+    F.map (lookupCode K) (lookup_A K) (F.lookup 2)
+
+
+def ty := evalType L K key.types (tel K F)
+
+theorem ambient_type : ty K F A = some (ambient K F) := by
+  have e := (slot K F).eval (Γ := key.types) rfl
+  have h : K.decode 0 (K.subst (σ K F) (lookupCode K)) = ambient K F := by
+    rw [K.decode_subst, decode_lookup]
+  exact e.trans (congrArg some h)
+
+def value (v : IntervalRecOr.Result K) : Section (ordinalSplit μ) (ambient K F) :=
+  (P).unpair (σ K F) (lookupTy K) ⟨overFace K F ≫ v.val, by
+    change (overFace K F ≫ v.val) ≫ (lookupTy K).display.proj = _
+    rw [Category.assoc, TypedBoundary.over, overFace_inc]⟩
+
+theorem paired (v : IntervalRecOr.Result K) :
+    ((P).pair (σ K F) (lookupTy K) (value K F v)).val = overFace K F ≫ v.val :=
+  congrArg Subtype.val ((P).pair_unpair _ _ _)
+
+def ops : LocalOps (tel K F) where
+  ty := ty K F
+  term X e := (IntervalRecOr.evaluate K e).bind fun v =>
+    check X ⟨ambient K F, value K F v⟩
+  hom _ _ _ := none
+
+theorem read_b :
+    (ops K F).term (ambient K F) b = some (value K F (IntervalBoundary.recOr K)) := by
+  change (IntervalRecOr.evaluate K b).bind _ = _
+  rw [IntervalRecOr.original, Option.bind_some, check_ok]
+
+def program : Program μ := fun ctx =>
+  if ctx = key then some ⟨tel K F, ops K F⟩ else none
+
+theorem select : Selected L (program K F) key (ops K F) :=
+  ⟨by simp [program], IntervalObstruction.boundary.checkedContext,
+    F.depth.trans (depth K)⟩
+
+theorem valid : (interpret L K (program K F)).Valid (.hasType key b A) :=
+  (select K F).typed (A := A) (t := b) _ (ambient_type K F) trivial (read_b K F)
+
+
+/-- Forget z by the universal property, for any cartesian choice of prefix. -/
+def drop : IntervalCoercionFace.context K ⟶ (tel K F).1 :=
+  (cartesian K F).lift (IntervalCoercionFace.toTerms K) (IntervalCoercionFace.toEndpoints K)
+    (by rw [IntervalCoercionFace.toTerms, Category.assoc]
+        exact (IntervalCoercionFace.endpointsSquare K).w)
+
+theorem drop_σ : drop K F ≫ σ K F = IntervalCoercionFace.toTerms K :=
+  (cartesian K F).lift_fst _ _ _
+
+theorem drop_base : drop K F ≫ F.toBase = IntervalCoercionFace.toEndpoints K :=
+  (cartesian K F).lift_snd _ _ _
+
+theorem overFace_vertex : overFace K F ≫ IntervalBoundary.vertex K = F.toBase :=
+  (IntervalBoundary.faceSquare K).lift_fst _ _ _
+
+theorem drop_overFace : drop K F ≫ overFace K F = IntervalCoercionFace.toBoundary K := by
+  apply (IntervalBoundary.faceSquare K).hom_ext
+  · rw [Category.assoc, overFace_vertex, drop_base]
+    exact (IntervalCoercionFace.toBoundary_vertex K).symm
+  · rw [Category.assoc, overFace_inc, drop_σ]
+    exact (IntervalCoercionFace.toBoundary_inc K).symm
+
+theorem weaken_value :
+    drop K F ≫ ((P).pair (σ K F) (lookupTy K) (value K F (IntervalBoundary.recOr K))).val =
+    ((P).pair (IntervalCoercionFace.toTerms K) (lookupTy K) (IntervalCoercionFace.glued K)).val := by
+  rw [paired, ← Category.assoc, drop_overFace, IntervalCoercionFace.glued_pair]
+
+section Read
+
+variable (W : World μ L)
+
+def read {D : BisimplicialSet.{0}} (g : D ⟶ (tel K F).1) :
+    Option (D ⟶ (lookupTy K).display.total) :=
+  (W.model.interpOtherTerm key (tel K F) (ambient K F) b).map fun a =>
+    g ≫ ((P).pair (σ K F) (lookupTy K) a).val
+
+theorem at_test (h : W.charts key = program K F key)
+    {D : BisimplicialSet.{0}} (g : D ⟶ (tel K F).1) :
+    read K F W g = IntervalRecOr.test K b (g ≫ overFace K F) := by
+  have live : (program K F key).isSome := by rw [(select K F).found]; rfl
+  have e := (World.term_at (W := W) («P» := program K F) (ctx := key)
+    (G := tel K F) (X := ambient K F) (a := b) h live).trans
+    (((select K F).term (G := tel K F) (H := W.H) (ambient K F) b).trans (read_b K F))
+  rw [read, e, Option.map_some, paired, IntervalRecOr.test, IntervalRecOr.original,
+    Option.map_some, Category.assoc]
+
+end Read
+
+theorem natural (W : World μ L) (h : W.charts key = program K F key)
+    {D E : BisimplicialSet.{0}} (g : D ⟶ (tel K F).1) (f : E ⟶ D) :
+    read K F W (f ≫ g) = (read K F W g).map (f ≫ ·) := by
+  rw [at_test K F W h, at_test K F W h, Category.assoc, IntervalRecOr.natural]
+
+theorem weaken (W : World μ L) (h : W.charts key = program K F key)
+    {D : BisimplicialSet.{0}} (g : D ⟶ IntervalCoercionFace.context K) :
+    read K F W (g ≫ drop K F) =
+      some (g ≫ ((P).pair (IntervalCoercionFace.toTerms K) (lookupTy K)
+        (IntervalCoercionFace.glued K)).val) := by
+  rw [at_test K F W h, IntervalRecOr.test, IntervalRecOr.original, Option.map_some,
+    ← weaken_value K F, paired, Category.assoc, Category.assoc]
+
+/-- Every test on the original face has a lift to the selected chart.
+This does not require a section of the fourth slot. -/
+def lift : IntervalBoundary.face K ⟶ (tel K F).1 :=
+  (cartesian K F).lift (IntervalBoundary.inc K) (IntervalBoundary.vertex K)
+    (IntervalBoundary.faceSquare K).w.symm
+
+theorem lift_overFace : lift K F ≫ overFace K F = 𝟙 _ := by
+  apply (IntervalBoundary.faceSquare K).hom_ext
+  · rw [Category.assoc, overFace_vertex, Category.id_comp]
+    exact (cartesian K F).lift_snd _ _ _
+  · rw [Category.assoc, overFace_inc, Category.id_comp]
+    exact (cartesian K F).lift_fst _ _ _
+
+theorem overFace_lift : overFace K F ≫ lift K F = 𝟙 _ := by
+  have e : lift K F ≫ σ K F = IntervalBoundary.inc K := (cartesian K F).lift_fst _ _ _
+  have v : lift K F ≫ F.toBase = IntervalBoundary.vertex K := (cartesian K F).lift_snd _ _ _
+  apply (cartesian K F).hom_ext
+  · rw [Category.assoc, e, overFace_inc, Category.id_comp]
+  · rw [Category.assoc, v, overFace_vertex, Category.id_comp]
+
+theorem assigned (W : World μ L) (h : W.charts key = program K F key) (u v : Bool) :
+    read K F W (IntervalBoundary.onFace K u v ≫ lift K F) =
+      some ((DecodedInterval.boundary K u v).val ≫ IntervalBoundary.ambientMap K u v) := by
+  rw [at_test K F W h, Category.assoc, lift_overFace, Category.comp_id,
+    IntervalRecOr.test, IntervalRecOr.original, Option.map_some, IntervalBoundary.boundary_map]
+
+end
+end RzkBridge.Direct.PrefixFace
+
+/-!
 # Bounded derivations in a shared interpretation
 
 At the replay height the ordinary induction can also use the computed
@@ -654,7 +852,10 @@ open IntervalObstruction Formation Substitution
 horizontal interval, and the empty ordinary context over C. -/
 def replay (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (C : BisimplicialSet.{0}) :
     World μ PointedSyntax.L :=
-  { World.bounded K hμ C with base := fun cubes _ => if cubes = [.interval] then HorizontalEnds.H else C }
+  { World.bounded K hμ C with
+    charts := fun γ => if γ = PrefixFace.key then
+        PrefixFace.program K (PrefixFace.changeBase K) γ else World.joined K hμ C γ
+    base := fun cubes _ => if cubes = [.interval] then HorizontalEnds.H else C }
 
 abbrev initial : Tel μ := ⟨context (tower W), IntervalObstruction.telescope (tower W)⟩
 
@@ -772,6 +973,27 @@ theorem pointLaw {B : BisimplicialSet.{0}} (e : Tests.here W PointedSyntax.empty
 
 end Prefix
 
+abbrev prefixFace := PrefixFace.changeBase (tower W)
+
+def Original : Prop :=
+  W.charts PrefixFace.key = PrefixFace.program (tower W) (prefixFace W) PrefixFace.key
+
+def OriginalLaw : Prop :=
+  Original W ∧ PrefixLaw W ∧
+  (∀ {D : BisimplicialSet.{0}} (g : D ⟶ (prefixFace W).obj),
+    PrefixFace.read (tower W) (prefixFace W) W g =
+      IntervalRecOr.test (tower W) IntervalObstruction.b
+        (g ≫ PrefixFace.overFace (tower W) (prefixFace W))) ∧
+  ∀ {D E : BisimplicialSet.{0}} (g : D ⟶ (prefixFace W).obj) (f : E ⟶ D),
+    PrefixFace.read (tower W) (prefixFace W) W (f ≫ g) =
+      (PrefixFace.read (tower W) (prefixFace W) W g).map (f ≫ ·)
+
+def WeakeningLaw : Prop :=
+  OriginalLaw W ∧
+  ∀ {D : BisimplicialSet.{0}} (g : D ⟶ IntervalCoercionFace.context (tower W)),
+    PrefixFace.read (tower W) (prefixFace W) W
+      (g ≫ PrefixFace.drop (tower W) (prefixFace W)) = faceRead W bz g
+
 theorem replay_full {K : OrdinalHierarchy μ 3} {hμ : μ.IsInaccessible} {C : BisimplicialSet.{0}}
     {q : Judgment} (e : q.context = Γz) :
     (replay K hμ C).model.Valid q ↔
@@ -839,6 +1061,19 @@ private theorem faceTerm (p : Face W) (e : Expr) :
     (G := (target W).G) (X := (target W).ambient) (a := e) p live).trans
     (((Interval.select_face (tower W)).term (L := PointedSyntax.L) (G := (target W).G)
       (H := W.H) (target W).ambient e).trans ((target W).ops_term _ _))
+
+
+theorem Original.valid (h : Original W) :
+    W.model.Valid (.hasType PrefixFace.key IntervalObstruction.b IntervalObstruction.A) :=
+  (World.same_chart (W := W) (ctx := PrefixFace.key)
+    (P := PrefixFace.program (tower W) (prefixFace W)) h
+    (by rw [(PrefixFace.select _ _).found]; rfl) rfl).mpr (PrefixFace.valid _ _)
+
+theorem OriginalLaw.weaken (h : OriginalLaw W) (q : Face W) : WeakeningLaw W := by
+  refine ⟨h, ?_⟩
+  intro D g
+  have e := (faceTerm q bz).trans (Interval.glue_bz (tower W))
+  rw [PrefixFace.weaken _ _ _ h.1, faceRead, e, Option.map_some]
 
 theorem CastLaw.onFace (h : CastLaw W) (p : Face W) : BoundaryLaw W := by
   refine ⟨h, p, ?_, ?_⟩
@@ -909,7 +1144,7 @@ end PointedTests
 use the four-slot interval and the projected pointed family. -/
 inductive Case where
   | shared (s : Step)
-  | ambient | variableZ | forget | coerce | prescription | boundary
+  | original | ambient | variableZ | forget | coerce | prescription | boundary
   | argument (C : BisimplicialSet.{0})
   | lam (C : BisimplicialSet.{0})
   | app (C : BisimplicialSet.{0})
@@ -917,6 +1152,7 @@ inductive Case where
 
 def Case.raw : Case → Judgment
   | .shared s => s.raw
+  | .original => .hasType PrefixFace.key IntervalObstruction.b IntervalObstruction.A
   | .ambient => .isType Γz Az .zero
   | .variableZ => .hasType Γz z Tz
   | .forget => .subType Γz Tz Az (.lam Tz (.var 0))
@@ -935,7 +1171,9 @@ inductive Proof : Case → Prop where
   | ambient : Input W → Tests.here W IntervalObstruction.Γ = HorizontalEnds.H →
       Proof (.shared intervalBase) → Proof .ambient
   | variableZ : Proof .ambient → Proof .variableZ
-  | prescription : Proof .ambient → Face W → Proof .prescription
+  | original : Original W → Tests.here W IntervalObstruction.Γ = HorizontalEnds.H →
+      Proof (.shared intervalBase) → Proof .original
+  | prescription : Proof .ambient → Proof .original → Face W → Proof .prescription
   | forget : Proof .ambient → Proof .prescription → Proof .forget
   | coerce : Proof .forget → Proof .ambient → Proof .variableZ → Proof .coerce
   | boundary : Proof .ambient → Proof .variableZ → Proof .coerce → Proof .prescription →
@@ -957,7 +1195,9 @@ def Action : Case → Prop
   | .shared s => Stable W s
   | .ambient | .variableZ | .forget => FrameLaw W ∧ PrefixLaw W
   | .coerce => CastLaw W ∧ PrefixLaw W
-  | .prescription | .boundary => BoundaryLaw W ∧ PrefixLaw W
+  | .original => OriginalLaw W
+  | .prescription => BoundaryLaw W ∧ WeakeningLaw W
+  | .boundary => BoundaryLaw W ∧ PrefixLaw W
   | .lam C | .argument C | .app C | .beta C =>
     ApplicationLaw W C ∧ PointBaseLaw W C
 
@@ -997,9 +1237,16 @@ theorem sound {s : Case} (d : Proof W s) :
   | variableZ _ ia =>
     have p : Input W := ia.2.2.1.1
     exact ⟨zd, atSource p rfl ((source W).variable_valid (Interval.select_full _)), ia.2.2⟩
-  | prescription _ q ia =>
+  | original h e _ ih =>
+    exact ⟨IntervalObstruction.boundary, h.valid, h, prefixLaw W e ih.2.1 ih.2.2,
+      fun g => PrefixFace.at_test _ _ _ h g, fun g f => PrefixFace.natural _ _ _ h g f⟩
+  | prescription _ _ q ia ib =>
     have p : Input W := ia.2.2.1.1
-    exact ⟨bzd, atTarget q rfl (Interval.prescribed _), p.castLaw.onFace q, ia.2.2.2⟩
+    have d : Derivable PointedSyntax.L (.hasType PrefixFace.key IntervalObstruction.b
+        IntervalObstruction.A) := ib.1
+    have l : OriginalLaw W := ib.2.2
+    exact ⟨d.weakenTerm (IntervalObstruction.formed.assumeFace (φ := IntervalObstruction.face) rfl) rfl,
+      atTarget q rfl (Interval.prescribed _), p.castLaw.onFace q, l.weaken q⟩
   | forget _ _ ia ib =>
     obtain ⟨a, _, t⟩ := ia
     exact ⟨.restrictForget (.restrictForm a ib.1),
@@ -1040,17 +1287,31 @@ theorem sound {s : Case} (d : Proof W s) :
       (PointedSyntax.domain h) (PointedSyntax.family h) (PointedSyntax.second h) arg.1 rfl,
       atPoint q.1 rfl (Pointed.pair_valid _ _ C).2.2, ih.2.2⟩
 
+
+/-- The final boundary judgment uses the same prescription as its
+unextended predecessor, tested along the map forgetting z. -/
+theorem Proof.boundary_weaken (d : Proof W .boundary) : WeakeningLaw W := by
+  cases d with
+  | boundary _ _ _ p => exact (sound p).2.2.2
+
 section Instances
 
 variable (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (B : BisimplicialSet.{0})
 
 local notation "J" => replay K hμ B
 
+
+theorem original : Proof (J) .original :=
+  .original rfl rfl (.shared (oldForm K hμ B))
+
+theorem prescription : Proof (J) .prescription :=
+  .prescription (.ambient (World.joined_full K hμ B) rfl (.shared (oldForm K hμ B)))
+    (original K hμ B) (World.joined_face K hμ B)
+
 theorem interval : Proof (J) .coerce ∧ Proof (J) .boundary := by
   have p : Input (J) := World.joined_full K hμ B
-  have q : Face (J) := World.joined_face K hμ B
   have a := Proof.ambient p rfl (.shared (oldForm K hμ B))
-  have b := Proof.prescription a q
+  have b := prescription K hμ B
   have z' := Proof.variableZ a
   have d := Proof.coerce (.forget a b) a z'
   exact ⟨d, .boundary a z' d b⟩
@@ -1325,7 +1586,8 @@ existing read at the outer key. -/
 inductive Form : Context → Expr → Level → Prop where
   | previous {s : Case} {γ : Context} {a : Expr} {l : Level} :
       Proof W s → s.raw = .isType γ a l → Form γ a l
-  | intervalDomain : Proof W (.shared intervalBase) → Tests.here W Γ = HorizontalEnds.H →
+  | intervalDomain : Proof W (.shared intervalBase) → Proof W .original →
+      Tests.here W Γ = HorizontalEnds.H →
       W.model.interpType Γ (Mounted.initial W) T = none → Form Γ T .zero
   | pi {γ : Context} {a b : Expr} {l k : Level} :
       Form γ a l → Form (γ.withTerm a) b k →
@@ -1354,7 +1616,7 @@ private theorem unpack (v : (model W).Valid (.isType γ a l)) :
   exact ⟨G, X, h, ok, t, sm⟩
 
 
-private theorem domain (p : Proof W (.shared intervalBase))
+private theorem domain (p : Proof W (.shared intervalBase)) (q : Proof W .original)
     (base : Tests.here W Γ = HorizontalEnds.H)
     (miss : W.model.interpType Γ (Mounted.initial W) T = none) :
     Derivable L (.isType Γ T .zero) ∧ (model W).Valid (.isType Γ T .zero) := by
@@ -1365,7 +1627,7 @@ private theorem domain (p : Proof W (.shared intervalBase))
   have small : (IntervalCoercion.table (tower W)).Small ((tower W).size 0) :=
     (lookupTy (tower W)).restriction_small (IntervalBoundary.recOr (tower W))
       (EvaluateRestriction.reedy_at _ _) (IntervalRestriction.lookup_small (tower W))
-  exact ⟨.restrictForm raw IntervalObstruction.boundary, Mounted.initial W, r, _,
+  exact ⟨.restrictForm raw (Mounted.sound q).1, Mounted.initial W, r, _,
     compute miss, zero.1, index L _ zero, rfl, small⟩
 
 private theorem body (v : (model W).Valid (.isType (γ.withTerm a) b k))
@@ -1383,7 +1645,7 @@ theorem Form.valid (d : Form W γ a l) :
   | previous p e =>
     rw [← e]
     exact ⟨(shared p).1, (shared p).2.1⟩
-  | intervalDomain p base miss => exact domain p base miss
+  | intervalDomain p q base miss => exact domain p q base miss
   | @pi γ a b l k _ _ j miss h hi i o =>
     obtain ⟨G, X, hl, ok, x, sx⟩ := unpack i.2
     obtain ⟨Y, hk, y, sy⟩ := body o.2 j ok.1 x
@@ -1421,7 +1683,8 @@ theorem old : PrefixLaw (J) :=
   (Mounted.sound (interval K hμ C).1).2.2.2
 
 theorem restriction : Form (J) Γ T .zero :=
-  .intervalDomain (.shared (oldForm K hμ C)) rfl (missing (old K hμ C) (fun _ _ _ => rfl))
+  .intervalDomain (.shared (oldForm K hμ C)) (Mounted.original K hμ C) rfl
+    (missing (old K hμ C) (fun _ _ _ => rfl))
 
 theorem atPrefix :
     read (J) Γ (Mounted.initial (J)) T = some (table (tower (J))) :=

@@ -245,3 +245,54 @@ example (X : RealizedTable μ μ HorizontalEnds.H)
 
 end
 end CompositeControls
+
+section OriginalControls
+
+open RzkBridge.IntervalObstruction
+noncomputable section
+variable {μ : Cardinal.{0}} (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible)
+
+local notation "R" => Mounted.replay K hμ pointContext
+local notation "U" => Mounted.tower (R)
+local notation "F" => Mounted.prefixFace (R)
+
+example :
+    Derivable L (.hasType PrefixFace.key b A) ∧
+    (Composite.model (R)).Valid (.hasType PrefixFace.key b A) ∧
+    OriginalLaw (R) :=
+  Composite.shared (Mounted.original K hμ pointContext)
+
+-- Test the original boundary without supplying any value for z.
+example :
+    PrefixFace.read (U) (F) (R) (IntervalBoundary.onFace (U) false true ≫ PrefixFace.lift (U) (F)) =
+      some ((DecodedInterval.boundary (U) false true).val ≫ IntervalBoundary.ambientMap (U) false true) :=
+  PrefixFace.assigned _ _ _ (show Original (R) from rfl) false true
+
+example {D : BisimplicialSet.{0}} (g : D ⟶ IntervalCoercionFace.context (U)) :
+    PrefixFace.read (U) (F) (R) (g ≫ PrefixFace.drop (U) (F)) = faceRead (R) cz g :=
+  (((interval K hμ pointContext).2.boundary_weaken).2 g).trans
+    (((sound (interval K hμ pointContext).2).2.2.1.2.2.2 g).1)
+
+-- The slot for the type code cannot stand for its own element.
+private theorem bad (M : OrdinalHierarchy μ 3) (G : PrefixFace.Change M) :
+    ¬ (interpret L M (PrefixFace.program M G)).Valid
+      (.hasType PrefixFace.key (IntervalRecOr.branches 2 0) A) := by
+  have ty : (PrefixFace.ops M G).ty A = some (PrefixFace.ambient M G) :=
+    PrefixFace.ambient_type M G
+  refine (PrefixFace.select M G).reject (H := M) (L := L) (ctx := PrefixFace.key)
+    (G := PrefixFace.tel M G) (X := PrefixFace.ambient M G) (A := A)
+    (t := IntervalRecOr.branches 2 0) ty trivial ?_
+  have e : IntervalRecOr.evaluate M (IntervalRecOr.branches 2 0) = none := by
+    simp [IntervalRecOr.branches, IntervalRecOr.evaluate, IntervalRecOr.element_out M (le_refl 2)]
+  simp only [PrefixFace.ops, e, Option.bind_none]
+
+example : ¬ (R).model.Valid (.hasType PrefixFace.key (IntervalRecOr.branches 2 0) A) := by
+  have h : Original (R) := rfl
+  have eq := World.same_chart (W := R) (ctx := PrefixFace.key)
+    (P := PrefixFace.program (U) (F))
+    (j := .hasType PrefixFace.key (IntervalRecOr.branches 2 0) A) h
+    (by rw [(PrefixFace.select _ _).found]; rfl) rfl
+  exact fun v => bad (U) (F) (eq.mp v)
+
+end
+end OriginalControls
