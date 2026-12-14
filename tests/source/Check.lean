@@ -13,17 +13,38 @@ private def inventory := [i.succ, Level.max i.succ i, i.succ, i, .max i i, i, i]
 private theorem id_inventory :
     Ordinary.Telescope Ordinary.Body [] idClaim.type idClaim.body i.succ inventory :=
   .binder (.univ i) (.binder (.var (l := i) rfl)
-    (.result (.var (l := i) rfl) (.var (A := .var 0) rfl)))
+    (.result (.var (l := i) rfl) (.var (A := .var 0) rfl rfl)))
 
 -- Replacing the outer classifier by its raw maximum preserves all
 -- evaluations. It cannot establish the source judgment at this claim.
-example (ρ : Nat → Nat) : (Level.max i.succ i).eval ρ = i.succ.eval ρ :=
+private theorem raw_eval (ρ : Nat → Nat) : (Level.max i.succ i).eval ρ = i.succ.eval ρ :=
   (Ordinary.principal_eval ρ i.succ i).symm
 
-example {bs v h d ls} :
+private theorem raw_excluded {bs v h d ls} :
     ¬ Ordinary.Typed bs v h d idClaim (.max i.succ i) ls := by
   intro bad
   cases (id_inventory.unique bad.inventory).1
+
+-- The same declaration with A as its result term resolves. In the
+-- two-binder scope its type is U i, while the declared result is A.
+private theorem changed_excluded {bs v h d l ls} : ¬ Ordinary.Typed bs v h d changed l ls := by
+  intro bad
+  have inv := bad.inventory
+  unfold changed idClaim at inv
+  dsimp only at inv
+  cases inv with
+  | result h => cases h
+  | binder _ inner =>
+    cases inner with
+    | result h => cases h
+    | binder _ leaf =>
+      cases leaf with
+      | result _ term =>
+        cases term with
+        | var lookup expected =>
+          have e : some u = _ := lookup
+          cases Option.some.inj e
+          contradiction
 
 private def accepted (bs : ByteArray) (v h : Nat) (want : Claim) : IO (Checked bs v h) := do
   match ok : checkFile bs v h with

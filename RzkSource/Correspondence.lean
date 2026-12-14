@@ -36,19 +36,19 @@ inductive Forms (Γ : List Expr) : Expr → Level → Prop where
   | univ (l) : Forms Γ (.univ l) (.succ l)
   | var {n l} : Γ[n]? = some (.univ l) → Forms Γ (.var n) l
 
-/-- The body leaf contributes extra formation levels only for a sum.
-Resolution restricts its domain and family to written names. -/
-inductive Body (Γ : List Expr) : Expr → List Level → Prop where
-  | var {n A} : Γ[n]? = some A → Body Γ (.var n) []
-  | univ (l) : Body Γ (.univ l) []
-  | sigma {A B l k} : Forms Γ A l → Forms (A :: Γ) B k →
-      Body Γ (.sigma A B) [l, k, .max l k, principal l k]
+/-- Syntax-directed leaf typing with exact weakening or code formation.
+Only a sum contributes additional inventory slots. -/
+inductive Body (Γ : List Expr) : Expr → Expr → List Level → Prop where
+  | var {n A T} : Γ[n]? = some A → T = A.renameTerm (· + (n + 1)) → Body Γ (.var n) T []
+  | univ (l) : Body Γ (.univ l) (.univ (.succ l)) []
+  | sigma {A B l k T} : Forms Γ A l → Forms (A :: Γ) B k →
+      T = .univ (principal l k) → Body Γ (.sigma A B) T [l, k, .max l k, principal l k]
 
 /-- Π and λ have independent written names but the same resolved domains.
 The leaf parameter allows a different body rule for an importing client. -/
-inductive Telescope (leaf : List Expr → Expr → List Level → Prop) :
+inductive Telescope (leaf : List Expr → Expr → Expr → List Level → Prop) :
     List Expr → Expr → Expr → Level → List Level → Prop where
-  | result {Γ A t l ls} : Forms Γ A l → leaf Γ t ls → Telescope leaf Γ A t l (l :: ls)
+  | result {Γ A t l ls} : Forms Γ A l → leaf Γ t A ls → Telescope leaf Γ A t l (l :: ls)
   | binder {Γ A B t l k ls} : Forms Γ A l → Telescope leaf (A :: Γ) B t k ls →
       Telescope leaf Γ (.pi A B) (.lam A t) (principal l k)
         (l :: .max l k :: principal l k :: ls)
@@ -60,12 +60,12 @@ theorem Forms.unique {Γ e l k} (a : Forms Γ e l) (b : Forms Γ e k) : l = k :=
     cases b with
     | var hb => rw [ha] at hb; exact Expr.univ.inj (Option.some.inj hb)
 
-theorem Body.unique {Γ t xs ys} (a : Body Γ t xs) (b : Body Γ t ys) : xs = ys := by
+theorem Body.unique {Γ t T xs ys} (a : Body Γ t T xs) (b : Body Γ t T ys) : xs = ys := by
   cases a with
   | univ | var => cases b; rfl
-  | sigma ax ay =>
+  | sigma ax ay _ =>
     cases b with
-    | sigma bx by' => rw [ax.unique bx, ay.unique by']
+    | sigma bx by' _ => rw [ax.unique bx, ay.unique by']
 
 /-- Even equal-valued expressions cannot replace the structural G0.1
 classifier or any inventory slot at the same resolved claim. -/
@@ -138,36 +138,91 @@ theorem atom_ok {s : Scope} {pos e a}
   · cases ok
     exact .univ _
 
-theorem body_ok {s : Scope} {pos e a}
-    (ok : bodyTerm s pos e = .ok a) : Body s.types e a.levels := by
-  cases e <;> simp only [bodyTerm, termAtom] at ok
-  · obtain ⟨_, step, done⟩ := bind_ok ok
-    obtain ⟨_, found, _⟩ := bind_ok step
-    cases done
-    exact .var (lookup_ok found)
-  · cases ok
+/-- Replay at the current binder depth. A project can supply earlier
+declarations, while a standalone input starts with an empty list. -/
+def Replays (L : UniverseLimits) (prior : List CheckedDeclaration)
+    (Γ : Context) (t A : Expr) (p : Proof) : Prop :=
+  (replay L prior false (.hasType Γ t A) p).isSome = true
+
+private theorem lam_body {L prior Γ t A p q u B l k}
+    (h : Replays L prior Γ (.lam A t) (.pi A B) (core (.lam A B t l k) [p, q, u])) :
+    Replays L prior (Γ.withTerm A) t B u := by
+  unfold Replays at *
+  simp only [core, Proof.node, List.foldr, replay, Rule.references, Rule.planAt, Verify.compile,
+    FullVerify.comparison, FullVerify.convert, Judgment.context, Bool.false_or, ↓reduceDIte,
+    Option.bind_eq_bind, Option.pure_def, Option.bind_some] at h
+  apply Decidable.byContradiction
+  intro bad
+  have fail := Option.not_isSome_iff_eq_none.mp bad
+  simp [premises, fail] at h
+
+private theorem goal_ok {L prior Γ t T r cs}
+    (h : Replays L prior Γ t T (core r cs)) :
+    ∃ a, Verify.compile L Γ r = some a ∧ a.goal = .hasType Γ t T := by
+  unfold Replays at h
+  simp only [core, Proof.node, replay, Rule.planAt, Judgment.context] at h
+  cases he : Verify.compile L Γ r with
+  | none => simp [he] at h
+  | some a =>
+    refine ⟨a, rfl, ?_⟩
+    by_cases e : a.goal = .hasType Γ t T
+    · exact e
+    · simp [he, e] at h
+
+theorem body_ok {s pos e a L prior Γ T}
+    (gen : bodyTerm s pos e = .ok a) (h : Replays L prior Γ e T a.proof) :
+    Body s.types e T a.levels := by
+  cases e <;> simp only [bodyTerm, termAtom] at gen
+  · obtain ⟨_, step, done⟩ := bind_ok gen
+    obtain ⟨_, found, endVar⟩ := bind_ok step
+    unfold variableProof at found
+    split at found
+    next _ eq =>
+      cases found
+      cases endVar
+      cases done
+      obtain ⟨_, plan, goal⟩ := goal_ok h
+      rw [Verify.compile] at plan
+      split at plan <;> try contradiction
+      cases plan
+      cases goal
+      exact .var eq rfl
+    next => contradiction
+  · cases gen
+    obtain ⟨_, plan, goal⟩ := goal_ok h
+    rw [Verify.compile] at plan
+    cases plan
+    cases goal
     exact .univ _
-  all_goals obtain ⟨_, ha, step⟩ := bind_ok ok <;> try contradiction
+  all_goals obtain ⟨_, ha, step⟩ := bind_ok gen <;> try contradiction
   obtain ⟨_, hb, done⟩ := bind_ok step
   cases done
+  obtain ⟨_, plan, goal⟩ := goal_ok h
+  rw [Verify.compile] at plan
+  cases plan
+  cases goal
   simp only [join_eq]
-  exact .sigma (atom_ok ha) (atom_ok hb)
+  exact .sigma (atom_ok ha) (atom_ok hb) rfl
 
 /-- The proof follows the executable recursion. The output classifier and
-every slot of the inventory are determined before either kernel check. -/
+every inventory slot come from synthesis. At the leaf we also recover
+the exact expected type from the successful replay of the generated tree. -/
 theorem synthesis_ok {leaf : Scope → Nat → Expr → Except Diagnostic TermEvidence}
-    {rule : List Expr → Expr → List Level → Prop}
-    (sound : ∀ {s pos e a}, leaf s pos e = .ok a → rule s.types e a.levels)
+    {rule : List Expr → Expr → Expr → List Level → Prop}
+    {L prior Γ}
+    (sound : ∀ {s pos e a Δ T}, leaf s pos e = .ok a →
+      Replays L prior Δ e T a.proof → rule s.types e T a.levels)
     {s result body bs ty tm ev}
-    (ok : synthesize leaf s result body bs ty tm = .ok ev) :
+    (ok : synthesize leaf s result body bs ty tm = .ok ev)
+    (typed : Replays L prior Γ tm ty ev.typing) :
     Telescope rule s.types ty tm ev.formation.level ev.levels := by
-  induction bs generalizing s ty tm ev with
+  induction bs generalizing s ty tm ev Γ with
   | nil =>
     rw [synthesize] at ok
     obtain ⟨_, form, step⟩ := bind_ok ok
     obtain ⟨_, term, done⟩ := bind_ok step
     cases done
-    exact .result (atom_ok form) (sound term)
+    exact .result (atom_ok form) (sound term typed)
   | cons b bs ih =>
     rw [synthesize.eq_def] at ok
     split at ok <;> try contradiction
@@ -185,7 +240,7 @@ theorem synthesis_ok {leaf : Scope → Nat → Expr → Except Diagnostic TermEv
       obtain ⟨_, tail, done⟩ := bind_ok step
       cases done
       simp only [join_eq]
-      exact .binder (atom_ok form) (ih tail)
+      exact .binder (atom_ok form) (ih tail (lam_body typed))
 
 private theorem initial_annotation {level a A} (r : ResolvesAtom level [] a A) :
     A = .univ (.var 0) := by
@@ -215,6 +270,12 @@ theorem first_level {d : Declaration} {c : Claim} {leaf l ls}
 theorem inventory_of_checkFile {input v h} {r : Checked input v h}
     (ok : checkFile input v h = .ok r) :
     Telescope Body [] r.claim.type r.claim.body r.level r.levels := by
+  obtain ⟨_, body, _⟩ := closed_of_verify r.bodyOK
+  have typed : Replays (limits v h) [] ⟨[], [], []⟩ r.claim.body r.claim.type r.bodyProof := by
+    unfold Replays
+    unfold Claim.typing at body
+    rw [body]
+    rfl
   unfold checkFile at ok
   split at ok
   · contradiction
@@ -226,7 +287,7 @@ theorem inventory_of_checkFile {input v h} {r : Checked input v h}
     obtain ⟨_, _, step⟩ := bind_ok step
     obtain ⟨_, _, done⟩ := bind_ok step
     cases done
-    exact synthesis_ok body_ok syn
+    exact synthesis_ok body_ok syn typed
 
 end Ordinary
 

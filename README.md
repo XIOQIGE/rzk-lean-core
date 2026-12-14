@@ -227,8 +227,10 @@ for the [executable examples](tests/source/Check.lean).
 `Ordinary.Typed input v h r.decl r.claim r.level r.levels` and empty proof
 and conversion ledgers on both returned trees. The independent judgment
 combines the complete byte grammar, resolution, raw agreement of Π and λ
-domains, the L0.1 inventory, admissibility and both closed bounded kernel
-derivations. The outer annotation forces `v + 1 < h`.
+domains, the L0.1 inventory, exact leaf typing, admissibility and both closed
+bounded kernel derivations. Replaying each generated λ exposes its body
+premise. The leaf rule requires the weakened variable type or the universe
+at the computed code level. The outer annotation forces `v + 1 < h`.
 
 `Ordinary.Telescope.unique` fixes the classifier and ordered inventory
 for a resolved ordinary claim. The executable test replaces the outer
