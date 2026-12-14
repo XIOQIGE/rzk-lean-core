@@ -63,3 +63,4 @@ import RzkBridge.VerticalEdgeColors
 import RzkBridge.OrdinalBasedJ
 import RzkBridge.DirectUniverses
 import RzkBridge.DirectInterval
+import RzkBridge.DirectApplication
