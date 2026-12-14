@@ -49,7 +49,6 @@ theorem projections (tel : Telescope W.H ctx.types)
   subst G'
   exact Projected.action hl u d left right vars m images fst snd
 
-
 section Paste
 
 open Horizontal
@@ -76,7 +75,6 @@ theorem pastes (r : Rule W.H W.hints ctx φ ψ x y A l)
     PasteLaw W ctx φ ψ x y A := by
   intro Δ G F t σ keys other c d e m images hx hy hit next change
   exact r.action (base := W.base) (atlas' := other) q e m images hx hy hit next change
-
 
 /-- The second atlas is constructed from the given one on this
 test. No global atlas closed under every change of base is assumed. -/
@@ -109,7 +107,6 @@ theorem PasteLaw.tests (t : ContextLaw W ctx) (a : PasteLaw W ctx φ ψ x y A)
   exact ⟨G, F, σ, p, r, c, other, e, f, s, u, h, hit, next, law⟩
 
 end Paste
-
 
 section Restrictions
 
@@ -160,7 +157,6 @@ def BoundaryLaw : Prop :=
   ∀ {D : BisimplicialSet.{u}} (f : D ⟶ (full c X v).1) (p : D ⟶ c.F.1),
     f ≫ drop c X v = p ≫ c.i →
     pull f (μ := μ) ⟨_, value c X v⟩ = pull p ⟨_, v⟩
-
 
 /-- Factor the actual test through the face extension. This also
 identifies the tables at the two ends of the square, before quotienting
@@ -284,7 +280,6 @@ def Step.raw : Step → Judgment
   | .boundary ctx A φ a _ =>
       .convTerm ((extended ctx A φ a).withFace φ) (castVar A φ a) (weak a) (weak A)
 
-
 variable (W : World μ L) (ctx : Context)
 
 def Located (φ : Tope) : Prop :=
@@ -364,7 +359,6 @@ inductive Derivation : Step → Prop where
   | boundary {ctx : Context} {A a : Expr} {φ : Tope} {l : Level} :
       Derivation (.cast ctx A φ a l) → Derivation (.boundary ctx A φ a l)
 
-
 abbrev OnBase :=
   Telescope W.H ctx.types ∧ Scoped ctx ∧ W.charts ctx = none ∧ ContextLaw W ctx
 
@@ -431,7 +425,6 @@ theorem install (r : Restricted.Rule W.H W.large W.hints W.faces W.base ctx A φ
   have eq := Option.some.inj (b.symm.trans read)
   subst z
   simp [World.add, empty, face, Q]
-
 
 theorem Installed.sound (r : Restricted.Rule W.H W.large W.hints W.faces W.base ctx A φ a l)
     (scope : (Expr.restrict A φ a).checkScope ctx.cubes ctx.types.length = true)
@@ -534,7 +527,6 @@ theorem Derivation.sound {s : Step} (d : Derivation W s) :
     have h := (i.sound q.1 scope).2
     exact ⟨h.1, h.2, b, q, i, scope⟩
 
-
 theorem Derivation.ofRule (r : Restricted.Rule W.H W.large W.hints W.faces W.base ctx A φ a l)
     (empty : W.charts ctx = none) (face : W.charts (ctx.withFace φ) = none) :
     Derivation W (.restrict ctx A φ a l) := by
@@ -565,7 +557,6 @@ theorem Derivation.extend (d : Derivation W (.restrict ctx A φ a l))
     ofRule rule (by simp [World.add, base.2.2.1, a]) (by simp [World.add, oldFace.2.2.1, b])
   have applied := Derivation.cast (.forget cut) scope fresh
   exact ⟨Q, keep, applied, .boundary applied⟩
-
 
 /-! ## Extension points
 
@@ -643,7 +634,6 @@ def overFace : (tel K F).1 ⟶ IntervalBoundary.face K :=
 theorem overFace_inc : overFace K F ≫ IntervalBoundary.inc K = σ K F :=
   (IntervalBoundary.faceSquare K).lift_snd _ _ _
 
-
 private def pulledSlot {D : BisimplicialSet.{0}} (F : Tel μ)
     (g : F.1 ⟶ D) (c : K.Code D 0)
     (hit : F.2.lookup (P) 2 = some ((SectionValues.tagged (P)).pull g ⟨_, c⟩)) :
@@ -652,7 +642,6 @@ private def pulledSlot {D : BisimplicialSet.{0}} (F : Tel μ)
   code := K.subst g c
   lookup := hit.trans (congrArg some
     (Substitution.pack (a := (P).reindex g c) ((K.family 0).stable g) rfl))
-
 
 private def fromLookup {D : BisimplicialSet.{0}} (T : InterpretedTelescope (ordinalSplit μ) D)
     {B : BisimplicialSet.{0}} (F : InterpretedTelescope (ordinalSplit μ) B)
@@ -665,7 +654,6 @@ private def fromLookup {D : BisimplicialSet.{0}} (T : InterpretedTelescope (ordi
 def slot : Slot L K (tel K F) 2 .zero :=
   fromLookup K (IntervalObstruction.telescope K) F.telescope
     F.map (lookupCode K) (lookup_A K) (F.lookup 2)
-
 
 def ty := evalType L K key.types (tel K F)
 
@@ -684,27 +672,89 @@ theorem paired (v : IntervalRecOr.Result K) :
     ((P).pair (σ K F) (lookupTy K) (value K F v)).val = overFace K F ≫ v.val :=
   congrArg Subtype.val ((P).pair_unpair _ _ _)
 
+variable (hμ : μ.IsInaccessible)
+
+/-- Evaluate ordinary expressions in the pulled telescope itself.
+Only the horizontal disjunction uses the endpoint evaluator. -/
 def ops : LocalOps (tel K F) where
-  ty := ty K F
-  term X e := (IntervalRecOr.evaluate K e).bind fun v =>
-    check X ⟨ambient K F, value K F v⟩
+  ty := Formation.evaluate (L := L) K hμ key.types (tel K F)
+  term X e := match e with
+    | .recOr .. => (IntervalRecOr.evaluate K e).bind fun v =>
+      check X ⟨ambient K F, value K F v⟩
+    | _ => (Terms.model (L := L) K hμ (fun _ _ => none) (fun _ _ => F.obj)).interpOtherTerm
+        key (tel K F) X e
   hom _ _ _ := none
 
 theorem read_b :
-    (ops K F).term (ambient K F) b = some (value K F (IntervalBoundary.recOr K)) := by
+    (ops K F hμ).term (ambient K F) b = some (value K F (IntervalBoundary.recOr K)) := by
   change (IntervalRecOr.evaluate K b).bind _ = _
   rw [IntervalRecOr.original, Option.bind_some, check_ok]
 
 def program : Program μ := fun ctx =>
-  if ctx = key then some ⟨tel K F, ops K F⟩ else none
+  if ctx = key then some ⟨tel K F, ops K F hμ⟩ else none
 
-theorem select : Selected L (program K F) key (ops K F) :=
+theorem select : Selected L (program K F hμ) key (ops K F hμ) :=
   ⟨by simp [program], IntervalObstruction.boundary.checkedContext,
     F.depth.trans (depth K)⟩
 
-theorem valid : (interpret L K (program K F)).Valid (.hasType key b A) :=
-  (select K F).typed (A := A) (t := b) _ (ambient_type K F) trivial (read_b K F)
+theorem valid : (interpret L K (program K F hμ)).Valid (.hasType key b A) :=
+  (select K F hμ).typed (A := A) (t := b) _ (ambient_type K F) trivial (read_b K F hμ)
 
+
+private theorem slots : Slots L K key.types (tel K F) := by
+  intro i l h
+  change [(Modality.id, Expr.var 1), (Modality.id, Expr.var 0), (Modality.id, Expr.univ .zero)][i]? =
+    some (Modality.id, Expr.univ l) at h
+  match i with
+  | 0 | 1 => cases h
+  | 2 =>
+    have e : Level.zero = l := (Expr.univ.inj (congrArg Prod.snd (Option.some.inj h)))
+    subst l
+    exact ⟨slot K F⟩
+  | n + 3 => cases h
+
+section General
+variable {B : Tel μ} {H : OrdinalHierarchy μ L.height}
+    {Q : Program μ} {c : LocalOps B} {γ : Context}
+
+private theorem denotes (s : Selected L Q γ c)
+    (terms : ∀ X e, (∀ φ x ψ y, e ≠ Expr.recOr φ x ψ y) →
+      c.term X e = (Terms.model H hμ (fun _ _ => none) (fun _ _ => B.1)).interpOtherTerm γ B X e)
+    {X : RealizedTable μ μ B.1} {e : Expr} {v : Section (ordinalSplit μ) X}
+    (a : (Formation.model H hμ (fun _ _ => B.1)).TermDenotes γ B X e v) :
+    (interpret L H Q).TermDenotes γ B X e v := by
+  cases e with
+  | var => exact a
+  | recOr => cases a
+  | _ =>
+    apply (s.term (H := H) X _).trans
+    apply (terms X _ (by intros; intro eq; cases eq)).trans
+    first | exact a | cases a
+
+private theorem liftMember (s : Selected L Q γ c)
+    (types : c.ty = Formation.evaluate H hμ γ.types B)
+    (terms : ∀ X e, (∀ φ x ψ y, e ≠ Expr.recOr φ x ψ y) →
+      c.term X e = (Terms.model H hμ (fun _ _ => none) (fun _ _ => B.1)).interpOtherTerm γ B X e)
+    (codes : Slots L H γ.types B)
+    {e : Expr} {l : Level} (f : Formation.Form H γ.types e l) :
+    Derivable L (.hasType γ e (.univ l)) ∧
+    (interpret L H Q).Valid (.hasType γ e (.univ l)) := by
+  obtain ⟨hl, v, _, a, _⟩ := f.classify (ctx := γ) (hμ := hμ)
+    (base := fun _ _ => B.1) codes
+  have u : c.ty (.univ l) = some ((H.family (index L l hl)).U B.1) := by
+    rw [types]
+    exact eval_univ (Γ := γ.types) hl
+  exact ⟨.memberOfType (f.erase s.checked rfl), B, s.ready, _,
+    (s.type (H := H) _).trans u, v, denotes hμ s terms a⟩
+
+end General
+
+theorem member {e : Expr} {l : Level} (f : Formation.Form (L := L) K key.types e l) :
+    Derivable L (.hasType key e (.univ l)) ∧
+    (interpret L K (program K F hμ)).Valid (.hasType key e (.univ l)) := by
+  refine liftMember hμ (H := K) (select K F hμ) rfl ?_ (slots K F) f
+  intro X e h
+  cases e <;> first | rfl | exact (h _ _ _ _ rfl).elim
 
 /-- Forget z by the universal property, for any cartesian choice of prefix. -/
 def drop : IntervalCoercionFace.context K ⟶ (tel K F).1 :=
@@ -742,24 +792,24 @@ def read {D : BisimplicialSet.{0}} (g : D ⟶ (tel K F).1) :
   (W.model.interpOtherTerm key (tel K F) (ambient K F) b).map fun a =>
     g ≫ ((P).pair (σ K F) (lookupTy K) a).val
 
-theorem at_test (h : W.charts key = program K F key)
+theorem at_test (h : W.charts key = program K F W.large key)
     {D : BisimplicialSet.{0}} (g : D ⟶ (tel K F).1) :
     read K F W g = IntervalRecOr.test K b (g ≫ overFace K F) := by
-  have live : (program K F key).isSome := by rw [(select K F).found]; rfl
-  have e := (World.term_at (W := W) («P» := program K F) (ctx := key)
+  have live : (program K F W.large key).isSome := by rw [(select K F W.large).found]; rfl
+  have e := (World.term_at (W := W) («P» := program K F W.large) (ctx := key)
     (G := tel K F) (X := ambient K F) (a := b) h live).trans
-    (((select K F).term (G := tel K F) (H := W.H) (ambient K F) b).trans (read_b K F))
+    (((select K F W.large).term (G := tel K F) (H := W.H) (ambient K F) b).trans (read_b K F W.large))
   rw [read, e, Option.map_some, paired, IntervalRecOr.test, IntervalRecOr.original,
     Option.map_some, Category.assoc]
 
 end Read
 
-theorem natural (W : World μ L) (h : W.charts key = program K F key)
+theorem natural (W : World μ L) (h : W.charts key = program K F W.large key)
     {D E : BisimplicialSet.{0}} (g : D ⟶ (tel K F).1) (f : E ⟶ D) :
     read K F W (f ≫ g) = (read K F W g).map (f ≫ ·) := by
   rw [at_test K F W h, at_test K F W h, Category.assoc, IntervalRecOr.natural]
 
-theorem weaken (W : World μ L) (h : W.charts key = program K F key)
+theorem weaken (W : World μ L) (h : W.charts key = program K F W.large key)
     {D : BisimplicialSet.{0}} (g : D ⟶ IntervalCoercionFace.context K) :
     read K F W (g ≫ drop K F) =
       some (g ≫ ((P).pair (IntervalCoercionFace.toTerms K) (lookupTy K)
@@ -787,7 +837,7 @@ theorem overFace_lift : overFace K F ≫ lift K F = 𝟙 _ := by
   · rw [Category.assoc, e, overFace_inc, Category.id_comp]
   · rw [Category.assoc, v, overFace_vertex, Category.id_comp]
 
-theorem assigned (W : World μ L) (h : W.charts key = program K F key) (u v : Bool) :
+theorem assigned (W : World μ L) (h : W.charts key = program K F W.large key) (u v : Bool) :
     read K F W (IntervalBoundary.onFace K u v ≫ lift K F) =
       some ((DecodedInterval.boundary K u v).val ≫ IntervalBoundary.ambientMap K u v) := by
   rw [at_test K F W h, Category.assoc, lift_overFace, Category.comp_id,
@@ -854,7 +904,7 @@ def replay (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (C : Bisimplici
     World μ PointedSyntax.L :=
   { World.bounded K hμ C with
     charts := fun γ => if γ = PrefixFace.key then
-        PrefixFace.program K (PrefixFace.changeBase K) γ else World.joined K hμ C γ
+        PrefixFace.program K (PrefixFace.changeBase K) hμ γ else World.joined K hμ C γ
     base := fun cubes _ => if cubes = [.interval] then HorizontalEnds.H else C }
 
 abbrev initial : Tel μ := ⟨context (tower W), IntervalObstruction.telescope (tower W)⟩
@@ -976,7 +1026,7 @@ end Prefix
 abbrev prefixFace := PrefixFace.changeBase (tower W)
 
 def Original : Prop :=
-  W.charts PrefixFace.key = PrefixFace.program (tower W) (prefixFace W) PrefixFace.key
+  W.charts PrefixFace.key = PrefixFace.program (tower W) (prefixFace W) W.large PrefixFace.key
 
 def OriginalLaw : Prop :=
   Original W ∧ PrefixLaw W ∧
@@ -1062,12 +1112,11 @@ private theorem faceTerm (p : Face W) (e : Expr) :
     (((Interval.select_face (tower W)).term (L := PointedSyntax.L) (G := (target W).G)
       (H := W.H) (target W).ambient e).trans ((target W).ops_term _ _))
 
-
 theorem Original.valid (h : Original W) :
     W.model.Valid (.hasType PrefixFace.key IntervalObstruction.b IntervalObstruction.A) :=
   (World.same_chart (W := W) (ctx := PrefixFace.key)
-    (P := PrefixFace.program (tower W) (prefixFace W)) h
-    (by rw [(PrefixFace.select _ _).found]; rfl) rfl).mpr (PrefixFace.valid _ _)
+    (P := PrefixFace.program (tower W) (prefixFace W) W.large) h
+    (by rw [(PrefixFace.select _ _ _).found]; rfl) rfl).mpr (PrefixFace.valid _ _ _)
 
 theorem OriginalLaw.weaken (h : OriginalLaw W) (q : Face W) : WeakeningLaw W := by
   refine ⟨h, ?_⟩
@@ -1144,6 +1193,7 @@ end PointedTests
 use the four-slot interval and the projected pointed family. -/
 inductive Case where
   | shared (s : Step)
+  | faceMember (a : Expr) (l : Level)
   | original | ambient | variableZ | forget | coerce | prescription | boundary
   | argument (C : BisimplicialSet.{0})
   | lam (C : BisimplicialSet.{0})
@@ -1152,6 +1202,7 @@ inductive Case where
 
 def Case.raw : Case → Judgment
   | .shared s => s.raw
+  | .faceMember a l => .hasType PrefixFace.key a (.univ l)
   | .original => .hasType PrefixFace.key IntervalObstruction.b IntervalObstruction.A
   | .ambient => .isType Γz Az .zero
   | .variableZ => .hasType Γz z Tz
@@ -1171,6 +1222,8 @@ inductive Proof : Case → Prop where
   | ambient : Input W → Tests.here W IntervalObstruction.Γ = HorizontalEnds.H →
       Proof (.shared intervalBase) → Proof .ambient
   | variableZ : Proof .ambient → Proof .variableZ
+  | faceMember {a : Expr} {l : Level} : Original W →
+      Formation.Form W.H PrefixFace.key.types a l → Proof (.faceMember a l)
   | original : Original W → Tests.here W IntervalObstruction.Γ = HorizontalEnds.H →
       Proof (.shared intervalBase) → Proof .original
   | prescription : Proof .ambient → Proof .original → Face W → Proof .prescription
@@ -1195,6 +1248,7 @@ def Action : Case → Prop
   | .shared s => Stable W s
   | .ambient | .variableZ | .forget => FrameLaw W ∧ PrefixLaw W
   | .coerce => CastLaw W ∧ PrefixLaw W
+  | .faceMember a l => Original W ∧ Tests.FamilyLaw W PrefixFace.key a l
   | .original => OriginalLaw W
   | .prescription => BoundaryLaw W ∧ WeakeningLaw W
   | .boundary => BoundaryLaw W ∧ PrefixLaw W
@@ -1237,6 +1291,13 @@ theorem sound {s : Case} (d : Proof W s) :
   | variableZ _ ia =>
     have p : Input W := ia.2.2.1.1
     exact ⟨zd, atSource p rfl ((source W).variable_valid (Interval.select_full _)), ia.2.2⟩
+  | @faceMember a l h f =>
+    have d := PrefixFace.member (tower W) (prefixFace W) W.large f
+    have t := World.same_chart (W := W) (ctx := PrefixFace.key)
+      (P := PrefixFace.program (tower W) (prefixFace W) W.large)
+      (j := .hasType PrefixFace.key a (.univ l)) h
+      (by rw [(PrefixFace.select _ _ _).found]; rfl) rfl
+    exact ⟨d.1, t.mpr d.2, h, Tests.families f⟩
   | original h e _ ih =>
     exact ⟨IntervalObstruction.boundary, h.valid, h, prefixLaw W e ih.2.1 ih.2.2,
       fun g => PrefixFace.at_test _ _ _ h g, fun g f => PrefixFace.natural _ _ _ h g f⟩
@@ -1287,7 +1348,6 @@ theorem sound {s : Case} (d : Proof W s) :
       (PointedSyntax.domain h) (PointedSyntax.family h) (PointedSyntax.second h) arg.1 rfl,
       atPoint q.1 rfl (Pointed.pair_valid _ _ C).2.2, ih.2.2⟩
 
-
 /-- The final boundary judgment uses the same prescription as its
 unextended predecessor, tested along the map forgetting z. -/
 theorem Proof.boundary_weaken (d : Proof W .boundary) : WeakeningLaw W := by
@@ -1300,6 +1360,15 @@ variable (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (B : Bisimplicial
 
 local notation "J" => replay K hμ B
 
+/-- Move an ordinary membership derivation at the inserted key to the
+selected endpoint telescope. The old generic context rule itself
+requires an absent chart, so the new derivation uses the chart rule. -/
+theorem replayMember {V : World μ PointedSyntax.L} {a : Expr} {l : Level}
+    (d : Derivation V (.member PrefixFace.key a l)) (e : V.H = K) :
+    Proof (J) (.faceMember a l) := by
+  have f : Formation.Form V.H PrefixFace.key.types a l := d.sound.2.2.2.1
+  rw [e] at f
+  exact .faceMember rfl f
 
 theorem original : Proof (J) .original :=
   .original rfl rfl (.shared (oldForm K hμ B))
@@ -1401,7 +1470,6 @@ theorem preserve {j : Judgment} (h : W.model.Valid j) : (model W).Valid j := by
     obtain ⟨G, ok, X, Y, e, f, m⟩ := h
     exact ⟨G, ok, X, Y, keep e, keep f, m⟩
 
-
 theorem resolved (W : World μ L) :
     resolve W Γ (Mounted.initial W) T = some (IntervalCoercion.table (tower W)) := by
   simp only [resolve, ↓reduceIte]
@@ -1439,7 +1507,6 @@ theorem sigma_read {Y : RealizedTable μ μ X.display.total}
   change (read W γ G a).bind (fun Z =>
     (read W (γ.withTerm a) (push G Z) b).map fun V => Z.sigma V W.large.isRegular) = _
   rw [x, Option.bind_some, y, Option.map_some]
-
 
 section Tests
 
@@ -1498,7 +1565,6 @@ theorem atEdge_natural (h : resolve W γ G a = some X) (σ : D ⟶ G.1) :
   · cases h
 
 end Tests
-
 
 /-- Every successful read, including nested binders, commutes with
 testing. No decoding equation is required as a premise. -/
@@ -1569,7 +1635,6 @@ theorem natural {D : BisimplicialSet.{0}} (σ : D ⟶ G.1) (e : read W γ G a = 
       subst X
       rfl
 
-
 variable (W)
 
 def Joined (γ : Context) (a : Expr) : Prop :=
@@ -1615,7 +1680,6 @@ private theorem unpack (v : (model W).Valid (.isType γ a l)) :
   subst i
   exact ⟨G, X, h, ok, t, sm⟩
 
-
 private theorem domain (p : Proof W (.shared intervalBase)) (q : Proof W .original)
     (base : Tests.here W Γ = HorizontalEnds.H)
     (miss : W.model.interpType Γ (Mounted.initial W) T = none) :
@@ -1660,7 +1724,6 @@ theorem Form.valid (d : Form W γ a l) :
       X.sigma_small Y W.large.isRegular hi
         (sx.mono (W.H.mono (show index L l hl ≤ index L _ h from Nat.le_max_left _ _)))
         (sy.mono (W.H.mono (show index L k hk ≤ index L _ h from Nat.le_max_right _ _)))⟩
-
 
 theorem Form.sound (d : Form W γ a l) :
     Derivable L (.isType γ a l) ∧ (model W).Valid (.isType γ a l) ∧

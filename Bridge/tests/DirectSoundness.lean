@@ -56,7 +56,6 @@ example {D E : BisimplicialSet.{0}} (f : D ⟶ IntervalCoercionFace.context (tow
   erw [Category.assoc]
   exact h.1.2.2.1 _ g
 
-
 -- The same interpretation sees different fibers of the motive.
 private theorem onPoints : ApplicationLaw (J) pointContext :=
   (sound (pointed K hμ pointContext).1).2.2.1
@@ -101,7 +100,6 @@ example : ¬ (J).model.Valid (.hasType PointedSyntax.Γ
     (Y K hμ pointContext) (PointedDomain.body K hμ pointContext) K
   exact (replay_pointed (K := K) (hμ := hμ) (C := pointContext) rfl).mp e
 
-
 -- The shared induction still interprets generic judgments away from
 -- the interval and pointed entries.
 example : (J).model.Valid (.isType PointedSyntax.empty PointedSyntax.U PointedSyntax.one) := by
@@ -128,7 +126,6 @@ example : ¬ (J).model.Valid (.hasType Γz wrong Az) := by
     rfl
   exact (select_full K).reject (L := PointedSyntax.L) (H := K) (G := F.G) (A := Az) (X := F.ambient)
     (t := wrong) ((F.ops_ty Az).trans F.ambient_type) trivial ((F.ops_term _ _).trans miss)
-
 
 -- Both witnesses extend the ordinary evaluator. Read the actual
 -- context and type from the shared interpretation before extension.
@@ -189,7 +186,6 @@ example {D : BisimplicialSet.{0}} (σ : D ⟶ (GP).1) :
       some (((table (U)).sigma (source (R)).ambient hμ.isRegular).reindex σ) :=
   Composite.natural σ (sumRead K hμ pointContext)
 
-
 -- Keep the domain and change only the family to the newest variable,
 -- which holds a restriction element.
 private theorem wrongFamily :
@@ -221,7 +217,6 @@ example : ¬ (I).Valid (.isType Γ (.pi T (.var 0)) (.max .zero .zero)) := by
   unfold Composite.read at x y
   erw [x, Option.bind_some, y] at t
   cases t
-
 
 -- An arbitrary two-colour assignment recovers the prescribed table.
 -- With opposed endpoints that very table has no global section.
@@ -273,26 +268,39 @@ example {D : BisimplicialSet.{0}} (g : D ⟶ IntervalCoercionFace.context (U)) :
   (((interval K hμ pointContext).2.boundary_weaken).2 g).trans
     (((sound (interval K hμ pointContext).2).2.2.1.2.2.2 g).1)
 
+-- A chart must still support ordinary universe membership at the same
+-- raw key as the new endpoint judgment.
+example :
+    Derivable L (.hasType PrefixFace.key IntervalObstruction.U (.univ PointedSyntax.one)) ∧
+    (Composite.model (R)).Valid
+      (.hasType PrefixFace.key IntervalObstruction.U (.univ PointedSyntax.one)) ∧
+    Action (R) (.faceMember IntervalObstruction.U PointedSyntax.one) := by
+  have f : Formation.Form (R).H PrefixFace.key.types IntervalObstruction.U PointedSyntax.one :=
+    .basic ((PrincipalLevel.univ .zero).universeType PointedSyntax.allowed)
+  exact Composite.shared (Proof.faceMember (W := R) rfl f)
+
 -- The slot for the type code cannot stand for its own element.
-private theorem bad (M : OrdinalHierarchy μ 3) (G : PrefixFace.Change M) :
-    ¬ (interpret L M (PrefixFace.program M G)).Valid
+private theorem bad (M : OrdinalHierarchy μ 3) (G : PrefixFace.Change M) (large : μ.IsInaccessible) :
+    ¬ (interpret L M (PrefixFace.program M G large)).Valid
       (.hasType PrefixFace.key (IntervalRecOr.branches 2 0) A) := by
-  have ty : (PrefixFace.ops M G).ty A = some (PrefixFace.ambient M G) :=
+  have ty : (PrefixFace.ops M G large).ty A = some (PrefixFace.ambient M G) :=
     PrefixFace.ambient_type M G
-  refine (PrefixFace.select M G).reject (H := M) (L := L) (ctx := PrefixFace.key)
+  refine (PrefixFace.select M G large).reject (H := M) (L := L) (ctx := PrefixFace.key)
     (G := PrefixFace.tel M G) (X := PrefixFace.ambient M G) (A := A)
     (t := IntervalRecOr.branches 2 0) ty trivial ?_
   have e : IntervalRecOr.evaluate M (IntervalRecOr.branches 2 0) = none := by
     simp [IntervalRecOr.branches, IntervalRecOr.evaluate, IntervalRecOr.element_out M (le_refl 2)]
-  simp only [PrefixFace.ops, e, Option.bind_none]
+  change (IntervalRecOr.evaluate M (IntervalRecOr.branches 2 0)).bind (fun v =>
+    Direct.check (PrefixFace.ambient M G) ⟨PrefixFace.ambient M G, PrefixFace.value M G v⟩) = none
+  rw [e, Option.bind_none]
 
 example : ¬ (R).model.Valid (.hasType PrefixFace.key (IntervalRecOr.branches 2 0) A) := by
   have h : Original (R) := rfl
   have eq := World.same_chart (W := R) (ctx := PrefixFace.key)
-    (P := PrefixFace.program (U) (F))
+    (P := PrefixFace.program (U) (F) hμ)
     (j := .hasType PrefixFace.key (IntervalRecOr.branches 2 0) A) h
-    (by rw [(PrefixFace.select _ _).found]; rfl) rfl
-  exact fun v => bad (U) (F) (eq.mp v)
+    (by rw [(PrefixFace.select _ _ _).found]; rfl) rfl
+  exact fun v => bad (U) (F) hμ (eq.mp v)
 
 end
 end OriginalControls
