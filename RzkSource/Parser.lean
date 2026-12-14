@@ -37,7 +37,18 @@ def readName (eof : Nat) : Reader Name
     else .error (expected eof "identifier" (t :: ts))
 
 private def expression (eof : Nat) : Reader Expression := fun ts => do
-  if ts.head?.map Token.text == some "U" then
+  if ts.head?.map Token.text == some "Σ" then
+    let s ← readMark eof "Σ" ts
+    let l ← readMark eof "(" s.rest
+    let x ← readName eof l.rest
+    let c ← readMark eof ":" x.rest
+    let A ← readName eof c.rest
+    let r ← readMark eof ")" A.rest
+    let k ← readMark eof "," r.rest
+    let B ← readName eof k.rest
+    return ⟨.sigma s.value x.value A.value B.value, B.rest,
+      .sigma s.valid l.valid x.valid c.valid A.valid r.valid k.valid B.valid⟩
+  else if ts.head?.map Token.text == some "U" then
     let u ← readMark eof "U" ts
     let i ← readName eof u.rest
     return ⟨.univ u.value i.value, i.rest, .univ u.valid i.valid⟩

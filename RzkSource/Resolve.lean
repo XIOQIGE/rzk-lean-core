@@ -12,6 +12,9 @@ open RzkCore
 inductive ResolvesAtom (level : String) (names : List String) : Atom → Expr → Prop where
   | var {t i} : names[i]? = some t.text → ResolvesAtom level names (.ref t) (.var i)
   | univ {u t} : t.text = level → ResolvesAtom level names (.univ u t) (.univ (.var 0))
+  | sigma {s x A B i j} : x.text ∉ names → names[i]? = some A.text →
+      (x.text :: names)[j]? = some B.text →
+      ResolvesAtom level names (.sigma s x A B) (.sigma (.var i) (.var j))
 
 /-- An annotation sees only older variables. No shadowing in either telescope. -/
 inductive ResolvesScope (level : String) (bind : Expr → Expr → Expr) (last : Atom) :
@@ -33,16 +36,27 @@ structure Resolves (d : Declaration) (c : Claim) : Prop where
   type : ResolvesScope d.level.text .pi d.type.result [] d.type.binders c.type
   body : ResolvesScope d.level.text .lam d.body.result [] d.body.binders c.body
 
+private def lookup (names : List String) (t : Token) :
+    Except Diagnostic {i : Nat // names[i]? = some t.text} :=
+  let i := names.idxOf t.text
+  if h : names[i]? = some t.text then .ok ⟨i, h⟩
+  else .error ⟨t.span.start, s!"unresolved variable '{t.text}'"⟩
+
 private def resolveAtom (level : String) (names : List String) (a : Atom) :
     Except Diagnostic {e // ResolvesAtom level names a e} :=
   match a with
-  | .ref t =>
-    let i := names.idxOf t.text
-    if h : names[i]? = some t.text then .ok ⟨.var i, .var h⟩
-    else .error ⟨t.span.start, s!"unresolved variable '{t.text}'"⟩
+  | .ref t => do
+    let i ← lookup names t
+    return ⟨.var i.val, .var i.property⟩
   | .univ _ t =>
     if h : t.text = level then .ok ⟨.univ (.var 0), .univ h⟩
     else .error ⟨t.span.start, s!"unresolved level '{t.text}'"⟩
+  | .sigma _ x A B => do
+    if fresh : x.text ∉ names then
+      let i ← lookup names A
+      let j ← lookup (x.text :: names) B
+      return ⟨.sigma (.var i.val) (.var j.val), .sigma fresh i.property j.property⟩
+    else throw ⟨x.span.start, s!"duplicate binder '{x.text}'"⟩
 
 private def resolveScope (level : String) (bind : Expr → Expr → Expr) (last : Atom)
     (names : List String) (bs : List Binder) :

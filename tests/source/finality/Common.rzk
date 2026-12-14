@@ -1,0 +1,1 @@
+def product [i] : Π (A : U i) (B : U i), U i := λ (A : U i) (B : U i), Σ (x : A), B
