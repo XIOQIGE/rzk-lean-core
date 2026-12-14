@@ -67,3 +67,4 @@ import RzkBridge.DirectApplication
 import RzkBridge.DirectSubstitution
 import RzkBridge.DirectFormation
 import RzkBridge.DirectTerms
+import RzkBridge.DirectComparison
