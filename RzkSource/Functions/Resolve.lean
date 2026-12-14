@@ -12,6 +12,17 @@ private def lookup (names : List String) (token : Token) :
   if h : names[i]? = some token.text then .ok ⟨i, h⟩
   else .error ⟨token.span.start, s!"unresolved variable '{token.text}'"⟩
 
+private def resolveTerm (names : List String) (term : Term) :
+    Except Diagnostic {e // TermAt names term e} :=
+  match term with
+  | .ref token => do
+    let i ← lookup names token
+    return ⟨.var i.val, .var i.property⟩
+  | .app _ fn arg _ => do
+    let F ← resolveTerm names fn
+    let X ← resolveTerm names arg
+    return ⟨.app F.val X.val, .app F.property X.property⟩
+
 private def resolveType (level : String) (names : List String) (ty : Ty) :
     Except Diagnostic {e // TypeAt level names ty e} :=
   match ty with
@@ -27,17 +38,11 @@ private def resolveType (level : String) (names : List String) (ty : Ty) :
       let B ← resolveType level (name.text :: names) family
       return ⟨.pi A.val B.val, .pi fresh A.property B.property⟩
     else throw ⟨name.span.start, s!"duplicate binder '{name.text}'"⟩
-
-private def resolveTerm (names : List String) (term : Term) :
-    Except Diagnostic {e // TermAt names term e} :=
-  match term with
-  | .ref token => do
-    let i ← lookup names token
-    return ⟨.var i.val, .var i.property⟩
-  | .app _ fn arg _ => do
-    let F ← resolveTerm names fn
-    let X ← resolveTerm names arg
-    return ⟨.app F.val X.val, .app F.property X.property⟩
+  | .id _ _ a x y _ => do
+    let A ← resolveType level names a
+    let X ← resolveTerm names x
+    let Y ← resolveTerm names y
+    return ⟨.id A.val X.val Y.val, .id A.property X.property Y.property⟩
 
 private def resolveScope (level : String) (bind : Expr → Expr → Expr)
     {leaf : List String → Expr → Prop}
@@ -79,6 +84,11 @@ private theorem TypeAt.first_level {level : String} {ty : Ty} {e : Expr} {l ls}
       cases inv with
       | pi formedDomain _ =>
         exact List.mem_append_left _ (domainIH resolvedDomain formedDomain)
+  | id _ _ _ _ _ _ ih =>
+    cases res with
+    | id carrier _ _ =>
+      cases inv with
+      | id formed _ _ => exact List.mem_append_left _ (ih carrier formed)
 
 /-- The leftmost closed type annotation reaches the written universe, whose
 successor is in the formation inventory. -/

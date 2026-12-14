@@ -36,7 +36,7 @@ private def checkProject (path : System.FilePath) (bytes : ByteArray) (value hei
       report path s!"{d.name.text} using {used}" d.level.text value height
 
 private inductive Mode where
-  | ordinary | project | functions
+  | ordinary | project | localFile (profile : RzkSource.Functions.Profile)
 
 private def checkPath (path : System.FilePath) (mode : Mode) (value height : Nat) :
     IO UInt32 := do
@@ -48,24 +48,33 @@ private def checkPath (path : System.FilePath) (mode : Mode) (value height : Nat
       match RzkSource.checkFile bytes value height with
       | .error e => badInput path e
       | .ok r => report path r.decl.name.text r.decl.level.text value height
-    | .functions =>
-      match RzkSource.Functions.checkFile bytes value height with
+    | .localFile profile =>
+      match RzkSource.Functions.checkProfile profile bytes value height with
       | .error e => badInput path e
-      | .ok r => report path r.decl.name.text r.decl.level.text value height "G0.2"
+      | .ok r =>
+        let version := match profile with
+          | .functions => "G0.2"
+          | .paths => "G0.3"
+        report path r.decl.name.text r.decl.level.text value height version
   catch e =>
     IO.eprintln s!"{path}: I/O error: {e}"
     return 2
 
 private def usage : IO UInt32 := do
-  IO.eprintln "usage: rzk-check [--level N --height H] [--project | --functions] FILE"
+  IO.eprintln "usage: rzk-check [--level N --height H] [--project | --functions | --paths] FILE"
   IO.eprintln "N and H are natural numbers (defaults 0 and 2)."
   return 2
 
 private def run (args : List String) (v h : Nat) : IO UInt32 :=
   match args with
-  | [path] => if path.startsWith "-" then usage else checkPath path .ordinary v h
-  | ["--project", path] => if path.startsWith "-" then usage else checkPath path .project v h
-  | ["--functions", path] => if path.startsWith "-" then usage else checkPath path .functions v h
+  | [path] =>
+    if path.startsWith "-" then usage else checkPath path .ordinary v h
+  | ["--project", path] =>
+    if path.startsWith "-" then usage else checkPath path .project v h
+  | ["--functions", path] =>
+    if path.startsWith "-" then usage else checkPath path (.localFile .functions) v h
+  | ["--paths", path] =>
+    if path.startsWith "-" then usage else checkPath path (.localFile .paths) v h
   | _ => usage
 
 def main (args : List String) : IO UInt32 := do
