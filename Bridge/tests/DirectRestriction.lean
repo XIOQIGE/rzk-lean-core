@@ -1,4 +1,4 @@
-import RzkBridge.DirectWorld
+import RzkBridge.DirectSoundness
 import RzkBridge.IntervalObstruction
 
 open CategoryTheory RzkBridge RzkCore
@@ -202,6 +202,44 @@ example : ∃ J : PartialInterpretation (ordinary μ) L,
   exact ⟨((before K hμ).add (Extension.program (L := L) K hμ hints c X v U paste)).model,
     keep, form, app, eq⟩
 
+
+-- From a covered derivation in the old face, through formation and
+-- forgetting to the generic restricted variable and its comparison.
+example :
+    ∃ J : World μ L,
+      (∀ j, (before K hμ).model.Valid j → J.model.Valid j) ∧
+      J.model.Valid (.hasType (δ paste) (castVar U .top paste) U) ∧
+      J.model.Valid (.convTerm ((δ paste).withFace .top) (castVar U .top paste) (weak paste) U) ∧
+      Tests.ExtendedLaw J Γ U .top paste := by
+  have d := Direct.Derivation.ofRule (W := before K hμ) (ctx := Γ) (l := one)
+    (A := U) (a := paste) (φ := .top) (covered K hμ) rfl rfl
+  obtain ⟨Q, h, t, b⟩ := d.extend rfl rfl rfl
+  obtain ⟨_, valid, _, ⟨_, law, _⟩, _⟩ := b.sound
+  exact ⟨_, h, t.sound.2.1, valid, law⟩
+
+-- The old face must still use the generic evaluator for
+-- the restriction premise. An occupied key disables generic dispatch.
+example (Q : Program μ) (hit : (Q (Γ.withFace .top)).isSome) :
+    ¬ Derivation { before K hμ with charts := Q } (.restrict Γ U .top paste one) := by
+  intro d
+  obtain ⟨_, _, _, _, _, _, oldFace, _⟩ := d.sound
+  have free : Q (Γ.withFace .top) = none := oldFace.2.2.1
+  rw [free] at hit
+  cases hit
+
+-- A missing face keeps the ordinary context and raw judgment but
+-- blocks this same formation rule.
+example :
+    let J := { before K hμ with faces := fun _ _ _ => none }
+    Derivation J (.context Γ) ∧ Derivable L (.isType Γ R one) ∧
+      ¬ Derivation J (.restrict Γ U .top (.var 0) one) := by
+  intro J
+  refine ⟨.context (rule K hμ).tel rfl rfl, (rule K hμ).sound.1.1, ?_⟩
+  intro d
+  obtain ⟨G, _, X, t, _⟩ := d.sound.2.1
+  change none = some X at t
+  cases t
+
 end
 
 open CategoryTheory RzkBridge RzkCore
@@ -240,5 +278,6 @@ example : ¬ (I).Valid (.hasType PointedSyntax.Γ
   apply Application.reject_first hμ (PointedDomain.X K hμ pointContext)
     (PointedDomain.Y K hμ pointContext) (PointedDomain.body K hμ pointContext) K
   exact (World.at_pointed K hμ pointContext rfl).mp e
+
 
 end
