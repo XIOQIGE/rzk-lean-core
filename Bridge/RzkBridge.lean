@@ -43,3 +43,4 @@ import RzkBridge.OrdinalRestriction
 import RzkBridge.OrdinalRestrictionTerms
 import RzkBridge.DependentProduct
 import RzkBridge.SectionAdjunction
+import RzkBridge.ReedyProduct
