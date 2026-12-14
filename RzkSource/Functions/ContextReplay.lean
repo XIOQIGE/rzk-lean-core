@@ -89,23 +89,27 @@ private def isContext : Judgment → Bool
   | .isContext _ => true
   | _ => false
 
--- A shared proof is sufficient to reuse the exact footprint. For a
--- different proof compute its own result, even at the identical goal.
+-- Distinct proofs of one context can have different ledgers. On a
+-- pointer miss replay the supplied proof, even if its goal is cached.
+-- On success replace the old entry even when the ledgers agree. Later
+-- siblings often share this proof instead of the first one seen.
 private def cached (c : Cache L prior) (f : Thunk (Answer L prior (ok L prior i j p))) :
     Answer L prior (ok L prior i j p) :=
   if isContext j then
-    match lookup L prior i j c with
-    | some ⟨h, hi, hj⟩ =>
-      if same : withPtrEq p h.p (fun _ => decide (f.get.val = some h.fp)) (by
-          intro eq
-          exact decide_eq_true (by rw [f.get.spec, eq, hi, hj, h.passed])) then
-        ⟨some h.fp, c, (of_decide_eq_true same).symm.trans f.get.spec⟩
-      else f.get
-    | none =>
-      let r := f.get
-      match he : r.val with
-      | some fp => ⟨r.val, ⟨i, j, p, fp, r.spec.symm.trans he⟩ :: r.cache, r.spec⟩
-      | none => r
+    let r : Answer L prior (ok L prior i j p) :=
+      match lookup L prior i j c with
+      | some ⟨h, hi, hj⟩ =>
+        if same : withPtrEq p h.p (fun _ => decide (f.get.val = some h.fp)) (by
+            intro eq
+            exact decide_eq_true (by rw [f.get.spec, eq, hi, hj, h.passed])) then
+          ⟨some h.fp, c, (of_decide_eq_true same).symm.trans f.get.spec⟩
+        else f.get
+      | none => f.get
+    match he : r.val with
+    | some fp =>
+      let rest := r.cache.eraseP fun x => decide (i = x.i ∧ j = x.j)
+      ⟨r.val, ⟨i, j, p, fp, r.spec.symm.trans he⟩ :: rest, r.spec⟩
+    | none => r
   else f.get
 
 private def Answer.cast {L : UniverseLimits} {prior} {a b : Ledger} (r : Answer L prior a)

@@ -673,7 +673,12 @@ from an assumption-free ordered run at the declaration key's bounds.
 [`ContextReplay.footprint_agrees`](RzkSource/Functions/ContextReplay.lean)
 proves exact agreement with kernel replay for every history, flag,
 goal and proof. Reusing a shared context preserves repeated uses in
-order, including any external assumptions.
+order, including any external assumptions. The cache keeps the most
+recent successful proof for a context and comparison flag. On a pointer
+miss the checker replays the new proof and updates the cache even when
+the ledger is unchanged. This matters when separate parts of an enclosing
+declaration rebuild the same context. The [project test](tests/source/PathsProject.sh)
+duplicates the `indPath` parameter type and checks both possible callees.
 
 ```sh
 bash tests/source/FunctionSwap.sh

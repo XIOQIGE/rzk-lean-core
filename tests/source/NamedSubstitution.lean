@@ -71,6 +71,11 @@ private def contexts : IO Unit := do
     require (decide (ContextReplay.footprint limits prior conv j p = expected ∧
       (replay limits prior conv j p).map Result.footprint = expected)) "wrong ordered ledger"
   test (tree x y (unitAt x)) ⟨⟨[a, b, a], []⟩, ⟨[], []⟩⟩
+  -- After switching proofs the repeated y still contributes its own use.
+  test (tree x y (unitAt y)) ⟨⟨[a, b, b], []⟩, ⟨[], []⟩⟩
+  let invalid := tree x y (unitAt (unitAt y))
+  require ((ContextReplay.footprint limits prior false j invalid).isNone &&
+    (replay limits prior false j invalid).isNone) "typing proof accepted as a cached context"
   test (tree x y (unitAt x)) ⟨⟨[], []⟩, ⟨[a, b, a], []⟩⟩ true
   test (tree x x (transport x y)) ⟨⟨[a, a], []⟩, ⟨[a, b], []⟩⟩
   test (tree u v (unitAt u)) ⟨⟨[], [extA, extB, extA]⟩, ⟨[], []⟩⟩
