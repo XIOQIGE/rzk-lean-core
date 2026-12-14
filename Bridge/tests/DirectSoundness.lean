@@ -395,3 +395,40 @@ example : (I).interpCtx (Γz.withTerm z) = none := by
 
 end
 end ExtensionControls
+
+section WeakenedControls
+
+open RzkBridge.Direct.Extensions RzkBridge.Direct.Substitution RzkBridge.Direct.Restricted.Extension
+open RzkBridge.IntervalObstruction
+noncomputable section
+variable {μ : Cardinal.{0}} (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible)
+local notation "J" => replay K hμ pointContext
+local notation "S" => source (J)
+
+-- Lowering an expression that mentions the newest slot fails the round trip.
+example : Weakened.back (.var 0) = none := rfl
+example : Weakened.back (.var 1) = some (.var 0) := rfl
+
+example :
+    let j := Judgment.hasType two (.var 0) (weak Tz)
+    let k := Judgment.hasType two (.var 1) (weak Tz)
+    ¬ (Extensions.model (J)).Valid j ∧
+      (Derivable L j ∧ (Weakened.model (J)).Valid j) ∧
+      (Derivable L k ∧ (Weakened.model (J)).Valid k) :=
+  ⟨Weakened.before K hμ pointContext, Weakened.repeated K hμ pointContext⟩
+
+-- The new entry follows the supplied argument. The other follows
+-- the old generic section along the map to the four-slot prefix.
+example {D : BisimplicialSet.{0}} (σ : D ⟶ (S).G.1)
+    (v : Section (ordinalSplit μ) ((S).restricted.reindex σ)) :
+    let H := push (S).G (S).restricted
+    let f := ((ordinalComprehension μ).pair σ (S).restricted v).val
+    (slot H 0).map (pull f) = some ⟨(S).restricted.reindex σ, v⟩ ∧
+    (slot H 1).map (pull f) = some (pull σ ⟨(S).restricted, (S).variableZ⟩) :=
+  Weakened.repeated_test K hμ pointContext σ v
+
+example : (Weakened.model (J)).Valid (.convTerm Direct.Interval.onFace cz bz Az) :=
+  Weakened.preserve (Extensions.preserve (Composite.shared (interval K hμ pointContext).2).2.1)
+
+end
+end WeakenedControls
