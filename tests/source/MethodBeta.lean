@@ -174,7 +174,45 @@ private def motiveChecks : IO Unit := do
     require (applied.claim.body == specialized.claim.body && applied.claim.type != specialized.claim.type)
       s!"expected an unchanged method and distinct written motive for {name}"
 
+private def methodSlot (point : String) (res := "Π(t:A),A") (dom := "((C a) [refl a])") :=
+  let family := "Π(z:A),Π(w:[Id A z z]),U i"
+  let use := s!"Π(a:A),Π(C:{family}),Π(d:{dom}),Π(v:A),A"
+  declaration s!"(A:U i)(x:A)(y:A)(use:{use})" res
+    s!"(((use x) [λ(z:A), [λ(w:[Id A z z]), A]]) {point})"
+
+private def slotChecks : IO Unit := do
+  let s := methodSlot "x"
+  let r ← accept s.toUTF8
+  let other ← accept (methodSlot "y").toUTF8
+  let .lam A (.lam X (.lam Y (.lam U (.app f x)))) := r.claim.body
+    | throw (IO.userError "expected the original four binders and application")
+  let ctx := [A, X, Y, U].foldl Context.withTerm ⟨[], [], []⟩
+  let .step (.core (.app D B g a)) (.cons fn (.cons method .nil)) := leaf r.bodyProof
+    | throw (IO.userError "expected final application")
+  let .step (.core (.conversion (.transport z R T _))) _ := method
+    | throw (IO.userError "expected conversion at the method")
+  let .step (.core (.app ..)) (.cons _ (.cons alternate .nil)) := leaf other.bodyProof
+    | throw (IO.userError "expected second application")
+  let .app (.app _ start) M := f | throw (IO.userError "missing family")
+  require (decide (x = .var 2 ∧ f = g ∧ x = a ∧ z = x ∧ R = .var 3 ∧
+    start = .var 2 ∧ T = D ∧ D = atStart M 2)) "method or domain changed"
+  let goal := Judgment.hasType ctx (.app f x) (B.substTerm [] (.single x))
+  let forged := Proof.node (.core (.app D B g a)) [fn, alternate]
+  require (kernel.verify goal (leaf r.bodyProof) && kernel.verify (.hasType ctx (.var 1) D) alternate &&
+    !kernel.verify goal forged) "accepted a valid converted y in the slot for x"
+  let exact ← accept (methodSlot "x" "Π(t:A),A" "A").toUTF8
+  let .step (.core (.app ..)) (.cons _ (.cons (.step (.core (.var ..)) _) .nil)) := leaf exact.bodyProof
+    | throw (IO.userError "the exact method should stay direct")
+  let renamed ← accept (s.replace "use" "consume").toUTF8 1
+  require (renamed.claim == r.claim) "changed local consumer after renaming"
+  reject s "type scope or universe bound failed" 12 1 2
+  let wrong := methodSlot "x" "Π(t:A),[Id A x t]"
+  reject wrong "application argument type mismatch" (wrong.utf8ByteSize - 2)
+  let .error _ := parseProfile .functions s.toUTF8 | throw (IO.userError "leaked into functions")
+  let .error _ := RzkSource.parse s.toUTF8 | throw (IO.userError "leaked into legacy")
+
 def main : IO Unit := do
+  slotChecks
   motiveChecks
   shortChecks
   checkMethod "tests/source/finality/concat-method.rzk" "concatMethod"
@@ -184,4 +222,4 @@ def main : IO Unit := do
   checkMethod "tests/source/finality/ap-method.rzk" "apMethod"
     [u, u, .var 1, .var 2, .pi (.var 3) (.var 3), .id (.var 4) (.var 2) (.var 1)]
     (.id (.var 5) point point) (.refl (.app (.var 1) (.var 3)))
-  IO.println "Motive application congruence, method beta transport, dependent result, exact result and one-step rejection controls passed"
+  IO.println "Method argument, motive application congruence, method beta transport, dependent result, exact result and one-step rejection controls passed"

@@ -5,11 +5,12 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. The paths profile (G0.10) also
+imports. Both profiles allow nested products. The paths profile (G0.11) also
 admits local type-valued abstraction, identity formation and encoding,
 local family decoding, reflexivity and based elimination with a named
 local carrier and motive. Result checking permits one typed β step or the two
 steps of a local motive applied to a variable and a fixed argument.
+A final application can use this motive comparison for its method.
 -/
 
 namespace RzkSource.Functions
@@ -257,8 +258,12 @@ theorem LocalFamily.binder_iff {Γ A b T} :
   · rintro ⟨_, _, a, t, rfl⟩
     exact .binder a t
 
+/-- The domain obtained after supplying a two-binder family and its start. -/
+def atStart (M : Expr) (n : Nat) : Expr := .app (.app M (.var n)) (.refl (.var n))
+
 /-- Synthesis (`Has`) stays exact. Only the final result under the
-declaration binders may be checked against the expansion of its type.
+declaration binders or the method of the final application may be
+checked against the expansion of its type.
 All premises above the β steps are syntax-directed. -/
 inductive Checks (m : Profile) : List Expr → Expr → Expr → Prop where
   | same {Γ t T} : Has Γ t T → Checks m Γ t T
@@ -276,6 +281,12 @@ inductive Checks (m : Profile) : List Expr → Expr → Expr → Prop where
       Has Γ p (E.substTerm [] (.single (.var n))) →
       Has Γ t ((b.substTerm [] (TermSubst.single (.var n)).lift).substTerm [] (.single p)) →
       Checks m Γ t (.app (.app (.lam D (.lam E b)) (.var n)) p)
+  | method {Γ g n D E b d B A C} : m = .paths →
+      Has Γ (.app (.app g (.var n)) (.lam D (.lam E b)))
+        (.pi (atStart (.lam D (.lam E b)) n) B) →
+      Checks m Γ d (atStart (.lam D (.lam E b)) n) →
+      B.substTerm [] (.single d) = .pi A C →
+      Checks m Γ (.app (.app (.app g (.var n)) (.lam D (.lam E b))) d) (.pi A C)
 
 theorem Checks.functions {Γ t T} (h : Checks .functions Γ t T) : Has Γ t T := by
   induction h with
@@ -283,6 +294,7 @@ theorem Checks.functions {Γ t T} (h : Checks .functions Γ t T) : Has Γ t T :=
   | lam _ ih => exact .lam ih
   | beta h => cases h
   | motive h => cases h
+  | method h => cases h
 
 /-- At a redex, either the exact type already works or substitution
 must yield the inferred type. No other result conversion is admissible. -/
@@ -319,6 +331,24 @@ theorem Checks.motive_iff {Γ D E b n p t} :
   · rintro (h | ⟨_, _, _, d, f, x, u, v, w, y⟩)
     · exact .same h
     · exact .motive rfl d f x u v w y
+
+/-- The method can use the two-binder comparison exactly at the actual
+domain. There is no conversion of the remaining product. -/
+theorem Checks.method_iff {Γ g n D E b d A C} :
+    Checks .paths Γ (.app (.app (.app g (.var n)) (.lam D (.lam E b))) d) (.pi A C) ↔
+      Has Γ (.app (.app (.app g (.var n)) (.lam D (.lam E b))) d) (.pi A C) ∨
+      (∃ B, Has Γ (.app (.app g (.var n)) (.lam D (.lam E b)))
+          (.pi (atStart (.lam D (.lam E b)) n) B) ∧
+        Checks .paths Γ d (atStart (.lam D (.lam E b)) n) ∧
+        B.substTerm [] (.single d) = .pi A C) := by
+  constructor
+  · intro h
+    cases h with
+    | same a => exact .inl a
+    | method _ f t eq => exact .inr ⟨_, f, t, eq⟩
+  · rintro (h | ⟨_, f, t, eq⟩)
+    · exact .same h
+    · exact .method rfl f t eq
 
 /-- The entire applied term must synthesize the universe used to
 decode it. A partially applied function is insufficient. -/

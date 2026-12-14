@@ -70,7 +70,7 @@ def checkProfile (profile : Profile) (input : ByteArray) (v h : Nat) :
 
 /-- Every successful profile check supplies the independent source judgment
 and closed replay of both emitted trees. The `proofs` field limits
-conversion to the result spine of the body proof. -/
+conversion to the result and argument spine of the body proof. -/
 theorem checkProfile_sound {profile input v h} {r : ProfileChecked profile input v h}
     (_ok : checkProfile profile input v h = .ok r) :
     ProfileTyped profile input v h r.decl r.claim r.level r.levels ∧

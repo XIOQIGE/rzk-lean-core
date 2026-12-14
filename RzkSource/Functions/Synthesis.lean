@@ -159,6 +159,18 @@ private def familyResult (s : Scope) (ds : Allowed m s.context) {b}
         .univ, .univ ds⟩, .result (h ▸ body.typed)⟩
     | _ => .error ⟨pos, "family abstraction: expected a type-valued body"⟩
 
+private def inferRefl (s : Scope) (ds : Allowed m s.context) (enabled : m = .paths)
+    (pos : Nat) {x} (a : Inferred m s.types x) : Except Diagnostic (Inferred m s.types (.refl x)) := do
+  match hx : a.type with
+  | .var n =>
+    match found : s.types[n]? with
+    | some (.univ l) =>
+      let A := localCarrier s ds n l found
+      return ⟨.id (.var n) x x, core (.refl (.var n) x l) [A.proof, a.proof],
+        .refl (hx ▸ a.typed) found, .refl enabled A.direct a.direct, .other (fun _ _ h => nomatch h)⟩
+    | _ => throw ⟨pos, "reflexivity carrier is not declared in a universe"⟩
+  | _ => throw ⟨pos, "unsupported reflexivity carrier: expected a local type variable"⟩
+
 /-- Infer each side from its own local occurrences. The first application
 returns the substituted type used to check the next argument. -/
 def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
@@ -229,15 +241,7 @@ def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
   | .refl left _ point _, .refl x => do
     if enabled : m = .paths then
       let a ← inferLocal s ds point x
-      match hx : a.type with
-      | .var n =>
-        match found : s.types[n]? with
-        | some (.univ l) =>
-          let A := localCarrier s ds n l found
-          return ⟨.id (.var n) x x, core (.refl (.var n) x l) [A.proof, a.proof],
-            .refl (hx ▸ a.typed) found, .refl enabled A.direct a.direct, .other (fun _ _ h => nomatch h)⟩
-        | _ => throw ⟨left.span.start, "reflexivity carrier is not declared in a universe"⟩
-      | _ => throw ⟨left.span.start, "unsupported reflexivity carrier: expected a local type variable"⟩
+      inferRefl s ds enabled left.span.start a
     else throw ⟨left.span.start, "reflexivity requires the paths profile"⟩
   | .ref t, .var n => inferVar s ds t.span.start n
   | .app _ u v _, .app f x => do
@@ -323,7 +327,8 @@ def motiveCertificate (D E b : Expr) (n : Nat) (p t : Expr) (j r k l : Level)
   let reduced := core (.decode rhs l) [Proof.node (.letTerm F (.univ l) c p k l.succ) kids]
   transportCode lhs rhs t l written reduced step value
 
-/-- At most one result conversion, below declaration lambdas.
+/-- Below declaration lambdas a conversion can occur at the result
+or on the argument spine, with each function proof kept direct.
 In particular none of the β premises may themselves invoke conversion. -/
 inductive ResultProof (m : Profile) : Proof → Prop where
   | same {p} : Allowed m p → ResultProof m p
@@ -336,6 +341,9 @@ inductive ResultProof (m : Profile) : Proof → Prop where
       Allowed m d → Allowed m a → Allowed m f → Allowed m x → Allowed m u →
       Allowed m v → Allowed m w → Allowed m z → Allowed m q → Allowed m y →
       ResultProof m (motiveCertificate D E b n p t j r k l d a f x u v w z q y)
+  | method {g D E b n d B p q} : m = .paths → Allowed m p → ResultProof m q →
+      ResultProof m (core (.app (atStart (.lam D (.lam E b)) n) B
+        (.app (.app g (.var n)) (.lam D (.lam E b))) d) [p, q])
 
 theorem ResultProof.functions {p} (h : ResultProof .functions p) : Direct p := by
   induction h with
@@ -343,12 +351,51 @@ theorem ResultProof.functions {p} (h : ResultProof .functions p) : Direct p := b
   | lam a b _ ih => exact .lam a b ih
   | beta h => cases h
   | motive h => cases h
+  | method h => cases h
 
 structure Evidence (m : Profile) (Γ : List Expr) (A e : Expr) where
   formation : Domain m Γ A
   proof : Proof
   typed : Checks m Γ e A
   direct : ResultProof m proof
+
+/-- Shared typed conversion for a written result and for a method whose
+domain is obtained by specializing the actual function type. -/
+private def checkMotive (s : Scope) (ds : Allowed m s.context) (enabled : m = .paths)
+    (dom inner dep body : Term) (pointPos argPos pos : Nat)
+    {e p} (value : Inferred m s.types e) (u : Inferred m s.types p) (D E b : Expr) (n : Nat)
+    (a : Domain m s.types (.app (.app (.lam D (.lam E b)) (.var n)) p)) :
+    Except Diagnostic (Evidence m s.types (.app (.app (.lam D (.lam E b)) (.var n)) p) e) := do
+  let mismatch := Diagnostic.mk pos "local term does not have the declared result type"
+  let code ← inferLocal s ds dom D
+  let ⟨d, hd⟩ ← code.asDomain dom.span.start
+  let under := extend s d
+  have du : Allowed m under.context := .extend ds d.direct
+  let f ← inferLocal under du inner (.lam E b)
+  let ⟨cod, localFam⟩ ← familyResult under du f inner.span.start
+  let hf ← f.expect (.pi E (.univ a.level)) mismatch
+  let x ← inferVar s ds pointPos n
+  let hx ← x.expect D ⟨pointPos, "application argument type mismatch"⟩
+  -- Substitution by a variable preserves the source constructors.
+  -- Recheck the resolved expressions under the specialized binder.
+  let F := E.substTerm [] (.single (.var n))
+  let c := b.substTerm [] (TermSubst.single (.var n)).lift
+  let specialized ← inferLocal s ds dep F
+  let ⟨k, hk⟩ ← specialized.asDomain dep.span.start
+  let ext := extend s k
+  have de : Allowed m ext.context := .extend ds k.direct
+  let v ← inferLocal ext de body c
+  let hv ← v.expect (.univ a.level) mismatch
+  let hu ← u.expect F ⟨argPos, "application argument type mismatch"⟩
+  let eq ← value.expect (c.substTerm [] (.single p))
+    ⟨pos, "result conversion: motive reduct differs from inferred type"⟩
+  let universeProof := core (.universe a.level) [ext.context]
+  return ⟨a, motiveCertificate D E b n p e d.level cod.level k.level a.level
+      d.proof cod.proof f.proof x.proof k.proof universeProof v.proof u.proof a.proof value.proof,
+    Checks.motive enabled hd (hf.down ▸ localFam) (hx.down ▸ x.typed) hk
+      (hv.down ▸ v.typed) (show Has s.types p F from hu.down ▸ u.typed) (eq.down ▸ value.typed),
+    .motive enabled d.direct cod.direct f.direct x.direct k.direct (.univ de) v.direct
+      u.direct a.direct value.direct⟩
 
 /-- The declared type has already passed formation. Reconstruct the
 β premises from its source terms in their respective contexts. -/
@@ -381,38 +428,54 @@ private def checkResult (s : Scope) (ds : Allowed m s.context) (ty : Ty)
   | .app _ (.app _ (.family _ _ _ dom (inner@(.family _ _ _ dep body _)) _) point _) arg _,
       .app (.app (.lam D (.lam E b)) (.var n)) p =>
     if enabled : m = .paths then
-      let code ← inferLocal s ds dom D
-      let ⟨d, hd⟩ ← code.asDomain dom.span.start
-      let under := extend s d
-      have du : Allowed m under.context := .extend ds d.direct
-      let f ← inferLocal under du inner (.lam E b)
-      let ⟨cod, localFam⟩ ← familyResult under du f inner.span.start
-      let hf ← f.expect (.pi E (.univ a.level)) mismatch
-      let x ← inferVar s ds point.span.start n
-      let hx ← x.expect D ⟨point.span.start, "application argument type mismatch"⟩
-      -- Substitution by a variable preserves the source constructors.
-      -- Recheck the resolved expressions under the specialized binder.
-      let F := E.substTerm [] (.single (.var n))
-      let c := b.substTerm [] (TermSubst.single (.var n)).lift
-      let specialized ← inferLocal s ds dep F
-      let ⟨k, hk⟩ ← specialized.asDomain dep.span.start
-      let ext := extend s k
-      have de : Allowed m ext.context := .extend ds k.direct
-      let v ← inferLocal ext de body c
-      let hv ← v.expect (.univ a.level) mismatch
       let u ← inferLocal s ds arg p
-      let hu ← u.expect F ⟨arg.span.start, "application argument type mismatch"⟩
-      let eq ← value.expect (c.substTerm [] (.single p))
-        ⟨pos, "result conversion: motive reduct differs from inferred type"⟩
-      let universeProof := core (.universe a.level) [ext.context]
-      return ⟨a, motiveCertificate D E b n p e d.level cod.level k.level a.level
-          d.proof cod.proof f.proof x.proof k.proof universeProof v.proof u.proof a.proof value.proof,
-        hT.symm ▸ Checks.motive enabled hd (hf.down ▸ localFam) (hx.down ▸ x.typed) hk
-          (hv.down ▸ v.typed) (show Has s.types p F from hu.down ▸ u.typed) (eq.down ▸ value.typed),
-        .motive enabled d.direct cod.direct f.direct x.direct k.direct (.univ de) v.direct
-          u.direct a.direct value.direct⟩
+      let r ← checkMotive s ds enabled dom inner dep body point.span.start arg.span.start pos
+        value u D E b n (hT ▸ a)
+      return ⟨a, r.proof, hT.symm ▸ r.typed, r.direct⟩
     else throw mismatch
   | _, _ => throw mismatch
+
+/-- The function and method each synthesize independently. Recover the
+expected domain from the function. Its motive and start must be the
+ones actually supplied, and its residual product must match literally. -/
+private def checkMethod (s : Scope) (ds : Allowed m s.context) (enabled : m = .paths)
+    (fn point family dom inner dep body arg : Term) (g D E b d A C : Expr) (n : Nat)
+    (a : Domain m s.types (.pi A C)) (err : Diagnostic) :
+    Except Diagnostic (Evidence m s.types (.pi A C)
+      (.app (.app (.app g (.var n)) (.lam D (.lam E b))) d)) := do
+  let M := Expr.lam D (.lam E b)
+  let f ← inferLocal s ds fn (.app (.app g (.var n)) M)
+  let value ← inferLocal s ds arg d
+  let .pi _ B := f.type | throw err
+  let hf ← f.expect (.pi (atStart M n) B) err
+  if result : B.substTerm [] (.single d) = .pi A C then
+    let motive ← inferLocal s ds family M
+    let x ← inferVar s ds point.span.start n
+    let r ← inferRefl s ds enabled point.span.start x
+    let first ← applyTo motive family.span.start point.span.start (fun _ => pure x)
+    let code ← applyTo first family.span.start point.span.start (fun _ => pure r)
+    let ⟨domain, _⟩ ← code.asDomain family.span.start
+    let method ← checkMotive s ds enabled dom inner dep body point.span.start point.span.start
+      arg.span.start value r D E b n domain
+    return ⟨a, core (.app (atStart M n) B (.app (.app g (.var n)) M) d) [f.proof, method.proof],
+      .method enabled (hf.down ▸ f.typed) method.typed result,
+      .method enabled f.direct method.direct⟩
+  else throw err
+
+private def checkLeaf (s : Scope) (ds : Allowed m s.context) (result : Ty) (term : Term)
+    (A e : Expr) (a : Domain m s.types A) : Except Diagnostic (Evidence m s.types A e) := do
+  match inferLocal s ds term e with
+  | .ok r => checkResult s ds result term.span.start r A a
+  | .error err =>
+    if enabled : m = .paths then
+      match term, he : e, hA : A with
+      | .app _ (fn@(.app _ (.app _ _ point _) (family@(.family _ _ _ dom
+          (inner@(.family _ _ _ dep body _)) _)) _)) arg _,
+          .app (.app (.app g (.var n)) (.lam D (.lam E b))) d, .pi U C =>
+        let r ← checkMethod s ds enabled fn point family dom inner dep body arg g D E b d U C n (hA ▸ a) err
+        return ⟨a, r.proof, he.symm ▸ hA.symm ▸ r.typed, r.direct⟩
+      | _, _, _ => throw err
+    else throw err
 
 /-- Traverse the two telescopes together, comparing raw scoped domains.
 At the leaf, check the inferred type against the original written result. -/
@@ -421,8 +484,7 @@ def synthesize (s : Scope) (ds : Allowed m s.context) (result : Ty) (term : Term
   match bs, ty, tm with
   | [], A, e => do
     let a ← form s ds result A
-    let r ← inferLocal s ds term e
-    checkResult s ds result term.span.start r A a
+    checkLeaf s ds result term A e a
   | b :: rest, .pi A B, .lam D t => do
     if eq : D = A then
       let a ← form s ds b.annotation A

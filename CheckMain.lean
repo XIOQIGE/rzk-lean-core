@@ -54,7 +54,7 @@ private def checkPath (path : System.FilePath) (mode : Mode) (value height : Nat
       | .ok r =>
         let version := match profile with
           | .functions => "G0.2"
-          | .paths => "G0.10"
+          | .paths => "G0.11"
         report path r.decl.name.text r.decl.level.text value height version
   catch e =>
     IO.eprintln s!"{path}: I/O error: {e}"
