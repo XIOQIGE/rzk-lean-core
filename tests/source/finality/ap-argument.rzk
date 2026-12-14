@@ -1,0 +1,6 @@
+def apArgument [i] :
+  Π (A:U i)(B:U i)(x:A)(y:A)(f:Π(t:A),B)(p:[Id A x y])
+    (use:Π(M:Π(t:A),Π(r:[Id A x t]),U i),U i), U i
+  := λ (A:U i)(B:U i)(x:A)(y:A)(f:Π(t:A),B)(p:[Id A x y])
+       (use:Π(M:Π(t:A),Π(r:[Id A x t]),U i),U i),
+       (use [λ (y1:A), [λ (p1:[Id A x y1]), [Id B (f x) (f y1)]]])

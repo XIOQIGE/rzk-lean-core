@@ -55,11 +55,25 @@ private def product {Γ A B} (a : Domain m Γ A) (b : Domain m (A :: Γ) B) :
 private def extend (s : Scope) {A} (a : Domain m s.types A) : Scope :=
   ⟨A :: s.types, core (.extend A a.level) [s.context, a.proof]⟩
 
+/-- A product-typed variable cannot stand in for a local abstraction.
+Keep its inferred codomain proof for the next outer binder only when
+the entire family has been checked. -/
+inductive FamilyInfo (m : Profile) (Γ : List Expr) (e T : Expr) where
+  | other : (∀ A b, e ≠ .lam A b) → FamilyInfo m Γ e T
+  | family : Domain m Γ T → LocalFamily Γ e T → FamilyInfo m Γ e T
+
 structure Inferred (m : Profile) (Γ : List Expr) (e : Expr) where
   type : Expr
   proof : Proof
   typed : Has Γ e type
   direct : Allowed m proof
+  family : FamilyInfo m Γ e type
+
+theorem Inferred.localFamily {Γ A b} (r : Inferred m Γ (.lam A b)) :
+    LocalFamily Γ (.lam A b) r.type := by
+  cases r.family with
+  | other h => exact (h A b rfl).elim
+  | family _ h => exact h
 
 private def localCarrier (s : Scope) (ds : Allowed m s.context) (n : Nat)
     (l : Level) (found : s.types[n]? = some (.univ l)) : Domain m s.types (.var n) :=
@@ -71,7 +85,7 @@ private def inferVar (s : Scope) (ds : Allowed m s.context) (pos n : Nat) :
   match found : s.types[n]? with
   | none => .error ⟨pos, "variable outside telescope"⟩
   | some A => .ok ⟨A.renameTerm (· + (n + 1)), core (.var n A) [s.context],
-      .var found, .var ds⟩
+      .var found, .var ds, .other (fun _ _ h => nomatch h)⟩
 
 private def applyTo {Γ f x} (fn : Inferred m Γ f) (pos argPos : Nat)
     (argument : Unit → Except Diagnostic (Inferred m Γ x)) :
@@ -81,7 +95,8 @@ private def applyTo {Γ f x} (fn : Inferred m Γ f) (pos argPos : Nat)
     let arg ← argument ()
     if matchArg : arg.type = A then
       return ⟨B.substTerm [] (.single x), core (.app A B f x) [fn.proof, arg.proof],
-        .app (piEq ▸ fn.typed) (matchArg ▸ arg.typed), .app fn.direct arg.direct⟩
+        .app (piEq ▸ fn.typed) (matchArg ▸ arg.typed), .app fn.direct arg.direct,
+        .other (fun _ _ h => nomatch h)⟩
     else throw ⟨argPos, "application argument type mismatch"⟩
   | _ => throw ⟨pos, "application requires a function"⟩
 
@@ -126,11 +141,42 @@ private def pathDomain (s : Scope) (ds : Allowed m s.context) (enabled : m = .pa
     .id carrier.formed (h ▸ start.typed) (.var (A := .var n) rfl),
     .id enabled carrier.direct start.direct (.var dt)⟩
 
+private def Inferred.asDomain {Γ A} (a : Inferred m Γ A) (pos : Nat) :
+    Except Diagnostic {d : Domain m Γ A // Has Γ A (.univ d.level)} :=
+  match h : a.type with
+  | .univ l => .ok ⟨⟨l, codeLevels A l, core (.decode A l) [a.proof],
+      Has.code_formed (h ▸ a.typed), .decode a.direct⟩, h ▸ a.typed⟩
+  | _ => .error ⟨pos, "family abstraction: expected a domain in a universe"⟩
+
+private def familyResult (s : Scope) (ds : Allowed m s.context) {b}
+    (body : Inferred m s.types b) (pos : Nat) :
+    Except Diagnostic { _d : Domain m s.types body.type // LocalFamily s.types b body.type } :=
+  match body.family with
+  | .family d result => .ok ⟨d, result⟩
+  | .other _ =>
+    match h : body.type with
+    | .univ l => .ok ⟨⟨.succ l, [.succ l], core (.universe l) [s.context],
+        .univ, .univ ds⟩, .result (h ▸ body.typed)⟩
+    | _ => .error ⟨pos, "family abstraction: expected a type-valued body"⟩
+
 /-- Infer each side from its own local occurrences. The first application
 returns the substituted type used to check the next argument. -/
 def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
     Except Diagnostic (Inferred m s.types e) :=
   match tm, e with
+  | .family left _ _ domain body _, .lam A b => do
+    if m = .paths then
+      let code ← inferLocal s ds domain A
+      let ⟨a, ha⟩ ← code.asDomain domain.span.start
+      let t := extend s a
+      have dt : Allowed m t.context := .extend ds a.direct
+      let result ← inferLocal t dt body b
+      let ⟨k, hb⟩ ← familyResult t dt result body.span.start
+      return ⟨.pi A result.type,
+        core (.lam A result.type b a.level k.level) [a.proof, k.proof, result.proof],
+        .lam result.typed, .lam a.direct k.direct result.direct,
+        .family (product a k) (.binder ha hb)⟩
+    else throw ⟨left.span.start, "family abstraction requires the paths profile"⟩
   | .based left _ carrier start motive method endpoint path _,
       .idElim (.var n) a (.app (.app (.var (c + 2)) (.var 1)) (.var 0)) d y p => do
     if enabled : m = .paths then
@@ -161,7 +207,8 @@ def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
             [A.proof, base.proof, P.proof, B.proof, md.proof, target.proof, proof.proof],
           .based found (ha.down ▸ base.typed) k.property (hd.down ▸ md.typed)
             (hy.down ▸ target.typed) (hp.down ▸ proof.typed),
-          .based enabled A.direct base.direct P.direct B.direct md.direct target.direct proof.direct⟩
+          .based enabled A.direct base.direct P.direct B.direct md.direct target.direct proof.direct,
+          .other (fun _ _ h => nomatch h)⟩
       | _ => throw ⟨carrier.span.start, "J: expected a local type variable"⟩
     else throw ⟨left.span.start, "J requires the paths profile"⟩
   | .idCode left _ carrier x y _, .id (.var n) X Y => do
@@ -176,7 +223,7 @@ def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
         let formation := core (.id (.var n) X Y l) [A.proof, a.proof, b.proof]
         return ⟨.univ l, core (.encode (.id (.var n) X Y) l) [formation],
           .idCode found (hx.down ▸ a.typed) (hy.down ▸ b.typed),
-          .idCode enabled A.direct a.direct b.direct⟩
+          .idCode enabled A.direct a.direct b.direct, .other (fun _ _ h => nomatch h)⟩
       | _ => throw ⟨carrier.span.start, "identity code: expected a local type variable"⟩
     else throw ⟨left.span.start, "identity code requires the paths profile"⟩
   | .refl left _ point _, .refl x => do
@@ -188,7 +235,7 @@ def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
         | some (.univ l) =>
           let A := localCarrier s ds n l found
           return ⟨.id (.var n) x x, core (.refl (.var n) x l) [A.proof, a.proof],
-            .refl (hx ▸ a.typed) found, .refl enabled A.direct a.direct⟩
+            .refl (hx ▸ a.typed) found, .refl enabled A.direct a.direct, .other (fun _ _ h => nomatch h)⟩
         | _ => throw ⟨left.span.start, "reflexivity carrier is not declared in a universe"⟩
       | _ => throw ⟨left.span.start, "unsupported reflexivity carrier: expected a local type variable"⟩
     else throw ⟨left.span.start, "reflexivity requires the paths profile"⟩

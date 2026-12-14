@@ -437,6 +437,51 @@ need local abstraction in argument position, conversion and the ordered
 individual BR-1 declarations are covered. Ordered finality with FunExt,
 model validity and transfer remain open.
 
+## Pass a local family as an argument
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/concat-argument.rzk
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/ap-argument.rzk
+bash tests/source/FunctionSwap.sh
+```
+
+G0.8 adds a term production to `--paths`.
+
+```text
+term ::= … | "[" "λ" "(" name ":" term ")" "," term "]"
+```
+
+In `[λ (x:D), b]` resolve D in the previous scope. Require a fresh x
+and a universe membership proof for D. Decode D, extend the context
+by x and infer b. The body must be another such abstraction or have a
+universe as its inferred type. The result is the dependent product of
+D and the inferred type of b. The kernel checks formation of the
+domain and codomain and typing of the body in that order.
+
+[`Inferred.localFamily`](RzkSource/Functions/Synthesis.lean) gives
+the [independent binder rule](RzkSource/Functions/Judgment.lean) for
+a local lambda. The outer declaration still uses its written Π and λ
+telescopes. [`checkProfile_sound`](RzkSource/Functions/Check.lean)
+recovers the original-byte judgment and closed replays under faithful
+file reads and Lean execution.
+
+Each example adds a consumer `use` after the six outer variables of
+the corresponding BR-1 motive above. The argument is the third
+argument of the historical call, shifted past this extra variable.
+For example, the first file passes
+`[λ (z1:A), [λ (q1:[Id A y z1]), [Id A x z1]]]`.
+Replacing the final identity with z1 fails at the body at byte 293.
+Changing only the path start y to x yields a well-typed family whose
+domain fails at the application at byte 259. The
+[native test](tests/source/LocalFamily.lean) also exchanges two valid
+body certificates in the same context.
+
+The consumer is a local variable. Neither file checks the complete
+call to `ind-path`. Ordered references in both ledgers, conversion,
+the finality root with FunExt, concrete validity and transfer remain
+open.
+
 ## Read one annotated declaration
 
 The [Lean frontend](RzkSource.lean) reads UTF-8 bytes without a source capture

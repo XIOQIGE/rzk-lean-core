@@ -14,6 +14,12 @@ open RzkSource.Grammar (Mark Name Rule)
 namespace Grammar
 
 inductive TermExpr (profile : Profile) : Rule Term where
+  | family {ts l s₁ k s₂ lp s₃ x s₄ colon s₅ A s₆ rp s₇ comma s₈ b s₉ r rest} :
+      profile = .paths → Mark "[" ts l s₁ → Mark "λ" s₁ k s₂ →
+      Mark "(" s₂ lp s₃ → Name s₃ x s₄ → Mark ":" s₄ colon s₅ →
+      TermExpr profile s₅ A s₆ → Mark ")" s₆ rp s₇ → Mark "," s₇ comma s₈ →
+      TermExpr profile s₈ b s₉ → Mark "]" s₉ r rest →
+      TermExpr profile ts (.family l k x A b r) rest
   | based {ts l s₁ k s₂ A s₃ a s₄ C s₅ d s₆ y s₇ p s₈ r rest} :
       profile = .paths → Mark "[" ts l s₁ → Mark "J" s₁ k s₂ → Name s₂ A s₃ →
       TermExpr profile s₃ a s₄ → Name s₄ C s₅ → TermExpr profile s₅ d s₆ →
@@ -92,7 +98,20 @@ private def readTerm (profile : Profile) (eof : Nat) : Nat → Reader (TermExpr 
   | fuel + 1, ts => do
     if enabled : profile = .paths ∧ ts.head?.map Token.text = some "[" then
       let l ← readMark eof "[" ts
-      if l.rest.head?.map Token.text == some "J" then
+      if l.rest.head?.map Token.text == some "λ" then
+        let k ← readMark eof "λ" l.rest
+        let lp ← readMark eof "(" k.rest
+        let x ← readName eof lp.rest
+        let colon ← readMark eof ":" x.rest
+        let A ← readTerm profile eof fuel colon.rest
+        let rp ← readMark eof ")" A.rest
+        let comma ← readMark eof "," rp.rest
+        let b ← readTerm profile eof fuel comma.rest
+        let r ← readMark eof "]" b.rest
+        return ⟨.family l.value k.value x.value A.value b.value r.value, r.rest,
+          .family enabled.1 l.valid k.valid lp.valid x.valid colon.valid A.valid
+            rp.valid comma.valid b.valid r.valid⟩
+      else if l.rest.head?.map Token.text == some "J" then
         let k ← readMark eof "J" l.rest
         let A ← readName eof k.rest
         let a ← readTerm profile eof fuel A.rest

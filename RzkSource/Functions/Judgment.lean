@@ -5,9 +5,10 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. The paths profile (G0.7) also
-admits identity formation and encoding, local family decoding, reflexivity and
-based elimination with a named local carrier and motive.
+imports. Both profiles allow nested products. The paths profile (G0.8) also
+admits local type-valued abstraction, identity formation and encoding,
+local family decoding, reflexivity and based elimination with a named
+local carrier and motive.
 -/
 
 namespace RzkSource.Functions
@@ -19,6 +20,7 @@ inductive Profile where
   deriving DecidableEq
 
 inductive Term where
+  | family (left keyword name : Token) (domain body : Term) (right : Token)
   | based (left keyword carrier : Token) (start : Term) (motive : Token)
       (method endpoint path : Term) (right : Token)
   | idCode (left keyword carrier : Token) (x y : Term) (right : Token)
@@ -28,6 +30,7 @@ inductive Term where
   deriving Repr, DecidableEq
 
 def Term.span : Term → Span
+  | .family l _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .based l _ _ _ _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .idCode l _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .refl l _ _ r => ⟨l.span.start, r.span.stop⟩
@@ -72,16 +75,19 @@ The motive variable shifts past both of these binders. -/
 def openMotive (c : Nat) : Expr :=
   .app (.app (.var (c + 2)) (.var 1)) (.var 0)
 
-inductive TermAt (Γ : List String) : Term → Expr → Prop where
-  | based {l k A a C d y p r n c X D Y P} :
+inductive TermAt : List String → Term → Expr → Prop where
+  | family {Γ l k name a b r A B} :
+      name.text ∉ Γ → TermAt Γ a A → TermAt (name.text :: Γ) b B →
+      TermAt Γ (.family l k name a b r) (.lam A B)
+  | based {Γ l k A a C d y p r n c X D Y P} :
       Γ[n]? = some A.text → TermAt Γ a X → Γ[c]? = some C.text →
       TermAt Γ d D → TermAt Γ y Y → TermAt Γ p P →
       TermAt Γ (.based l k A a C d y p r) (.idElim (.var n) X (openMotive c) D Y P)
-  | idCode {l k A x y r n X Y} : Γ[n]? = some A.text → TermAt Γ x X → TermAt Γ y Y →
+  | idCode {Γ l k A x y r n X Y} : Γ[n]? = some A.text → TermAt Γ x X → TermAt Γ y Y →
       TermAt Γ (.idCode l k A x y r) (.id (.var n) X Y)
-  | refl {l k x r X} : TermAt Γ x X → TermAt Γ (.refl l k x r) (.refl X)
-  | var {x i} : Γ[i]? = some x.text → TermAt Γ (.ref x) (.var i)
-  | app {l r f x F X} : TermAt Γ f F → TermAt Γ x X → TermAt Γ (.app l f x r) (.app F X)
+  | refl {Γ l k x r X} : TermAt Γ x X → TermAt Γ (.refl l k x r) (.refl X)
+  | var {Γ x i} : Γ[i]? = some x.text → TermAt Γ (.ref x) (.var i)
+  | app {Γ l r f x F X} : TermAt Γ f F → TermAt Γ x X → TermAt Γ (.app l f x r) (.app F X)
 
 /-- Resolve the family in the extended context. The name in a nested
 product is local to that family. -/
@@ -208,6 +214,47 @@ inductive Forms : List Expr → Expr → Level → List Level → Prop where
         (ls ++ .max l k :: Ordinary.principal l k :: ks)
   | id {Γ A x y l ls} : Forms Γ A l ls → Has Γ x A → Has Γ y A →
       Forms Γ (.id A x y) l (ls ++ [l])
+
+/-- Decoding a local binder annotation preserves the formation inventory
+of the same expression in type position. -/
+def codeLevels (A : Expr) (l : Level) : List Level :=
+  match A with
+  | .id .. => [l, l]
+  | _ => [l]
+
+theorem Has.code_formed {Γ A l} (h : Has Γ A (.univ l)) :
+    Forms Γ A l (codeLevels A l) := by
+  generalize e : Expr.univ l = T at h
+  cases h with
+  | @var _ n B found =>
+    cases B <;> simp [Expr.renameTerm] at e
+    subst_vars
+    exact .var found
+  | lam => cases e
+  | app f x => exact Forms.app (e.symm ▸ Has.app f x)
+  | idCode found a b =>
+    cases e
+    exact Forms.id (.var found) a b
+  | based => cases e
+  | refl => cases e
+
+/-- Each local binder is annotated by a universe member in the old
+scope. Only the terminal body needs to synthesize a universe type. -/
+inductive LocalFamily : List Expr → Expr → Expr → Prop where
+  | result {Γ b l} : Has Γ b (.univ l) → LocalFamily Γ b (.univ l)
+  | binder {Γ A l b B} : Has Γ A (.univ l) → LocalFamily (A :: Γ) b B →
+      LocalFamily Γ (.lam A b) (.pi A B)
+
+theorem LocalFamily.binder_iff {Γ A b T} :
+    LocalFamily Γ (.lam A b) T ↔
+      ∃ l B, Has Γ A (.univ l) ∧ LocalFamily (A :: Γ) b B ∧ T = .pi A B := by
+  constructor
+  · intro h
+    cases h with
+    | result h => cases h
+    | binder a t => exact ⟨_, _, a, t, rfl⟩
+  · rintro ⟨_, _, a, t, rfl⟩
+    exact .binder a t
 
 /-- The entire applied term must synthesize the universe used to
 decode it. A partially applied function is insufficient. -/
