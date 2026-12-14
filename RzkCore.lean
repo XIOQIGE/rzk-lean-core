@@ -2,6 +2,7 @@ import RzkCore.Universe
 import RzkCore.UniverseBounds
 import RzkCore.Cube
 import RzkCore.Tope
+import RzkCore.IntervalOrderSearch
 import RzkCore.LatticeInterval
 import RzkCore.ModalComparisonCompleteness
 import RzkCore.ModalContext
