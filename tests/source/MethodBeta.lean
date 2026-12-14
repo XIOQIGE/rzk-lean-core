@@ -211,7 +211,27 @@ private def slotChecks : IO Unit := do
   let .error _ := parseProfile .functions s.toUTF8 | throw (IO.userError "leaked into functions")
   let .error _ := RzkSource.parse s.toUTF8 | throw (IO.userError "leaked into legacy")
 
+-- The carrier proof populates the cache for Γ. Change just the context
+-- child under the second endpoint, keeping its judgment and parent.
+private def contextChecks : IO Unit := do
+  let base := Proof.node (.core .base)
+  let a := Proof.node (.core (.extend u i.succ)) [base, Proof.node (.core (.universe i)) [base]]
+  let decode (n : Nat) (c : Proof) :=
+    Proof.node (.core (.decode (.var n) i)) [Proof.node (.core (.var n u)) [c]]
+  let ctx := Proof.node (.core (.extend (.var 0) i)) [a, decode 0 a]
+  let point (c : Proof) := Proof.node (.core (.var 0 (.var 0))) [c]
+  let tree (c : Proof) := Proof.node (.core (.id (.var 1) (.var 0) (.var 0) i))
+    [decode 1 ctx, point ctx, point c]
+  let Γ := ((Context.mk [] [] []).withTerm u).withTerm (.var 0)
+  let goal := Judgment.isType Γ (.id (.var 1) (.var 0) (.var 0)) i
+  let check := ContextReplay.check (RzkSource.limits 0 3) goal
+  let fresh := Proof.node (.core .faces) [ctx]
+  for (c, expected) in [(ctx, true), (fresh, true), (a, false), (base, false)] do
+    require (kernel.verify goal (tree c) == expected && check (tree c) == expected)
+      "a cached success changed the answer on an alternate context proof"
+
 def main : IO Unit := do
+  contextChecks
   slotChecks
   motiveChecks
   shortChecks
@@ -222,4 +242,4 @@ def main : IO Unit := do
   checkMethod "tests/source/finality/ap-method.rzk" "apMethod"
     [u, u, .var 1, .var 2, .pi (.var 3) (.var 3), .id (.var 4) (.var 2) (.var 1)]
     (.id (.var 5) point point) (.refl (.app (.var 1) (.var 3)))
-  IO.println "Method argument, motive application congruence, method beta transport, dependent result, exact result and one-step rejection controls passed"
+  IO.println "Context replay, method argument, motive application congruence, method beta transport, dependent result, exact result and one-step rejection controls passed"

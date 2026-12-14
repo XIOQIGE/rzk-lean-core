@@ -573,10 +573,19 @@ same domain and checks that the unchanged parent rejects the proof.
 
 The two examples bind a local variable of the exact `ind-path` type
 after the six outer variables. The first four arguments are shifted
-by one. The result still binds the endpoint and path. Full replay of
-these examples can take several minutes because context proofs are
-rechecked at every use. The installed CLI suite exercises a smaller
-positive instance and two rejection cases from the larger example.
+by one. The result still binds the endpoint and path. The installed
+CLI suite exercises both examples and rejects changes to the start
+and the method.
+
+Each variable carries a proof of the entire preceding telescope.
+For both local function profiles, [ContextReplay](RzkSource/Functions/ContextReplay.lean)
+keeps successful context checks during one closed verification. Reuse
+requires the same universe limits, conversion flag, judgment and shared
+proof. Lean's `withPtrEq` checks the actual child on a miss. The theorem
+`ContextReplay.agrees` proves equality with the original Boolean verifier
+for every input tree, including malformed certificates. A regression
+changes a context proof after a successful lookup, checking both an
+alternative valid derivation and invalid proofs of shorter contexts.
 
 ```sh
 lake --wfail build rzk-check

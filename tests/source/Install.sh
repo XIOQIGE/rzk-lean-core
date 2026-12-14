@@ -134,6 +134,8 @@ sed 's/ y) x)/ p) x)/' motive.rzk >bad-point.rzk
 expect 1 'byte 90: application argument type mismatch' --level 0 --height 3 --paths bad-point.rzk
 
 # Check the method at the domain after specialization.
+expect 0 'checked concatSlot (G0.11, i=0, height=3)' --level 0 --height 3 --paths finality/concat-slot.rzk
+expect 0 'checked apSlot (G0.11, i=0, height=3)' --level 0 --height 3 --paths finality/ap-slot.rzk
 cat >slot.rzk <<'EOF'
 def slot [i] :
   Π(A:U i)(x:A)(y:A)(use:Π(a:A),Π(C:Π(z:A),Π(w:[Id A z z]),U i),Π(d:((C a) [refl a])),Π(v:A),A), Π(t:A),A
