@@ -162,3 +162,39 @@ repository does not store a kernel-normalized proof of this particular
 execution. The independent plan still trusts the elaboration decisions
 listed above. No total elaborator, concrete Reedy interpretation, FunExt
 witness or analytic transport follows from this check.
+
+## Conditional interpretation of the verified root
+
+The replay command above now calls
+[`Semantics.FinalitySection.certify`](../../Semantics/FinalitySection.lean).
+For the same decoded capture `i`, trusted plan `p`, request `r` and program
+`c`, `certify_eq_run` proves identical success and failure after erasing
+the extra proof. The driver instantiates the proof at Lean universes
+`.{1,1,1}`. The theorem is universe polymorphic. Its object-language
+limits stay fixed at valuation `[0]` and height 3.
+
+Given `ok : Verify.run i p r c = .ok ds`, use
+`(run_section ok).sectionOf I sound` for an interpretation `I` at those
+limits and `sound : IsSoundModel I`. The [consumer test](../../tests/semantics/FinalitySection.lean)
+recovers the actual context, interpreted root type and section. The
+partial lookup `extract I r` succeeds, the evaluator sends this root
+lambda to that section, and composing it with the type projection
+gives the identity on the interpreted empty context. The same result's
+`verified` field keeps the ordered history, derivations and exact reports.
+Its `shape` identifies the first domain in both the type and the lambda
+with the value of the earlier FunExt declaration. A use of the function
+still requires a FunExt argument.
+
+The command executes the verifier with the conditional proof erased.
+It supplies no concrete sound model and makes no new claim about source
+elaboration or decoding. To reach
+[the ordered criterion](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/683),
+[#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703)
+and [#707](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/707)
+must provide the sound interpretation with its size and fibrancy
+hypotheses, interpret FunExt, identify the function object and the actual
+constant point, and compare hom-types as spaces. In B the incoming fiber
+of (d₁,d₀) is ordered (x,b) for every x. In the functor object it is
+(f,const b) for every f. The comparison must cover those quantifiers
+and preserve and reflect contractibility. The independent analytic
+proof does not supply this identification.

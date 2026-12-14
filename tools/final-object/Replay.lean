@@ -1,9 +1,9 @@
-import RzkCore.Verify
+import Semantics.FinalitySection
 import Lean.Data.Json
 
 /-!
-Decode compact proof data outside the kernel. This program supplies no Lean
-proofs. The same source capture and trusted plan used for #699 are required.
+Decode compact proof data outside the kernel. Success carries the conditional
+section theorem, without executing a model. The same source capture and trusted plan used for #699 are required.
 -/
 
 open RzkCore RzkCore.SourceFiles RzkCore.SourceReplay RzkCore.Verify
@@ -330,13 +330,14 @@ def main (args : List String) : IO Unit := do
   let raw ← loadJson InputProgram proof
   let c ← IO.ofExcept (decode raw)
   IO.println s!"{c.steps.size} proof rows, {c.roots.length} roots"
-  match Verify.run i p r c with
+  match Semantics.FinalitySection.certify.{1,1,1} i p r c with
   | .error e => throw (IO.userError (describe e))
-  | .ok [] => throw (IO.userError "empty result")
-  | .ok (d :: prior) =>
+  | .ok checked =>
+    let d :: prior := checked.val | throw (IO.userError "empty result")
     IO.println s!"{d.key.source.name}, {prior.length+1} declarations derived"
     unless prior.length == 36 && d.footprint.proofDeps.declarations.length == 7 &&
         d.footprint.conversionDeps.declarations.length == 19 && d.reportedAssumptions.isEmpty do
       throw (IO.userError "unexpected source report")
     IO.println "7 direct references, 19 consultations, no external assumption, explicit FunExt"
+    IO.println "Section conditional on IsSoundModel at [0]/3, no model executed"
     if opts == ["--controls"] then controls i p r c
