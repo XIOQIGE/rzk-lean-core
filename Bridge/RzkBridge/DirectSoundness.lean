@@ -1065,3 +1065,438 @@ end Instances
 
 end
 end RzkBridge.Direct.Mounted
+
+/-!
+# Composing restriction and binder formation
+
+A type read first preserves a successful ordinary or chart computation.
+At a missing binder it synthesizes the domain and then reads the family
+over the extended telescope. A missing restriction on the actual interval
+prefix uses the code evaluator on the ambient variable and the two branches.
+-/
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+open RzkBridge.IntervalObstruction RzkBridge.IntervalTelescope
+
+namespace RzkBridge.Direct.Composite
+
+open Substitution Mounted
+noncomputable section
+
+variable {μ : Cardinal.{0}} (W : World μ L)
+
+def resolve (γ : Context) (G : Tel μ) (e : Expr) : Option (RealizedTable μ μ G.1) := by
+  classical
+  exact if γ = Γ then
+    if h : Mounted.initial W = G then
+      h ▸ ((EvaluateRestriction.evaluate (tower W) (𝟙 (context (tower W))) e).map
+        ((tower W).decode 0) : Option (RealizedTable μ μ (Mounted.initial W).1))
+    else none
+  else none
+
+def prefer (γ : Context) (G : Tel μ) (e : Expr) (later : Option (RealizedTable μ μ G.1)) :=
+  (W.model.interpType γ G e).orElse fun _ => later
+
+def extra (γ : Context) (G : Tel μ) : Expr → Option (RealizedTable μ μ G.1)
+  | .pi a b => (prefer W γ G a (extra γ G a)).bind fun X =>
+      (prefer W (γ.withTerm a) (push G X) b (extra (γ.withTerm a) (push G X) b)).map
+        fun Y => X.pi Y W.large
+  | .sigma a b => (prefer W γ G a (extra γ G a)).bind fun X =>
+      (prefer W (γ.withTerm a) (push G X) b (extra (γ.withTerm a) (push G X) b)).map
+        fun Y => X.sigma Y W.large.isRegular
+  | e@(.restrict ..) => resolve W γ G e
+  | _ => none
+
+def read (γ : Context) (G : Tel μ) (e : Expr) : Option (RealizedTable μ μ G.1) :=
+  prefer W γ G e (extra W γ G e)
+
+def model : PartialInterpretation (ordinary μ) L :=
+  { W.model with interpType := read W }
+
+variable {W} {γ : Context} {G : Tel μ} {a b : Expr} {X : RealizedTable μ μ G.1}
+
+theorem keep (e : W.model.interpType γ G a = some X) : read W γ G a = some X := by
+  rw [read, prefer, e]
+  rfl
+
+theorem preserve {j : Judgment} (h : W.model.Valid j) : (model W).Valid j := by
+  cases j with
+  | isContext => exact h
+  | isType =>
+    obtain ⟨G, ok, X, e, s⟩ := h
+    exact ⟨G, ok, X, keep e, s⟩
+  | hasType | termEq | convTerm =>
+    obtain ⟨G, ok, X, e, r⟩ := h
+    exact ⟨G, ok, X, keep e, r⟩
+  | convType =>
+    obtain ⟨G, ok, X, e, f⟩ := h
+    exact ⟨G, ok, X, keep e, keep f⟩
+  | typeEq =>
+    obtain ⟨G, ok, X, e, f, s⟩ := h
+    exact ⟨G, ok, X, keep e, keep f, s⟩
+  | subType =>
+    obtain ⟨G, ok, X, Y, e, f, m⟩ := h
+    exact ⟨G, ok, X, Y, keep e, keep f, m⟩
+
+
+theorem resolved (W : World μ L) :
+    resolve W Γ (Mounted.initial W) T = some (IntervalCoercion.table (tower W)) := by
+  simp only [resolve, ↓reduceIte]
+  exact IntervalCoercion.evaluated _
+
+theorem missing (d : PrefixLaw W) (none : ∀ γ G φ, W.faces γ G φ = Option.none) :
+    W.model.interpType Γ (Mounted.initial W) T = Option.none := by
+  have free : W.charts Γ = Option.none := d.1.1.2.2.1
+  change (W.atContext Γ).interpType Γ _ T = _
+  rw [World.atContext, free]
+  change (Restricted.build W.H W.large W.hints W.faces W.base Γ (Mounted.initial W)
+    A face IntervalObstruction.b).map Restricted.Output.restricted = _
+  rw [Restricted.build, none]
+  rfl
+
+theorem compute (miss : W.model.interpType Γ (Mounted.initial W) T = none) :
+    read W Γ (Mounted.initial W) T = some (IntervalCoercion.table (tower W)) := by
+  rw [read, prefer, miss]
+  exact resolved W
+
+theorem pi_read {Y : RealizedTable μ μ X.display.total}
+    (miss : W.model.interpType γ G (.pi a b) = none)
+    (x : read W γ G a = some X) (y : read W (γ.withTerm a) (push G X) b = some Y) :
+    read W γ G (.pi a b) = some (X.pi Y W.large) := by
+  rw [read, prefer, miss]
+  change (read W γ G a).bind (fun Z =>
+    (read W (γ.withTerm a) (push G Z) b).map fun V => Z.pi V W.large) = _
+  rw [x, Option.bind_some, y, Option.map_some]
+
+theorem sigma_read {Y : RealizedTable μ μ X.display.total}
+    (miss : W.model.interpType γ G (.sigma a b) = none)
+    (x : read W γ G a = some X) (y : read W (γ.withTerm a) (push G X) b = some Y) :
+    read W γ G (.sigma a b) = some (X.sigma Y W.large.isRegular) := by
+  rw [read, prefer, miss]
+  change (read W γ G a).bind (fun Z =>
+    (read W (γ.withTerm a) (push G Z) b).map fun V => Z.sigma V W.large.isRegular) = _
+  rw [x, Option.bind_some, y, Option.map_some]
+
+
+section Tests
+
+variable (W)
+variable {D : BisimplicialSet.{0}}
+
+def atEdge (γ : Context) (G : Tel μ) (σ : D ⟶ G.1) (e : Expr) :
+    Option (RealizedTable μ μ D) := by
+  classical
+  exact if γ = Γ then
+    if h : G = Mounted.initial W then
+      (EvaluateRestriction.evaluate (tower W) (h ▸ σ : D ⟶ (Mounted.initial W).1) e).map
+        ((tower W).decode 0)
+    else none
+  else none
+
+private def preferTest (γ : Context) (G : Tel μ) (σ : D ⟶ G.1) (e : Expr)
+    (next : Option (RealizedTable μ μ D)) :=
+  ((W.model.interpType γ G e).map (·.reindex σ)).orElse fun _ => next
+
+/-- At a missing binder the family is tested on the lifted substitution,
+retaining the extra argument. At a missing restriction run the code
+evaluator at the test itself. -/
+def test {D : BisimplicialSet.{0}} (γ : Context) (G : Tel μ) (σ : D ⟶ G.1) : Expr → Option (RealizedTable μ μ D)
+  | e@(.pi a b) => preferTest W γ G σ e <|
+      (read W γ G a).bind fun X =>
+        (test (γ.withTerm a) (push G X) (X.property.regular.reindexMap σ) b).map fun Y =>
+          (X.reindex σ).pi Y W.large
+  | e@(.sigma a b) => preferTest W γ G σ e <|
+      (read W γ G a).bind fun X =>
+        (test (γ.withTerm a) (push G X) (X.property.regular.reindexMap σ) b).map fun Y =>
+          (X.reindex σ).sigma Y W.large.isRegular
+  | e@(.restrict ..) => preferTest W γ G σ e (atEdge W γ G σ e)
+  | e => (W.model.interpType γ G e).map (·.reindex σ)
+
+variable {W}
+
+theorem atEdge_natural (h : resolve W γ G a = some X) (σ : D ⟶ G.1) :
+    atEdge W γ G σ a = some (X.reindex σ) := by
+  unfold resolve at h
+  split at h
+  · subst γ
+    split at h
+    · subst G
+      simp only [atEdge, ↓reduceIte]
+      unfold EvaluateRestriction.evaluate at h ⊢
+      cases eq : EvaluateRestriction.prescription (tower W) a with
+      | none => rw [eq] at h; cases h
+      | some v =>
+        rw [eq, Option.map_some, Option.map_some, EvaluateRestriction.decode_test,
+          RealizedTable.reindex_id, Option.some.injEq] at h
+        subst X
+        rw [Option.map_some, Option.map_some, EvaluateRestriction.decode_test]
+        rfl
+    · cases h
+  · cases h
+
+end Tests
+
+
+/-- Every successful read, including nested binders, commutes with
+testing. No decoding equation is required as a premise. -/
+theorem natural {D : BisimplicialSet.{0}} (σ : D ⟶ G.1) (e : read W γ G a = some X) :
+    test W γ G σ a = some (X.reindex σ) := by
+  induction γ, G, σ, a using test.induct with
+  | case1 γ G σ a b ih =>
+    rw [test, preferTest]
+    rw [read, prefer, extra] at e
+    cases h : W.model.interpType γ G (.pi a b) <;> rw [h] at e
+    · simp only [Option.map_none, Option.orElse_none] at e ⊢
+      unfold read
+      cases p : prefer W γ G a (extra W γ G a) with
+      | none => rw [p] at e; cases e
+      | some Z =>
+        rw [p, Option.bind_some] at e
+        erw [Option.bind_some]
+        cases q : read W (γ.withTerm a) (push G Z) b with
+        | none => unfold read at q; rw [q] at e; cases e
+        | some Y =>
+          erw [ih Z q, Option.map_some]
+          unfold read at q
+          rw [q, Option.map_some] at e
+          have t := Option.some.inj e
+          subst X
+          exact congrArg some (RealizedTable.pi_reindex Z Y W.large σ).symm
+    · have t := Option.some.inj e
+      subst X
+      rfl
+  | case2 γ G σ a b ih =>
+    rw [test, preferTest]
+    rw [read, prefer, extra] at e
+    cases h : W.model.interpType γ G (.sigma a b) <;> rw [h] at e
+    · simp only [Option.map_none, Option.orElse_none] at e ⊢
+      unfold read
+      cases p : prefer W γ G a (extra W γ G a) with
+      | none => rw [p] at e; cases e
+      | some Z =>
+        rw [p, Option.bind_some] at e
+        erw [Option.bind_some]
+        cases q : read W (γ.withTerm a) (push G Z) b with
+        | none => unfold read at q; rw [q] at e; cases e
+        | some Y =>
+          erw [ih Z q, Option.map_some]
+          unfold read at q
+          rw [q, Option.map_some] at e
+          have t := Option.some.inj e
+          subst X
+          exact congrArg some (RealizedTable.sigma_reindex Z Y W.large.isRegular σ).symm
+    · have t := Option.some.inj e
+      subst X
+      rfl
+  | case3 γ G σ a φ t =>
+    rw [test, preferTest]
+    rw [read, prefer, extra] at e
+    cases h : W.model.interpType γ G (.restrict a φ t) <;> rw [h] at e
+    · exact atEdge_natural (a := .restrict a φ t) e σ
+    · have v := Option.some.inj e
+      subst X
+      rfl
+  | case4 γ G σ a p q r =>
+    rw [test]
+    rw [read, prefer, extra] at e
+    all_goals try assumption
+    cases h : W.model.interpType γ G a <;> rw [h] at e
+    · cases e
+    · have v := Option.some.inj e
+      subst X
+      rfl
+
+
+variable (W)
+
+def Joined (γ : Context) (a : Expr) : Prop :=
+  ∀ ⦃G : Tel μ⦄ ⦃X : RealizedTable μ μ G.1⦄,
+    W.model.interpCtx γ = some G → read W γ G a = some X →
+    W.model.interpCtx (γ.withTerm a) = some (push G X)
+
+def Absent (γ : Context) (a : Expr) : Prop :=
+  ∀ ⦃G : Tel μ⦄, W.model.interpCtx γ = some G → W.model.interpType γ G a = none
+
+/-- A recursive binder must use exactly the context obtained by
+extending the computed domain. No fresh value can replace an
+existing read at the outer key. -/
+inductive Form : Context → Expr → Level → Prop where
+  | previous {s : Case} {γ : Context} {a : Expr} {l : Level} :
+      Proof W s → s.raw = .isType γ a l → Form γ a l
+  | intervalDomain : Proof W (.shared intervalBase) → Tests.here W Γ = HorizontalEnds.H →
+      W.model.interpType Γ (Mounted.initial W) T = none → Form Γ T .zero
+  | pi {γ : Context} {a b : Expr} {l k : Level} :
+      Form γ a l → Form (γ.withTerm a) b k →
+      Joined W γ a → Absent W γ (.pi a b) →
+      (h : L.Allows (.max l k)) → (W.H.size (index L _ h)).IsInaccessible →
+      Form γ (.pi a b) (.max l k)
+  | sigma {γ : Context} {a b : Expr} {l k : Level} :
+      Form γ a l → Form (γ.withTerm a) b k →
+      Joined W γ a → Absent W γ (.sigma a b) →
+      (h : L.Allows (.max l k)) → (W.H.size (index L _ h)).IsRegular →
+      Form γ (.sigma a b) (.max l k)
+
+variable {W} {l k : Level}
+
+theorem shared {s : Case} (d : Proof W s) :
+    Derivable L s.raw ∧ (model W).Valid s.raw ∧ Action W s :=
+  ⟨(sound d).1, preserve (sound d).2.1, (sound d).2.2⟩
+
+private theorem unpack (v : (model W).Valid (.isType γ a l)) :
+    ∃ (G : Tel μ) (X : RealizedTable μ μ G.1) (h : L.Allows l),
+      W.model.ContextReady γ G ∧ read W γ G a = some X ∧ X.Small (W.H.size (index L _ h)) := by
+  obtain ⟨G, ok, X, t, s, i, eq, sm⟩ := v
+  have h : L.Allows l := ⟨s, eq ▸ i.isLt⟩
+  have hi : i = index L _ h := Fin.ext eq
+  subst i
+  exact ⟨G, X, h, ok, t, sm⟩
+
+
+private theorem domain (p : Proof W (.shared intervalBase))
+    (base : Tests.here W Γ = HorizontalEnds.H)
+    (miss : W.model.interpType Γ (Mounted.initial W) T = none) :
+    Derivable L (.isType Γ T .zero) ∧ (model W).Valid (.isType Γ T .zero) := by
+  obtain ⟨raw, v, s⟩ := sound p
+  have h := prefixLaw W base v s
+  have r : W.model.ContextReady Γ (Mounted.initial W) :=
+    ⟨h.2.2.1, raw.checkedContext, depth (tower W)⟩
+  have small : (IntervalCoercion.table (tower W)).Small ((tower W).size 0) :=
+    (lookupTy (tower W)).restriction_small (IntervalBoundary.recOr (tower W))
+      (EvaluateRestriction.reedy_at _ _) (IntervalRestriction.lookup_small (tower W))
+  exact ⟨.restrictForm raw IntervalObstruction.boundary, Mounted.initial W, r, _,
+    compute miss, zero.1, index L _ zero, rfl, small⟩
+
+private theorem body (v : (model W).Valid (.isType (γ.withTerm a) b k))
+    (j : Joined W γ a) (g : W.model.interpCtx γ = some G) (x : read W γ G a = some X) :
+    ∃ (Y : RealizedTable μ μ X.display.total) (h : L.Allows k),
+      read W (γ.withTerm a) (push G X) b = some Y ∧ Y.Small (W.H.size (index L _ h)) := by
+  obtain ⟨F, Y, h, ok, y, sm⟩ := unpack v
+  have t := Option.some.inj (ok.1.symm.trans (j g x))
+  subst F
+  exact ⟨Y, h, y, sm⟩
+
+theorem Form.valid (d : Form W γ a l) :
+    Derivable L (.isType γ a l) ∧ (model W).Valid (.isType γ a l) := by
+  induction d with
+  | previous p e =>
+    rw [← e]
+    exact ⟨(shared p).1, (shared p).2.1⟩
+  | intervalDomain p base miss => exact domain p base miss
+  | @pi γ a b l k _ _ j miss h hi i o =>
+    obtain ⟨G, X, hl, ok, x, sx⟩ := unpack i.2
+    obtain ⟨Y, hk, y, sy⟩ := body o.2 j ok.1 x
+    exact ⟨.piForm i.1 o.1 h, G, ok, _, pi_read (miss ok.1) x y, h.1, index L _ h, rfl,
+      X.pi_small Y W.large hi
+        (sx.mono (W.H.mono (show index L l hl ≤ index L _ h from Nat.le_max_left _ _)))
+        (sy.mono (W.H.mono (show index L k hk ≤ index L _ h from Nat.le_max_right _ _)))⟩
+  | @sigma γ a b l k _ _ j miss h hi i o =>
+    obtain ⟨G, X, hl, ok, x, sx⟩ := unpack i.2
+    obtain ⟨Y, hk, y, sy⟩ := body o.2 j ok.1 x
+    exact ⟨.sigmaForm i.1 o.1 h, G, ok, _, sigma_read (miss ok.1) x y, h.1, index L _ h, rfl,
+      X.sigma_small Y W.large.isRegular hi
+        (sx.mono (W.H.mono (show index L l hl ≤ index L _ h from Nat.le_max_left _ _)))
+        (sy.mono (W.H.mono (show index L k hk ≤ index L _ h from Nat.le_max_right _ _)))⟩
+
+
+theorem Form.sound (d : Form W γ a l) :
+    Derivable L (.isType γ a l) ∧ (model W).Valid (.isType γ a l) ∧
+    ∃ (G : Tel μ) (X : RealizedTable μ μ G.1),
+      W.model.ContextReady γ G ∧ (model W).interpType γ G a = some X ∧
+      ∀ {D : BisimplicialSet.{0}} (σ : D ⟶ G.1), test W γ G σ a = some (X.reindex σ) := by
+  obtain ⟨r, v⟩ := d.valid
+  obtain ⟨G, X, _, ok, x, _⟩ := unpack v
+  exact ⟨r, v, G, X, ok, x, fun σ => natural σ x⟩
+
+section IntervalInstance
+
+open IntervalCoercion
+
+variable (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (C : BisimplicialSet.{0})
+
+local notation "J" => replay K hμ C
+
+theorem old : PrefixLaw (J) :=
+  (Mounted.sound (interval K hμ C).1).2.2.2
+
+theorem restriction : Form (J) Γ T .zero :=
+  .intervalDomain (.shared (oldForm K hμ C)) rfl (missing (old K hμ C) (fun _ _ _ => rfl))
+
+theorem atPrefix :
+    read (J) Γ (Mounted.initial (J)) T = some (table (tower (J))) :=
+  compute (missing (old K hμ C) (fun _ _ _ => rfl))
+
+theorem joinInterval : Joined (J) Γ T := by
+  intro G X src hit
+  have e := Option.some.inj (src.symm.trans (old K hμ C).2.2.1)
+  subst G
+  have q := Option.some.inj (hit.symm.trans (atPrefix K hμ C))
+  subst X
+  have v := (Mounted.sound (interval K hμ C).1).2.2.1.1
+  have eq : (J).charts Γz = Interval.program (tower (J)) Γz := v
+  have found := eq.trans (Interval.select_full (tower (J))).found
+  change ((J).atContext Γz).interpCtx Γz = _
+  rw [World.atContext, ite_eq_left (by rw [found]; rfl)]
+  change ((J).charts Γz).map Sigma.fst = _
+  rw [found]
+  rfl
+
+theorem after : Form (J) Γz Az .zero := by
+  have p : Proof (J) .ambient :=
+    .ambient (World.joined_full K hμ C) rfl (.shared (oldForm K hμ C))
+  exact .previous p rfl
+
+private theorem missingPi : Absent (J) Γ (.pi T Az) := by
+  intro G _
+  have free := (old K hμ C).1.1.2.2.1
+  change ((J).atContext Γ).interpType Γ G (.pi T Az) = none
+  rw [World.atContext, free]
+  rfl
+
+private theorem missingSigma : Absent (J) Γ (.sigma T Az) := by
+  intro G _
+  have free := (old K hμ C).1.1.2.2.1
+  change ((J).atContext Γ).interpType Γ G (.sigma T Az) = none
+  rw [World.atContext, free]
+  rfl
+
+theorem product (hi : (K.size 0).IsInaccessible) :
+    Form (J) Γ (.pi T Az) (.max .zero .zero) :=
+  .pi (restriction K hμ C) (after K hμ C) (joinInterval K hμ C) (missingPi K hμ C)
+    ⟨⟨trivial, trivial⟩, by decide⟩ hi
+
+theorem sum (reg : (K.size 0).IsRegular) :
+    Form (J) Γ (.sigma T Az) (.max .zero .zero) :=
+  .sigma (restriction K hμ C) (after K hμ C) (joinInterval K hμ C) (missingSigma K hμ C)
+    ⟨⟨trivial, trivial⟩, by decide⟩ reg
+
+theorem afterRead :
+    read (J) Γz (push (Mounted.initial (J)) (table (tower (J)))) Az =
+      some (Interval.full (tower (J))).ambient := by
+  have p : Input (J) := World.joined_full K hμ C
+  have found := Interval.select_full (tower (J))
+  have live : (Interval.program (tower (J)) Γz).isSome := by
+    rw [found.found]
+    rfl
+  apply keep
+  change (J).model.interpType Γz (source (J)).G Az = _
+  exact (World.type_at (W := J) (ctx := Γz) (G := (source (J)).G) (a := Az)
+    (P := Interval.program (tower (J))) p live).trans
+    ((found.type (L := L) (H := tower (J)) (G := (source (J)).G) Az).trans
+      (((source (J)).ops_ty Az).trans (source (J)).ambient_type))
+
+theorem productRead :
+    read (J) Γ (Mounted.initial (J)) (.pi T Az) =
+      some ((table (tower (J))).pi (source (J)).ambient hμ) :=
+  pi_read (missingPi K hμ C (old K hμ C).2.2.1) (atPrefix K hμ C) (afterRead K hμ C)
+
+theorem sumRead :
+    read (J) Γ (Mounted.initial (J)) (.sigma T Az) =
+      some ((table (tower (J))).sigma (source (J)).ambient hμ.isRegular) :=
+  sigma_read (missingSigma K hμ C (old K hμ C).2.2.1) (atPrefix K hμ C) (afterRead K hμ C)
+
+end IntervalInstance
+
+end
+end RzkBridge.Direct.Composite
