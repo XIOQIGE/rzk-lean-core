@@ -1,0 +1,4 @@
+def indPath [i] :
+  Π (A:U i)(a:A)(C:Π(z:A),Π(q:[Id A a z]),U i)(d:((C a) [refl a]))(x:A)(p:[Id A a x]), ((C x) p)
+  := λ (A:U i)(a:A)(C:Π(z:A),Π(q:[Id A a z]),U i)(d:((C a) [refl a]))(x:A)(p:[Id A a x]),
+       [J A a C d x p]

@@ -228,7 +228,8 @@ private def readDecl (profile : Profile) (eof : Nat) : Reader (Decl profile) := 
     .mk k.valid name.valid l.valid level.valid r.valid colon.valid p.valid domains.valid
       comma₁.valid result.valid assign.valid lam.valid binders.valid comma₂.valid term.valid⟩
 
-private def parseTokens (profile : Profile) (eof : Nat) (ts : List Token) :
+/-- Consume one complete declaration from a token suffix, retaining the original spans. -/
+def parseTokens (profile : Profile) (eof : Nat) (ts : List Token) :
     Except Diagnostic {d : Definition // Decl profile ts d []} := do
   let d ← readDecl profile eof ts
   if done : d.rest = [] then

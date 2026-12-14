@@ -25,7 +25,7 @@ cp tests/source/identity.rzk "$work/example.rzk"
 )
 ```
 
-`rzk-check [--level N --height H] [--project | --functions | --paths] FILE` checks
+`rzk-check [--level N --height H] [--project | --functions | --paths | --paths-project] FILE` checks
 one [bounded G0.1 definition](#check-one-bounded-instance) by default.
 Use `--project` for an [ordered pair](#check-an-ordered-project),
 `--functions` for [explicit local functions](#check-local-functions), or
@@ -33,6 +33,7 @@ Use `--project` for an [ordered pair](#check-an-ordered-project),
 [applied types](#decode-an-applied-type-family),
 [local reflexivity](#check-local-reflexivity) and
 [based elimination](#check-based-elimination).
+Use `--paths-project` to [instantiate a named path dependency](#instantiate-a-named-path-dependency).
 The default instance has level value 0 and height 2. Supply both natural
 numbers in the order shown to change them. Prefix a filename starting with
 a dash with `./`. Exit 0 prints the checked name and instance. A source
@@ -41,7 +42,8 @@ file I/O failures give exit 2.
 
 The [driver](CheckMain.lean) reads the whole file as bytes and reports
 success only on the `.ok` branch of `RzkSource.checkFile`,
-`RzkSource.Project.check` or `RzkSource.Functions.checkProfile` as appropriate. UTF-8 validation
+`RzkSource.Project.check`, `RzkSource.Functions.checkProfile` or
+`RzkSource.Functions.PathProject.check` as appropriate. UTF-8 validation
 is inside the checker. The CLI relies on the filesystem, Lean compiler,
 runtime and OS to deliver the file, execute the definitions and report
 the result faithfully. It does not need another Rzk installation, Stack,
@@ -431,11 +433,8 @@ q1 for z1 in the body fails at byte 203 because q1 is a proof of
 `[Id A y z1]`. The second returns `[Id B (f x) (f y1)]`, so both
 applications must typecheck at B.
 
-These diagnostics stop at the motive. The complete declarations still
-need the remaining conversion steps and the ordered
-`ind-path` dependency in both proof and conversion ledgers. Five
-individual BR-1 declarations are covered. Ordered finality with FunExt,
-model validity and transfer remain open.
+These diagnostics stop at the motive. The [G0.14 projects](#instantiate-a-named-path-dependency)
+also check the complete declarations and their ordered `ind-path` uses.
 
 ## Pass a local family as an argument
 
@@ -711,9 +710,56 @@ identity return that forms independently and fails under the original
 claim. At level zero and height three the complete closed judgments match
 the historical `concat` and `ap` entries using a local dependency key.
 
-The caller still chooses the dependency and source identifiers. The
-installed project reader does not yet resolve these imports. Finality
-with explicit FunExt, concrete validity and Lean transfer remain open.
+At this layer the caller chooses the dependency and source identifiers.
+The project checker below determines both from the files.
+
+## Instantiate a named path dependency
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --paths-project tests/source/finality/concat.rzkp
+.lake/build/bin/rzk-check --level 0 --height 3 --paths-project tests/source/finality/ap.rzkp
+bash tests/source/PathsProject.sh "$PWD/.lake/build/bin/rzk-check"
+```
+
+G0.14 uses the [ordered manifest](#check-an-ordered-project) and its
+literate selection rules. The first file provides one closed G0.13
+definition. Active code in the second has the following grammar.
+
+```text
+Client ::= "import" Module Export "[" Level "]" "as" Slot Definition
+```
+
+Each of the four names is an identifier. The remaining definition uses
+G0.13. For example, [Concat.rzk.md](tests/source/finality/Concat.rzk.md)
+starts its code with `import Paths indPath [i] as ind`. This selects the
+definition exported by [Paths.rzk](tests/source/finality/Paths.rzk) at the
+client's level `i`. The base can name its level differently. The client
+declaration must have a name distinct from the export and the slot.
+
+Write `ind` as the last parameter of both the product and lambda. Give
+it the actual type of the import. The body must apply that parameter to
+at least one argument. The checker first checks the local definition,
+including the two independently resolved telescopes. The project exports
+the definition with that last parameter replaced by the earlier value in
+both body and result. For [ap](tests/source/finality/Ap.rzk.md) this leaves
+six arguments and the result `[Id B (f x) (f y)]`.
+
+[`PathProject.check_sound`](RzkSource/Functions/PathProjectProof.lean)
+links the manifest, original source and selected code to both checked
+entries, the local β comparison and the closed typing and type formation.
+Both keys include a length-framed revision of all three original texts.
+Even changing inactive prose invalidates a stale reference. Each ledger
+records one use of the earlier declaration. Neither entry has external
+assumptions. The [native tests](tests/source/PathsProject.lean) exercise
+both entries, changed snapshots and changed universe instances.
+
+At level zero and height three, the two projects match the complete
+`concat` and `ap` judgments and both ordered use lists in #699 after
+translating the source identifiers. This brings the individual BR-1
+examples through the seventh entry. Each project checks one import.
+General section closure, a single ordered finality project with explicit
+FunExt, concrete model validity and Lean transfer remain open.
 
 ## Read one annotated declaration
 
