@@ -1,0 +1,2 @@
+def id [i] : Π (A : U i) (x : A), A := λ (A : U i) (x : A), x
+def other [i] : Π (A : U i) (x : A), A := λ (A : U i) (x : A), x

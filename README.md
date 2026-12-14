@@ -5,6 +5,54 @@
 
 This Lean 4 project develops an independent verifier for a universe-stratified revision of Rzk and a proof that checked declarations hold in a specified model.
 
+## Read one annotated declaration
+
+The [Lean frontend](RzkSource.lean) reads UTF-8 bytes without a source capture
+or an external parser. The following commands run from the repository root.
+
+```sh
+lake --wfail build
+lake env lean --run tools/Parse.lean tests/source/identity.rzk
+lake env lean -DwarningAsError=true --run tests/source/Parse.lean
+```
+
+```text
+def id [i] : Π (A : U i) (x : A), A := λ (A : U i) (x : A), x
+```
+
+The inspection command prints the written syntax tree. It returns 0 on
+parse success, 1 for a source diagnostic and 2 for usage or I/O errors.
+Every span is a zero-based, half-open byte interval. The declaration
+spans the first through last tokens, excluding surrounding whitespace.
+
+This spelling is provisional for [J0.1](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1100#issuecomment-7666320238).
+The level and grammar decisions in #1101 and #1102 will govern migration.
+
+```text
+definition ::= "def" name "[" name "]" ":" "Π" binder+ "," atom ":=" "λ" binder+ "," atom EOF
+binder     ::= "(" name ":" atom ")"
+atom       ::= name | "U" name
+```
+
+Names match `[A-Za-z_][A-Za-z_0-9']*` except for `def` and `U`. Words
+and `:=` use longest match. Only spaces, tabs, CR and LF are skipped.
+The level parameter is separate from the two ordered lists of ordinary
+binders. There is no schematic prefix in this fragment.
+
+[RzkSource.parse_sound](RzkSource.lean) proves that successful parsing
+gives a complete [lexical derivation](RzkSource/Lexer.lean) whose
+characters encode back to the supplied bytes, and a [grammar derivation](RzkSource/Syntax.lean)
+for the returned declaration with empty suffix. Both relations account
+for the written names, annotations and byte positions. The theorem starts
+at the bytes delivered by file I/O and assumes the Lean runtime executes
+the definitions faithfully. It makes no completeness claim.
+
+The [changed body](tests/source/wrong-body.rzk) parses as `A`. Determining
+that it fails typing belongs to #1092. The [second declaration](tests/source/trailing.rzk)
+fails at its first token. The installed checker, correspondence to the
+adopted grammar and checked judgment, and model interpretation remain
+separate obligations under #1093, #1374 and #530.
+
 ## What the code establishes
 
 - [RzkCore](RzkCore) contains checked components for universe bounds, cubes, tope certificates, scope, substitution, bounded judgments and schematic instances. [Checking an ordered declaration history](RzkCore/Declarations.lean) uses a per-declaration verifier. [Indexed replay](RzkCore/Verify.lean) checks the [37 instantiated declarations for constant finality](tools/final-object/README.md#check-every-declaration) against an independently supplied source capture and trusted finite elaboration plan. Full-language elaboration and checking remain open.

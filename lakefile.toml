@@ -1,6 +1,6 @@
 name = "rzk-lean-core"
 version = "0.1.0"
-defaultTargets = ["RzkCore", "Semantics"]
+defaultTargets = ["RzkCore", "Semantics", "RzkSource"]
 
 # NOTE: RzkCore MUST remain strictly Mathlib-free for fast iteration and minimal TCB.
 # The downstream Bridge package imports both Semantics and the analytic foundation.
@@ -12,3 +12,8 @@ globs = ["RzkCore", "RzkCore.+"]
 [[lean_lib]]
 name = "Semantics"
 globs = ["Semantics", "Semantics.+"]
+
+# Standalone frontend. The kernel does not import it.
+[[lean_lib]]
+name = "RzkSource"
+globs = ["RzkSource", "RzkSource.+"]
