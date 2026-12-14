@@ -1,4 +1,4 @@
-import RzkSource.Check
+import RzkSource.Correspondence
 
 open RzkCore RzkCore.FullVerify RzkSource
 
@@ -8,11 +8,28 @@ private def idClaim : Claim :=
   ⟨.pi u (.pi (.var 0) (.var 1)), .lam u (.lam (.var 0) (.var 0))⟩
 private def changed : Claim := {idClaim with body := .lam u (.lam (.var 0) (.var 1))}
 
+private def inventory := [i.succ, Level.max i.succ i, i.succ, i, .max i i, i, i]
+
+private theorem id_inventory :
+    Ordinary.Telescope Ordinary.Body [] idClaim.type idClaim.body i.succ inventory :=
+  .binder (.univ i) (.binder (.var (l := i) rfl)
+    (.result (.var (l := i) rfl) (.var (A := .var 0) rfl)))
+
+-- Replacing the outer classifier by its raw maximum preserves all
+-- evaluations. It cannot establish the source judgment at this claim.
+example (ρ : Nat → Nat) : (Level.max i.succ i).eval ρ = i.succ.eval ρ :=
+  (Ordinary.principal_eval ρ i.succ i).symm
+
+example {bs v h d ls} :
+    ¬ Ordinary.Typed bs v h d idClaim (.max i.succ i) ls := by
+  intro bad
+  cases (id_inventory.unique bad.inventory).1
+
 private def accepted (bs : ByteArray) (v h : Nat) (want : Claim) : IO (Checked bs v h) := do
-  match checkFile bs v h with
+  match ok : checkFile bs v h with
   | .error e => throw (IO.userError s!"unexpected rejection {repr e}")
   | .ok r =>
-    have _ := r.sound
+    have ⟨_, _, _⟩ := checkFile_sound ok
     unless r.claim = want ∧ r.level = .succ i do
       throw (IO.userError s!"unexpected result {repr r.claim} at {repr r.level}")
     let kernel := checker (limits v h)
@@ -40,7 +57,19 @@ def main : IO Unit := do
   unless c.val = changed do throw (IO.userError "wrong de Bruijn index")
   for (v, h) in [(0, 2), (1, 3)] do
     let r ← accepted good v h idClaim
-    let _ ← accepted renamed v h idClaim
+    let alt ← accepted renamed v h idClaim
+    unless r.levels = inventory ∧ alt.levels = inventory ∧
+        r.decl.name.text = "id" ∧ r.decl.span = ⟨0, 63⟩ ∧
+        alt.decl.name.text = "identity'2" ∧ alt.decl.span = ⟨2, 151⟩ ∧
+        alt.decl.body.result.span = ⟨144, 151⟩ do
+      throw (IO.userError "changed inventory, spelling or span")
+    let .step (.core (.pi A B l k m)) children := r.typeProof
+      | throw (IO.userError "expected Π formation")
+    let raw := Level.max l k
+    let lifted := Proof.step (.core (.pi A B l k raw)) children
+    unless m = i.succ ∧ raw = Level.max i.succ i ∧
+        (checker (limits v h)).verify (r.claim.formation raw) lifted = true do
+      throw (IO.userError "expected a kernel-valid alternative classifier")
     unless (bounded v h c.val.typing).check [] (signature r.levels) do
       throw (IO.userError "changed body must pass structural checks")
     if (checker (limits v h)).verify c.val.typing r.bodyProof then
