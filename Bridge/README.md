@@ -729,10 +729,40 @@ choices over the representable. Over the two-point test the parity
 section sends (a,b) to (b,a XOR b). Precomposing with the swap of test
 points yields (b,(NOT a) XOR b), with the index b unchanged.
 
-For [#696](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/696)
-the next lifting step is to extend a lift through a relative Reedy
-fibration q along the map of pullbacks of a generating acyclic
-cofibration over Γ by a relative Reedy fibration p. The adjunction
-then transposes that lift back to the product. Reedy closure,
-strict substitution for selected displays and their interpreted
-term equations remain open.
+## Relative Reedy fibrancy of dependent products
+
+For relative Reedy fibrations p : E → Γ and q : F → E, the theorem
+[`DependentProduct.reedy`](RzkBridge/ReedyProduct.lean) proves relative
+Reedy fibrancy of the same product projection. Γ is arbitrary. The proof
+uses the matching-map condition of [Riehl–Shulman, Appendix A, Definition
+A.2](https://arxiv.org/pdf/1705.07442v5#page=67) via its exterior
+boundary–horn lifting criterion. This supplies the relative Π operation
+for the interpretation in Theorem A.3.
+
+1. Each [generator](RzkBridge/GeneratorHomotopy.lean) has a vertical
+   zigzag on its codomain from the identity to a map factoring through
+   the domain. Both homotopies preserve the domain, though they may move
+   its points.
+2. Lift both legs through a Reedy fibration. They preserve the inverse
+   image of the domain by the pullback property. In any square from the
+   pulled-back generator to q, start at the factored endpoint and lift
+   back through q. Prescribe the top map along both restricted homotopies
+   to recover the entire original side.
+3. For a test Y → Γ, pull back p to Y. This gives exactly the lifting
+   problem for the change-of-test map in `pullLift`. Abstraction,
+   naturality and the inverse equation give the diagonal over Γ.
+
+`SmallReedyDisplay.pi` combines this with the existing bound at a common
+strongly inaccessible κ. The lifting argument itself needs no size bound.
+Run `lake env lean -DwarningAsError=true tests/ReedyProduct.lean` from
+`Bridge` for a family with different fiber sizes and an obstruction when
+the indexing map fails the fibration hypothesis.
+The horizontal-zero, vertical-one horn pulled back along its missing
+vertex has empty domain and inhabited target. Lifting fails against the
+empty display over that vertex. The test also proves that this display
+is Reedy while the resulting product projection is not.
+
+[Issue #696](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/696)
+still needs strict substitution for the selected displays and their
+interpreted term equations. This construction alone provides no
+interpretation of the checked syntax or proof transfer.

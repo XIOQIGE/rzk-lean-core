@@ -219,4 +219,31 @@ theorem exists_generatorHomotopy {X Y : BisimplicialSet.{u}} {j : X ⟶ Y}
   rcases hj with ⟨⟨m, n, i⟩⟩
   exact ⟨generatorHomotopy m n i⟩
 
+variable {X Y : BisimplicialSet.{u}}
+
+/-- The ambient homotopies preserve the subobject but need not fix it. -/
+structure VerticalDeformation (j : X ⟶ Y) where
+  reset : Y ⟶ X
+  ambient : GeneratorHomotopy (𝟙 Y)
+  factor : ambient.reset = reset ≫ j
+  first : X ⊗ verticalInterval ⟶ X
+  second : X ⊗ verticalInterval ⟶ X
+  first_over : first ≫ j = (j ▷ verticalInterval) ≫ ambient.first
+  second_over : second ≫ j = (j ▷ verticalInterval) ≫ ambient.second
+
+/-- A generator admits a vertical deformation of the pair. -/
+theorem exists_generatorDeformation {j : X ⟶ Y} (hj : reedyGeneratingTrivialCofibrations j) :
+    Nonempty (VerticalDeformation j) := by
+  rcases hj with ⟨⟨m, n, i⟩⟩
+  let g := generatorHomotopy.{u} m n i
+  let H := exteriorVerticalHomotopy (Δ[m] : SSet.{u}) (simplexHornHomotopyH n i)
+  let K := exteriorVerticalHomotopy (Δ[m] : SSet.{u}) (simplexHornHomotopyK n i)
+  let r := g.reset ≫ (boundaryHornPushout m n i).ι
+  refine ⟨g.reset, ⟨r, H, K, ?_, ?_, ?_⟩, rfl, g.first, g.second,
+    generatorHomotopy_first_ι m n i, generatorHomotopy_second_ι m n i⟩
+  · rw [exteriorHomotopy_zero, simplexHornHomotopyH_zero, CategoryTheory.Functor.map_id]
+  · rw [Category.id_comp, exteriorHomotopy_zero, simplexHornHomotopyK_zero]
+    exact (generatorHomotopy_reset_ι m n i).symm
+  · rw [exteriorHomotopy_one, exteriorHomotopy_one, simplexHornHomotopy_one]
+
 end RzkBridge
