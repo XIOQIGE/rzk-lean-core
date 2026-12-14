@@ -1,4 +1,4 @@
-import RzkBridge.DependentProduct
+import RzkBridge.SectionAdjunction
 import RzkBridge.ReedyClassifiers
 import LeanFormalizations.CompleteSegalSpaces.DiscreteExample
 
@@ -115,3 +115,68 @@ example : HasSmallFibers (DependentProduct.proj p q) Cardinal.univ.{0,0} :=
 
 #print axioms DependentProduct.fiberEquiv
 #print axioms DependentProduct.small
+
+open RzkBridge.DependentProduct RzkBridge.SmallReedyDisplay
+
+-- All four Boolean choices survive abstraction over the representable.
+private noncomputable def four (f : Bool → Bool) : Over (proj p q) base :=
+  probeOver p q point (productFiberEmbedding f)
+
+example : Function.Injective four := by
+  intro f g e
+  have h := congrArg (sectionEquiv p q base) e
+  unfold four base at h
+  rw [sectionEquiv_probe, sectionEquiv_probe] at h
+  exact productFiberEmbedding.injective ((fiberEquiv p q point).injective h)
+
+-- Use the two-point test T and two points over each cell. Both the
+-- test coordinate and the index enter the value of this section.
+private noncomputable def parity : Over q (pullback.snd p p) := by
+  let a := pullback.fst p p
+  let b := pullback.snd p p
+  refine ⟨homOfMapCell (E := pullback p p) (B := constantDiscrete (Bool × Bool))
+    (fun {i j} z => ((b.app i).app j z, xor ((a.app i).app j z) ((b.app i).app j z))) ?_, ?_⟩
+  · intro i j i' j' α β z
+    rw [mapCell_natural, mapCell_natural]
+    rfl
+  · ext i j z
+    rfl
+
+private def swapTest : constantDiscrete Bool ⟶ constantDiscrete Bool := discrete.map (↾Bool.not)
+
+private noncomputable def atPair (a b : Bool) : bisimplex.{0} 0 0 ⟶ pullback (swapTest ≫ p) p :=
+  pullback.lift (bisimplexMap (B := constantDiscrete Bool) (m := 0) (n := 0) a)
+    (bisimplexMap (B := constantDiscrete Bool) (m := 0) (n := 0) b)
+    (pointContextIsTerminal.hom_ext _ _)
+
+-- Precomposition flips exactly the test coordinate. Evaluate the result
+-- on the actual induced pullback, keeping the index unchanged.
+example (a b : Bool) :
+    bisimplexEquiv 0 0 (constantDiscrete (Bool × Bool))
+      (atPair a b ≫ (applyLift p q (swapTest ≫ p)
+        (precomp p q p swapTest (abstractLift p q p parity))).val) =
+      (b, xor (!a) b) := by
+  rw [apply_natural, apply_abstract]
+  let k := pullback.map (swapTest ≫ p) p p p swapTest (𝟙 _) (𝟙 _) (by simp) (by simp)
+  let z := ((atPair a b ≫ k).app zeroDegree).app zeroDegree (bisimplexId 0 0)
+  have left : atPair a b ≫ k ≫ pullback.fst p p =
+      bisimplexMap (B := constantDiscrete Bool) (m := 0) (n := 0) a ≫ swapTest := by
+    simp [atPair, k, pullback.map]
+  have right : atPair a b ≫ k ≫ pullback.snd p p =
+      bisimplexMap (B := constantDiscrete Bool) (m := 0) (n := 0) b := by
+    simp [atPair, k, pullback.map]
+  have ha : ((pullback.fst p p).app zeroDegree).app zeroDegree z = !a := by
+    rw [← Category.assoc] at left
+    have e := congrArg (bisimplexEquiv 0 0 (constantDiscrete Bool)) left
+    simp only [bisimplexEquiv_apply, NatTrans.comp_app, types_comp_apply, bisimplexMap_id] at e
+    exact e
+  have hb : ((pullback.snd p p).app zeroDegree).app zeroDegree z = b := by
+    rw [← Category.assoc] at right
+    have e := congrArg (bisimplexEquiv 0 0 (constantDiscrete Bool)) right
+    rw [bisimplexEquiv_apply, NatTrans.comp_app, NatTrans.comp_app, types_comp_apply,
+      bisimplexEquiv_apply, bisimplexMap_id] at e
+    exact e
+  change (((pullback.snd p p).app zeroDegree).app zeroDegree z,
+    xor (((pullback.fst p p).app zeroDegree).app zeroDegree z)
+      (((pullback.snd p p).app zeroDegree).app zeroDegree z)) = _
+  rw [ha, hb]

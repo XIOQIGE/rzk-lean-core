@@ -710,6 +710,29 @@ Run `lake env lean -DwarningAsError=true tests/DependentProduct.lean`
 from `Bridge`. Both Boolean input families have fibers of size two,
 but the product fiber has at least four distinct choices. A shared
 strict bound of three fails. The test also instantiates the theorem
-at the universe cardinal. The general section adjunction, relative
-Reedy lifting, selected substitution and term equations remain open
-in #696.
+at the universe cardinal.
+
+[SectionAdjunction](RzkBridge/SectionAdjunction.lean) extends the fiber
+description to any test σ : T → Γ. For p : E → Γ and q : F → E,
+`DependentProduct.sectionEquiv` identifies maps over Γ from σ to the
+product projection with lifts of T ×[Γ] E → E through q. Evaluation
+reads the lift at the specified index. Abstraction classifies the
+restrictions of the lift. The inverse equations `apply_abstract` and
+`abstract_apply` hold for maps on the whole tests. Precomposition
+on T corresponds to the actual induced pullback map in both directions
+(`apply_natural`, `abstract_natural`). On a bisimplex, `sectionEquiv_probe`
+recovers `fiberEquiv`.
+
+This uses the ordinary presheaf construction without size, fibrancy or
+monicity assumptions. The same test above distinguishes all four Boolean
+choices over the representable. Over the two-point test the parity
+section sends (a,b) to (b,a XOR b). Precomposing with the swap of test
+points yields (b,(NOT a) XOR b), with the index b unchanged.
+
+For [#696](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/696)
+the next lifting step is to extend a lift through a relative Reedy
+fibration q along the map of pullbacks of a generating acyclic
+cofibration over Γ by a relative Reedy fibration p. The adjunction
+then transposes that lift back to the product. Reedy closure,
+strict substitution for selected displays and their interpreted
+term equations remain open.
