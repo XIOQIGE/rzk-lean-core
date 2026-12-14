@@ -35,7 +35,8 @@ failure gives exit 1 and a zero-based byte offset on stderr. Usage and
 file I/O failures give exit 2.
 
 The [driver](CheckMain.lean) reads the whole file as bytes and reports
-success only on the `.ok` branch of `RzkSource.checkFile`. UTF-8 validation
+success only on the `.ok` branch of `RzkSource.checkFile` or
+`RzkSource.Project.check` as appropriate. UTF-8 validation
 is inside the checker. The CLI relies on the filesystem, Lean compiler,
 runtime and OS to deliver the file, execute the definitions and report
 the result faithfully. It does not need another Rzk installation, Stack,
@@ -95,14 +96,36 @@ at its original key. `Project.Checked` stores the computation equations,
 including extraction, parsing, resolution and replay. `Project.Checked.sound`
 gives the base source relation, extraction size, import order, bounded
 derivations and exact client dependency closure with no assumptions.
-The tests reject mixing certificates across file edits or instance bounds.
 
-Trust the OS to resolve paths and read the intended files. Sequential reads
-do not guarantee an atomic snapshot. The theorems start at the supplied
-bytes. A full independent specification of fence selection, client grammar,
-resolution and snapshot identity remains under #1410 and #708. This pair
-leaves larger projects, the rest of constant finality,
-library coverage (#714) and concrete interpretation (#530) open.
+For every successful check, [`Project.check_sound`](RzkSource/ProjectProof.lean)
+proves `Project.Typed` on the original bytes. Its premises on the source are
+independent relations for the [manifest](RzkSource/Manifest.lean), ordinary
+definition, [line and byte selection](RzkSource/Literate.lean), complete
+[client grammar and binding](RzkSource/Client.lean) and ordered snapshot.
+The two [applications](RzkSource/Call.lean) retain the raw earlier body and
+use the actual arguments in order. Both declarations have exact structural
+classifiers and level inventories at the same assignment and height.
+The client's signature appends the base inventory. The proof also connects
+the generated certificates to the empty base and formation ledgers and to
+one earlier proof use with no conversion uses or assumptions.
+
+The [product test](tests/source/Product.lean) instantiates this implication
+at level 0 and height 3. Changing `X Y` to `X X` keeps the length and can
+still type check. The second occurrence now refers to the outer binder.
+The revised document changes even the base key because the local revision
+frames **all** original inputs. The old client's proof cannot use this new
+predecessor. [Ordered tests](tests/source/Project.lean) also mix valuations,
+heights, line endings and inactive prose, and reject missing or reversed entries.
+
+Trust the OS to resolve paths and read the intended files, and the Lean
+runtime to execute the checker faithfully. Sequential reads do not guarantee
+an atomic snapshot or authenticate a checkout. The existing CLI label
+`provisional J0.1` and key owner `local/J0.1` are retained for compatibility.
+This is a one-way implication for the G0.1 pair. General elaboration and
+source-linked certificates (#708) need further rules for larger projects,
+local applications and the remaining language. Composing those proofs with
+validity in a concrete model (#703, #712), library coverage (#714) and the
+rest of constant finality remain open.
 
 ## First dependency of constant finality
 
@@ -247,8 +270,9 @@ A [second declaration](tests/source/trailing.rzk) fails during parsing.
 
 The result assumes faithful I/O and Lean execution. Rejection makes no
 claim of general nonderivability. The theorem covers ordinary declarations.
-The ordered literate project (#1410), general elaboration (#708) and
-concrete model interpretation (#530) remain separate obligations.
+The [ordered project proof](#check-an-ordered-project) extends it to one
+import. General elaboration (#708) and concrete model interpretation (#530)
+remain separate obligations.
 
 ## What the code establishes
 
