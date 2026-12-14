@@ -15,6 +15,12 @@ private def lookup (names : List String) (token : Token) :
 private def resolveTerm (names : List String) (term : Term) :
     Except Diagnostic {e // TermAt names term e} :=
   match term with
+  | .family _ _ name domain body _ => do
+    if fresh : name.text ∉ names then
+      let A ← resolveTerm names domain
+      let b ← resolveTerm (name.text :: names) body
+      return ⟨.lam A.val b.val, .family fresh A.property b.property⟩
+    else throw ⟨name.span.start, s!"duplicate binder '{name.text}'"⟩
   | .based _ _ carrier start motive method endpoint path _ => do
     let n ← lookup names carrier
     let a ← resolveTerm names start
@@ -89,14 +95,17 @@ def resolve (d : Definition) : Except Diagnostic {c // Resolved d c} := do
     return ⟨⟨ty.val, tm.val⟩, arity, ty.property, tm.property⟩
   else throw ⟨d.bodySpan.start, "λ telescope must have the same arity as the Π telescope"⟩
 
--- The head of every local application is a bound variable.
+-- Even a local abstraction needs its domain in the preceding scope.
 private theorem noClosedTerm {t e} (h : TermAt [] t e) : False := by
-  induction h with
-  | based found _ _ _ _ _ _ _ _ _ => cases found
-  | idCode found _ _ _ _ => cases found
-  | refl _ ih => exact ih
-  | var found => cases found
-  | app _ _ ih _ => exact ih
+  induction t generalizing e with
+  | family _ _ _ _ _ _ ih _ =>
+    cases h with
+    | family _ domain _ => exact ih domain
+  | based => cases h with | based found _ _ _ _ _ => cases found
+  | idCode => cases h with | idCode found _ _ => cases found
+  | refl _ _ _ _ ih => cases h with | refl point => exact ih point
+  | ref => cases h with | var found => cases found
+  | app _ _ _ _ ih _ => cases h with | app fn _ => exact ih fn
 
 private theorem TypeAt.first_level {level : String} {ty : Ty} {e : Expr} {l ls}
     (res : TypeAt level [] ty e) (inv : Forms [] e l ls) : .succ (.var 0) ∈ ls := by

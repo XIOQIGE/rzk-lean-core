@@ -1,0 +1,6 @@
+def concatArgument [i] :
+  Π (A:U i)(x:A)(y:A)(z:A)(p:[Id A x y])(q:[Id A y z])
+    (use:Π(M:Π(t:A),Π(r:[Id A y t]),U i),U i), U i
+  := λ (A:U i)(x:A)(y:A)(z:A)(p:[Id A x y])(q:[Id A y z])
+       (use:Π(M:Π(t:A),Π(r:[Id A y t]),U i),U i),
+       (use [λ (z1:A), [λ (q1:[Id A y z1]), [Id A x z1]]])

@@ -45,8 +45,8 @@ expect() {
 }
 
 # Identity formation checks both endpoints without changing older profiles.
-expect 0 'checked first (G0.7, i=0, height=3)' --level 0 --height 3 --paths endpoints.rzk
-expect 0 'checked first (G0.7, i=1, height=3)' --level 1 --height 3 --paths endpoints.rzk
+expect 0 'checked first (G0.8, i=0, height=3)' --level 0 --height 3 --paths endpoints.rzk
+expect 0 'checked first (G0.8, i=1, height=3)' --level 1 --height 3 --paths endpoints.rzk
 expect 1 'universe bound' --level 1 --height 2 --paths endpoints.rzk
 sed 's/Id A a x/Id A a y/g' endpoints.rzk >right.rzk
 sed 's/Id A a x/Id A y x/g' endpoints.rzk >left.rzk
@@ -60,8 +60,8 @@ expect 2 'usage:' --paths
 expect 2 'missing.rzk: I/O error' --paths missing.rzk
 
 # Only a universe-valued application can be decoded as a type.
-expect 0 'checked member (G0.7, i=0, height=3)' --level 0 --height 3 --paths family.rzk
-expect 0 'checked member (G0.7, i=1, height=3)' --level 1 --height 3 --paths family.rzk
+expect 0 'checked member (G0.8, i=0, height=3)' --level 0 --height 3 --paths family.rzk
+expect 0 'checked member (G0.8, i=1, height=3)' --level 1 --height 3 --paths family.rzk
 expect 1 'universe bound' --level 1 --height 2 --paths family.rzk
 sed 's/Π(z:A),U i/Π(z:A),A/g' family.rzk >nonfamily.rzk
 expect 1 'byte 98: type formation: application does not have a universe type' --paths nonfamily.rzk
@@ -69,24 +69,24 @@ expect 1 'byte 50: expected identifier' --functions family.rzk
 expect 1 'byte 35: expected identifier' family.rzk
 
 # The point of reflexivity comes from the written term.
-expect 0 'checked same (G0.7, i=0, height=2)' --paths reflexivity.rzk
-expect 0 'checked same (G0.7, i=1, height=3)' --level 1 --height 3 --paths reflexivity.rzk
+expect 0 'checked same (G0.8, i=0, height=2)' --paths reflexivity.rzk
+expect 0 'checked same (G0.8, i=1, height=3)' --level 1 --height 3 --paths reflexivity.rzk
 expect 1 'universe bound' --level 1 --height 2 --paths reflexivity.rzk
 sed 's/refl a/refl x/' reflexivity.rzk >other-point.rzk
 expect 1 'byte 73: local term does not have the declared result type' --paths other-point.rzk
 expect 1 'byte 37: expected identifier' --functions reflexivity.rzk
 
 # Based elimination, with the same final type in both method tests.
-expect 0 'checked indPath (G0.7, i=0, height=3)' --level 0 --height 3 --paths finality/ind-path.rzk
-expect 0 'checked indPath (G0.7, i=1, height=3)' --level 1 --height 3 --paths finality/ind-path.rzk
+expect 0 'checked indPath (G0.8, i=0, height=3)' --level 0 --height 3 --paths finality/ind-path.rzk
+expect 0 'checked indPath (G0.8, i=1, height=3)' --level 1 --height 3 --paths finality/ind-path.rzk
 expect 1 'byte 13: type scope or universe bound failed' --level 1 --height 2 --paths finality/ind-path.rzk
 sed 's/J A a C d x p/J A a C a x p/' finality/ind-path.rzk >wrong-method.rzk
 expect 1 'byte 227: J: method type mismatch' --paths wrong-method.rzk
 expect 1 'byte 51: expected identifier' --functions finality/ind-path.rzk
 
 # The motive returns a type as a term of U i. Keep that result fixed.
-expect 0 'checked concatMotive (G0.7, i=0, height=3)' --level 0 --height 3 --paths finality/concat-motive.rzk
-expect 0 'checked apMotive (G0.7, i=0, height=3)' --level 0 --height 3 --paths finality/ap-motive.rzk
+expect 0 'checked concatMotive (G0.8, i=0, height=3)' --level 0 --height 3 --paths finality/concat-motive.rzk
+expect 0 'checked apMotive (G0.8, i=0, height=3)' --level 0 --height 3 --paths finality/ap-motive.rzk
 sed 's/Id A x z1/Id A x q1/' finality/concat-motive.rzk >wrong-code.rzk
 expect 1 'byte 203: identity code: right endpoint type mismatch' --level 0 --height 3 --paths wrong-code.rzk
 
@@ -96,7 +96,16 @@ def nested [i] :
   Π (A:U i)(x:A)(F:Π(T:U i),U i)(b:(F [Id A x x])), (F [Id A x x])
   := λ (A:U i)(x:A)(F:Π(T:U i),U i)(b:(F [Id A x x])), b
 EOF
-expect 0 'checked nested (G0.7, i=1, height=3)' --level 1 --height 3 --paths nested-code.rzk
+expect 0 'checked nested (G0.8, i=1, height=3)' --level 1 --height 3 --paths nested-code.rzk
+
+# The abstraction is a local argument. Distinguish a bad terminal body
+# from a valid abstraction over a different based path.
+expect 0 'checked concatArgument (G0.8, i=0, height=3)' --level 0 --height 3 --paths finality/concat-argument.rzk
+expect 0 'checked apArgument (G0.8, i=0, height=3)' --level 0 --height 3 --paths finality/ap-argument.rzk
+sed 's/\[Id A x z1\]/z1/' finality/concat-argument.rzk >point-body.rzk
+expect 1 'byte 293: family abstraction: expected a type-valued body' --level 0 --height 3 --paths point-body.rzk
+sed 's/Id A y z1/Id A x z1/' finality/concat-argument.rzk >other-path.rzk
+expect 1 'byte 259: application argument type mismatch' --level 0 --height 3 --paths other-path.rzk
 
 # Composition requires explicit function mode. Keep both older modes separate.
 expect 0 'checked comp (G0.2, i=0, height=3)' --level 0 --height 3 --functions finality/comp.rzk
