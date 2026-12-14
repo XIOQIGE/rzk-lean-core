@@ -5,8 +5,9 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. The paths profile (G0.13) also
+imports. Both profiles allow nested products. The paths profile (G0.15) also
 admits local type-valued abstraction, identity formation and encoding,
+same-universe dependent product codes,
 local family decoding, reflexivity and based elimination with a named
 local carrier and motive. Result checking permits one typed β step or the two
 steps of a local motive applied to a variable and a fixed argument.
@@ -25,6 +26,7 @@ inductive Profile where
   deriving DecidableEq
 
 inductive Term where
+  | piCode (left keyword name : Token) (domain body : Term) (right : Token)
   | family (left keyword name : Token) (domain body : Term) (right : Token)
   | based (left keyword carrier : Token) (start : Term) (motive : Token)
       (method endpoint path : Term) (right : Token)
@@ -35,7 +37,7 @@ inductive Term where
   deriving Repr, DecidableEq
 
 def Term.span : Term → Span
-  | .family l _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
+  | .piCode l _ _ _ _ r | .family l _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .based l _ _ _ _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .idCode l _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .refl l _ _ r => ⟨l.span.start, r.span.stop⟩
@@ -81,6 +83,9 @@ def openMotive (c : Nat) : Expr :=
   .app (.app (.var (c + 2)) (.var 1)) (.var 0)
 
 inductive TermAt : List String → Term → Expr → Prop where
+  | piCode {Γ l k name a b r A B} :
+      name.text ∉ Γ → TermAt Γ a A → TermAt (name.text :: Γ) b B →
+      TermAt Γ (.piCode l k name a b r) (.pi A B)
   | family {Γ l k name a b r A B} :
       name.text ∉ Γ → TermAt Γ a A → TermAt (name.text :: Γ) b B →
       TermAt Γ (.family l k name a b r) (.lam A B)
@@ -130,6 +135,8 @@ inductive Has : List Expr → Expr → Expr → Prop where
       Has Γ d (.app (.app (.var c) a) (.refl a)) →
       Has Γ y (.var n) → Has Γ p (.id (.var n) a y) →
       Has Γ (.idElim (.var n) a (openMotive c) d y p) (.app (.app (.var c) y) p)
+  | piCode {Γ A B l} : Has Γ A (.univ l) → Has (A :: Γ) B (.univ l) →
+      Has Γ (.pi A B) (.univ l)
   | idCode {Γ n l x y} : Γ[n]? = some (.univ l) → Has Γ x (.var n) → Has Γ y (.var n) →
       Has Γ (.id (.var n) x y) (.univ l)
   | refl {Γ x n l} : Has Γ x (.var n) → Γ[n]? = some (.univ l) →
@@ -145,6 +152,9 @@ theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
       cases Option.some.inj hb
       rfl
   | based => cases b; rfl
+  | piCode _ _ ih _ =>
+    cases b with
+    | piCode domain _ => exact ih domain
   | idCode found _ _ _ _ =>
     cases b with
     | idCode other _ _ =>
@@ -162,6 +172,18 @@ theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
     | app fn _ =>
       obtain ⟨_, e⟩ := Expr.pi.inj (ih fn)
       rw [e]
+
+/-- The two codes must be in the same universe. Only the second
+premise sees the newly bound point. -/
+theorem Has.piCode_iff {Γ A B T} :
+    Has Γ (.pi A B) T ↔
+      ∃ l, Has Γ A (.univ l) ∧ Has (A :: Γ) B (.univ l) ∧ T = .univ l := by
+  constructor
+  · intro h
+    cases h with
+    | piCode a b => exact ⟨_, a, b, rfl⟩
+  · rintro ⟨_, a, b, rfl⟩
+    exact .piCode a b
 
 /-- A local identity code has exactly the universe of its carrier.
 Both endpoints must inhabit that same carrier before encoding. -/
@@ -224,20 +246,24 @@ inductive Forms : List Expr → Expr → Level → List Level → Prop where
 of the same expression in type position. -/
 def codeLevels (A : Expr) (l : Level) : List Level :=
   match A with
+  | .pi D C => codeLevels D l ++ .max l l :: l :: codeLevels C l
   | .id .. => [l, l]
   | _ => [l]
 
 theorem Has.code_formed {Γ A l} (h : Has Γ A (.univ l)) :
     Forms Γ A l (codeLevels A l) := by
   generalize e : Expr.univ l = T at h
-  cases h with
+  induction h generalizing l with
   | @var _ n B found =>
     cases B <;> simp [Expr.renameTerm] at e
     subst_vars
     exact .var found
   | lam => cases e
-  | app f x => exact Forms.app (e.symm ▸ Has.app f x)
-  | idCode found a b =>
+  | app f x _ _ => exact Forms.app (e.symm ▸ Has.app f x)
+  | piCode _ _ ihA ihB =>
+    cases e
+    simpa [codeLevels, Ordinary.principal] using Forms.pi (ihA rfl) (ihB rfl)
+  | idCode found a b _ _ =>
     cases e
     exact Forms.id (.var found) a b
   | based => cases e
@@ -462,5 +488,12 @@ theorem Forms.unique {Γ A l k ls ks} (a : Forms Γ A l ls) (b : Forms Γ A k ks
     | id h _ _ =>
       obtain ⟨rfl, rfl⟩ := ih h
       exact ⟨rfl, rfl⟩
+
+/-- The inventory of the encoded product is determined even if the
+declared result of its enclosing definition is just a universe. -/
+theorem Has.piCode_inventory {Γ A B l j levels}
+    (code : Has Γ (.pi A B) (.univ l)) (formed : Forms Γ (.pi A B) j levels) :
+    j = l ∧ levels = codeLevels A l ++ .max l l :: l :: codeLevels B l := by
+  simpa only [codeLevels] using formed.unique code.code_formed
 
 end RzkSource.Functions

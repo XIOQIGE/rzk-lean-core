@@ -32,7 +32,8 @@ Use `--project` for an [ordered pair](#check-an-ordered-project),
 `--paths` for [identity formation](#check-identity-formation),
 [applied types](#decode-an-applied-type-family),
 [local reflexivity](#check-local-reflexivity) and
-[based elimination](#check-based-elimination).
+[based elimination](#check-based-elimination). Both paths modes also support
+[dependent product codes](#return-a-dependent-product-code).
 Use `--paths-project` to [instantiate a named path dependency](#instantiate-a-named-path-dependency).
 The default instance has level value 0 and height 2. Supply both natural
 numbers in the order shown to change them. Prefix a filename starting with
@@ -727,8 +728,8 @@ lake --wfail build rzk-check
 bash tests/source/PathsProject.sh "$PWD/.lake/build/bin/rzk-check"
 ```
 
-G0.14 uses the [ordered manifest](#check-an-ordered-project) and its
-literate selection rules. The first file provides one closed G0.13
+G0.14 introduced ordered paths projects. It uses the [ordered manifest](#check-an-ordered-project) and its
+literate selection rules. The first file provides one closed paths
 definition. Active code in the second has the following grammar.
 
 ```text
@@ -736,7 +737,7 @@ Client ::= "import" Module Export "[" Level "]" "as" Slot Definition
 ```
 
 Each of the four names is an identifier. The remaining definition uses
-G0.13. For example, [Concat.rzk.md](tests/source/finality/Concat.rzk.md)
+the same paths grammar as the base. For example, [Concat.rzk.md](tests/source/finality/Concat.rzk.md)
 starts its code with `import Paths indPath [i] as ind`. This selects the
 definition exported by [Paths.rzk](tests/source/finality/Paths.rzk) at the
 client's level `i`. The base can name its level differently. The client
@@ -761,10 +762,54 @@ both entries, changed snapshots and changed universe instances.
 
 At level zero and height three, the two projects match the complete
 `concat` and `ap` judgments and both ordered use lists in #699 after
-translating the source identifiers. This brings the individual BR-1
-examples through the seventh entry. Each project checks one import.
+translating the source identifiers. These are the sixth and seventh
+BR-1 entries. Each project checks one import.
 General section closure, a single ordered finality project with explicit
 FunExt, concrete model validity and Lean transfer remain open.
+
+## Return a dependent product code
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/homotopy.rzk
+lake env lean -DwarningAsError=true --run tests/source/ProductCode.lean
+```
+
+G0.15 adds a term to both `--paths` and `--paths-project`. Project keys
+now use the owner `local/G0.15`. Both modes still require one written level.
+
+```text
+Term ::= ... | "[" "Π" "(" Name ":" Term ")" "," Term "]"
+```
+
+In `[Π (a:D), C]`, first check D in the existing scope at `U i`.
+Check C at the same universe under the fresh point `a:D`. Decode both
+codes at their own scopes, form the dependent product and encode it at
+the original level. No universe lift is inserted. The unbracketed
+product in an annotation keeps its existing formation rule.
+
+The [homotopy example](tests/source/finality/homotopy.rzk) takes A and B
+in `U i` and two functions f and g from A to B. Its value is the type
+of pointwise equalities `[Π (a:A), [Id B (f a) (g a)]]`. Replacing the
+inner identity with `(f a)` leaves a point of B where the checker expects
+a universe member. This fails at byte 135. A changed right endpoint
+can form a different product, but its proof cannot certify the first one.
+
+[`Has.piCode_iff`](RzkSource/Functions/Judgment.lean) states the exact
+local premises. `Has.code_formed` and `Has.piCode_inventory` recover the
+formation level and ordered inventory. Here the product in the body
+has inventory `[i, max i i, i, i, i]`, separate from the declared type's
+inventory. `checkProfile_sound` and `PathProject.check_sound` still apply.
+The [ordered controls](tests/source/PathsProject.sh) pass a product code
+as an argument to the selected earlier definition.
+
+At level zero and height three this example matches the eighth #699
+entry, [homotopy](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/02-homotopies.rzk.md#L11-L22),
+including the section variables A and B, both functions, the bound
+point, and empty proof and conversion use lists. These eight examples
+are checked separately. The next consumers, `has-section` and
+`has-retraction`, require dependent sum codes and multiple dependencies.
+Concrete model validity, finality with explicit FunExt and transfer remain open.
 
 ## Read one annotated declaration
 

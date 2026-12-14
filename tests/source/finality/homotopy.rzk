@@ -1,0 +1,4 @@
+def homotopy [i] :
+  Π (A:U i)(B:U i)(f:Π(x:A),B)(g:Π(x:A),B), U i
+  := λ (A:U i)(B:U i)(f:Π(x:A),B)(g:Π(x:A),B),
+    [Π (a:A), [Id B (f a) (g a)]]
