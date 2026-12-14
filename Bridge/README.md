@@ -885,3 +885,26 @@ validity of the full model remain open.
 Run `lake env lean -DwarningAsError=true tests/DecodedInterval.lean` in
 `Bridge` for the standard height-three hierarchy, both constant sections,
 both incompatible prescriptions and a substitution check.
+
+## Substituting into the interval telescope
+
+[IntervalTelescope](RzkBridge/IntervalTelescope.lean) extends the horizontal
+edge successively by the selected universe at index zero, the decoding
+of its generic code, and that same type weakened over the first element.
+The substitution `assign` pairs the identity with the two-point code and
+the sections for u and v. It leaves the interval fixed. The code lookup
+traverses both projections. The older element traverses one, while the
+newest is the generic section of the last extension.
+
+`lookupCode_test`, `older_test` and `newest_test` compute these sections
+after any test into the edge. The two element equations use a common
+equality of decoded types to transport both terms. This is the ordinary
+variable part of [#1402](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1402).
+The next step for [#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703)
+is to pull the endpoint union back along the telescope projection and
+identify the glued branches after substitution. Comparison of the
+restriction itself and general evaluation coherence remain open.
+
+Run `lake env lean -DwarningAsError=true tests/IntervalTelescope.lean`
+from `Bridge` for the standard stack, a code test on the union, and
+Boolean readouts distinguishing the two variable orders.
