@@ -15,7 +15,7 @@ structure ProfileTyped (profile : Profile) (input : ByteArray) (v h : Nat)
   source : ProfileSource profile input d
   resolved : Resolved d c
   inventory : Forms [] c.type l ls
-  checked : Checks profile [] c.body c.type
+  checked : BodyChecks profile [] c.body c.type
   height : v + 1 < h
   typeScope : (bounded v h (c.formation l)).Admissible [] (signature ls)
   bodyScope : (bounded v h c.typing).Admissible [] (signature ls)
@@ -73,7 +73,7 @@ def checkProfile (profile : Profile) (input : ByteArray) (v h : Nat) :
 
 /-- Every successful profile check supplies the independent source judgment
 and closed replay of both emitted trees. The `proofs` field limits
-conversion to the result and argument spine of the body proof. -/
+conversion to the result and method positions of the body proof. -/
 theorem checkProfile_sound {profile input v h} {r : ProfileChecked profile input v h}
     (_ok : checkProfile profile input v h = .ok r) :
     ProfileTyped profile input v h r.decl r.claim r.level r.levels ∧

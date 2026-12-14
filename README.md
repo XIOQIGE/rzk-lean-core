@@ -593,9 +593,38 @@ lake --wfail build rzk-check
 .lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/ap-slot.rzk
 ```
 
-Both local examples have empty ledgers. The two remaining arguments,
-return conversion, ordered `ind-path` references in both channels,
-finality with FunExt, concrete validity and Lean transfer remain open.
+Both local examples have empty ledgers.
+
+## Supply the endpoint and path
+
+```sh
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/concat-call.rzk
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/ap-call.rzk
+```
+
+G0.12 in `--paths` continues a checked method application through
+ordinary dependent applications. Each further argument must synthesize
+exactly at the current domain. Substitute that argument in the codomain
+before checking the next one. For example, the last argument of
+`concatCall` at z must have type `[Id A y z]`. Changing z to x leaves
+q at the old type and fails at q. Supplying y and its reflexivity works
+when the written result is changed to the corresponding application.
+
+[`Continued`](RzkSource/Functions/Judgment.lean) starts with the G0.11
+method judgment at a product. It uses only `Has` for later arguments.
+`Continued.compatible` shows that direct inference, where available,
+yields the same type. `ProfileTyped.checked` now uses `BodyChecks` to
+admit the original `Checks` judgments and the continued calls beneath
+the declaration binders. The functions profile still projects to `Has`.
+The [native regression](tests/source/MethodBeta.lean) verifies the proof
+of p separately and rejects it under the unchanged final application to q.
+
+The two examples use the original six arguments under the additional
+local binder. Their written results retain the unreduced motive applied
+to the endpoint and path. Changing the written result to the reduced
+identity type still fails. Return conversion, ordered `ind-path`
+references in both channels, finality with FunExt, concrete validity
+and Lean transfer remain open.
 
 ## Read one annotated declaration
 

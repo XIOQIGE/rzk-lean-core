@@ -207,7 +207,7 @@ private def slotChecks : IO Unit := do
   require (renamed.claim == r.claim) "changed local consumer after renaming"
   reject s "type scope or universe bound failed" 12 1 2
   let wrong := methodSlot "x" "Π(t:A),[Id A x t]"
-  reject wrong "application argument type mismatch" (wrong.utf8ByteSize - 2)
+  reject wrong "application result differs from the declared type" r.decl.result.span.start
   let .error _ := parseProfile .functions s.toUTF8 | throw (IO.userError "leaked into functions")
   let .error _ := RzkSource.parse s.toUTF8 | throw (IO.userError "leaked into legacy")
 
@@ -230,7 +230,50 @@ private def contextChecks : IO Unit := do
     require (kernel.verify goal (tree c) == expected && check (tree c) == expected)
       "a cached success changed the answer on an alternate context proof"
 
+private def callChecks : IO Unit := do
+  let src ← IO.FS.readFile "tests/source/finality/concat-call.rzk"
+  let r ← accept src.toUTF8
+  let higher ← accept (src.replace "ind" "elim").toUTF8 1
+  require (r.claim == higher.claim) "changing the consumer name changed the resolved call"
+  let _ ← accept (← IO.FS.readBinFile "tests/source/finality/ap-call.rzk")
+  let mismatch := "application argument type mismatch"
+  let bad (tailCall : String) := src.replace " p) z) q)" tailCall
+  reject (bad " p) x) q)") mismatch 517
+  reject (bad " p) z) p)") mismatch 517
+  reject (bad " q) z) q)") "result conversion: motive reduct differs from inferred type" 511
+  let result := "application result differs from the declared type"
+  reject (src.replace "]]] z) q)" "]]] y) [refl y])") result 204
+  let _ ← accept ((bad " p) y) [refl y])").replace "]]] z) q)" "]]] y) [refl y])").toUTF8
+  -- Even the mathematically expected reduced result is outside this check.
+  reject (src.replace "(([λ (z1:A), [λ (q1:[Id A y z1]), [Id A x z1]]] z) q)"
+    "[Id A x z]") result 204
+  reject src "type scope or universe bound failed" r.decl.level.span.start 1 2
+  let .error _ := parseProfile .functions src.toUTF8 | throw (IO.userError "leaked into functions")
+  let .error _ := RzkSource.parse src.toUTF8 | throw (IO.userError "leaked into legacy")
+
+  let .step (.core (.app D B f q)) (.cons fn (.cons path .nil)) := leaf r.bodyProof
+    | throw (IO.userError "missing final path application")
+  let .step (.core (.var 1 _)) (.cons ctx .nil) := path
+    | throw (IO.userError "expected q at index 1")
+  let .step (.core (.app _ _ _ (.var 3))) (.cons slot (.cons _ .nil)) := fn
+    | throw (IO.userError "expected z at index 3")
+  let .step (.core (.app ..)) (.cons _ (.cons (.step (.core (.conversion (.transport ..))) _) .nil)) := slot
+    | throw (IO.userError "expected converted method under the endpoint and path")
+  let .lam A (.lam X (.lam Y (.lam Z (.lam P (.lam Q (.lam I _)))))) := r.claim.body
+    | throw (IO.userError "missing binders")
+  let Γ := [A, X, Y, Z, P, Q, I].foldl Context.withTerm ⟨[], [], []⟩
+  let expected := Expr.id (.var 6) (.var 4) (.var 3)
+  require (D == expected && q == .var 1) "the final domain did not specialize at z"
+  let alt := Proof.node (.core (.var 2 P)) [ctx]
+  let wrong := Proof.node (.core (.app D B f q)) [fn, alt]
+  let goal := Judgment.hasType Γ (.app f q) (B.substTerm [] (.single q))
+  let check := ContextReplay.check (RzkSource.limits 0 3)
+  require (check goal (leaf r.bodyProof) &&
+    check (.hasType Γ (.var 2) (.id (.var 6) (.var 5) (.var 4))) alt && !check goal wrong)
+    "accepted the valid proof of p in the slot of q"
+
 def main : IO Unit := do
+  callChecks
   contextChecks
   slotChecks
   motiveChecks
@@ -242,4 +285,4 @@ def main : IO Unit := do
   checkMethod "tests/source/finality/ap-method.rzk" "apMethod"
     [u, u, .var 1, .var 2, .pi (.var 3) (.var 3), .id (.var 4) (.var 2) (.var 1)]
     (.id (.var 5) point point) (.refl (.app (.var 1) (.var 3)))
-  IO.println "Context replay, method argument, motive application congruence, method beta transport, dependent result, exact result and one-step rejection controls passed"
+  IO.println "Continued applications, context replay, method argument, motive application congruence, method beta transport, dependent result, exact result and one-step rejection controls passed"
