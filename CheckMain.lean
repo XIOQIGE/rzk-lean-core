@@ -1,4 +1,5 @@
 import RzkSource.Project
+import RzkSource.Functions.Check
 
 /-! Native driver for one closed definition or an ordered pair of local modules. -/
 
@@ -6,9 +7,9 @@ private def badInput (path : System.FilePath) (e : RzkSource.Diagnostic) : IO UI
   IO.eprintln s!"{path}: byte {e.offset}: {e.message}"
   return 1
 
-private def report (path : System.FilePath) (name level : String) (value height : Nat) :
-    IO UInt32 := do
-  IO.println s!"{path}: checked {name} (provisional J0.1, {level}={value}, height={height})"
+private def report (path : System.FilePath) (name level : String) (value height : Nat)
+    (profile : String := "provisional J0.1") : IO UInt32 := do
+  IO.println s!"{path}: checked {name} ({profile}, {level}={value}, height={height})"
   (← IO.getStdout).flush
   return 0
 
@@ -34,27 +35,37 @@ private def checkProject (path : System.FilePath) (bytes : ByteArray) (value hei
       let used := s!"{modules.base}.{r.data.base.decl.name.text}"
       report path s!"{d.name.text} using {used}" d.level.text value height
 
-private def checkPath (path : System.FilePath) (project : Bool) (value height : Nat) :
+private inductive Mode where
+  | ordinary | project | functions
+
+private def checkPath (path : System.FilePath) (mode : Mode) (value height : Nat) :
     IO UInt32 := do
   try
     let bytes ← IO.FS.readBinFile path
-    if project then return ← checkProject path bytes value height
-    match RzkSource.checkFile bytes value height with
-    | .error e => badInput path e
-    | .ok r => report path r.decl.name.text r.decl.level.text value height
+    match mode with
+    | .project => checkProject path bytes value height
+    | .ordinary =>
+      match RzkSource.checkFile bytes value height with
+      | .error e => badInput path e
+      | .ok r => report path r.decl.name.text r.decl.level.text value height
+    | .functions =>
+      match RzkSource.Functions.checkFile bytes value height with
+      | .error e => badInput path e
+      | .ok r => report path r.decl.name.text r.decl.level.text value height "G0.2"
   catch e =>
     IO.eprintln s!"{path}: I/O error: {e}"
     return 2
 
 private def usage : IO UInt32 := do
-  IO.eprintln "usage: rzk-check [--level N --height H] [--project] FILE"
+  IO.eprintln "usage: rzk-check [--level N --height H] [--project | --functions] FILE"
   IO.eprintln "N and H are natural numbers (defaults 0 and 2)."
   return 2
 
 private def run (args : List String) (v h : Nat) : IO UInt32 :=
   match args with
-  | [path] => if path.startsWith "-" then usage else checkPath path false v h
-  | ["--project", path] => if path.startsWith "-" then usage else checkPath path true v h
+  | [path] => if path.startsWith "-" then usage else checkPath path .ordinary v h
+  | ["--project", path] => if path.startsWith "-" then usage else checkPath path .project v h
+  | ["--functions", path] => if path.startsWith "-" then usage else checkPath path .functions v h
   | _ => usage
 
 def main (args : List String) : IO UInt32 := do

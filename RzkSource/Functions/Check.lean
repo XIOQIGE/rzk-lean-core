@@ -1,0 +1,79 @@
+import RzkSource.Functions.Parser
+import RzkSource.Functions.Resolve
+import RzkSource.Functions.Synthesis
+
+/-! One checked instance of an explicit local function declaration. -/
+
+namespace RzkSource.Functions
+open RzkCore RzkCore.FullVerify
+
+/-- A source judgment on the original bytes. Local typing and formation
+refer to the same closed declaration, including every raw annotation. -/
+structure Typed (input : ByteArray) (v h : Nat) (d : Definition) (c : Claim)
+    (l : Level) (ls : List Level) : Prop where
+  source : Source input d
+  resolved : Resolved d c
+  inventory : Forms [] c.type l ls
+  localTyping : Has [] c.body c.type
+  height : v + 1 < h
+  typeScope : (bounded v h (c.formation l)).Admissible [] (signature ls)
+  bodyScope : (bounded v h c.typing).Admissible [] (signature ls)
+  formation : Derivable (limits v h) (c.formation l)
+  typing : Derivable (limits v h) c.typing
+
+structure Checked (input : ByteArray) (v h : Nat) where
+  decl : Definition
+  claim : Claim
+  level : Level
+  levels : List Level
+  typeProof : Proof
+  bodyProof : Proof
+  judgment : Typed input v h decl claim level levels
+  direct : Direct typeProof ∧ Direct bodyProof
+  typeOK : (checker (limits v h)).verify (claim.formation level) typeProof = true
+  bodyOK : (checker (limits v h)).verify claim.typing bodyProof = true
+
+private def requireOK (b : Bool) (pos : Nat) (reason : String) :
+    Except Diagnostic (PLift (b = true)) :=
+  if ok : b = true then .ok ⟨ok⟩ else .error ⟨pos, reason⟩
+
+/-- Read only the bytes and instance parameters. Kernel replay starts
+without assumptions, supplied proofs or earlier declarations. -/
+def checkFile (input : ByteArray) (v h : Nat) : Except Diagnostic (Checked input v h) :=
+  match parsed : parse input with
+  | .error e => .error e
+  | .ok d => do
+    let c ← resolve d
+    let ev ← synthesize ⟨[], Synthesis.core .base⟩ .base d.result d.term d.binders
+      c.val.type c.val.body
+    let a := ev.formation
+    let form := c.val.formation a.level
+    let body := c.val.typing
+    let sig := signature a.levels
+    let kernel := checker (limits v h)
+    let tf ← requireOK ((bounded v h form).check [] sig) d.level.span.start
+      "type scope or universe bound failed"
+    let tb ← requireOK ((bounded v h body).check [] sig) d.level.span.start
+      "body scope or universe bound failed"
+    let pf ← requireOK (kernel.verify form a.proof) d.typeSpan.start "kernel rejected formation"
+    let pb ← requireOK (kernel.verify body ev.proof) d.bodySpan.start "kernel rejected typing"
+    have scopedType := SchemaInstance.check_iff.mp tf.down
+    have mem := first_level c.property a.formed
+    have height : v + 1 < h := scopedType.levels.2.2.2 _
+      (List.mem_append_left _ (List.mem_append_left _ mem))
+    return ⟨d, c.val, a.level, a.levels, a.proof, ev.proof,
+      ⟨parse_sound parsed, c.property, a.formed, ev.typed, height, scopedType,
+        SchemaInstance.check_iff.mp tb.down, kernel.sound pf.down, kernel.sound pb.down⟩,
+      ⟨a.direct, ev.direct⟩, pf.down, pb.down⟩
+
+/-- Every successful G0.2 check supplies the independent source judgment
+and closed replay of both emitted trees. The returned `direct` proofs
+also restrict both trees to the explicit rule set. -/
+theorem checkFile_sound {input v h} {r : Checked input v h}
+    (_ok : checkFile input v h = .ok r) :
+    Typed input v h r.decl r.claim r.level r.levels ∧
+    Ordinary.ClosedReplay (limits v h) (r.claim.formation r.level) r.typeProof ∧
+    Ordinary.ClosedReplay (limits v h) r.claim.typing r.bodyProof :=
+  ⟨r.judgment, Ordinary.closed_of_verify r.typeOK, Ordinary.closed_of_verify r.bodyOK⟩
+
+end RzkSource.Functions

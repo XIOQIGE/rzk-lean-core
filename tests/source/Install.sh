@@ -44,6 +44,19 @@ expect() {
   fi
 }
 
+# Composition requires explicit function mode. Keep both older modes separate.
+expect 0 'checked comp (G0.2, i=0, height=3)' --level 0 --height 3 --functions finality/comp.rzk
+expect 0 'checked comp (G0.2, i=1, height=3)' --level 1 --height 3 --functions finality/comp.rzk
+expect 1 'byte 10: type scope or universe bound failed' --level 1 --height 2 --functions finality/comp.rzk
+sed 's/(g (f z))/(g (g z))/' finality/comp.rzk >inner.rzk
+expect 1 'inner.rzk: byte 212: application argument type mismatch' --functions inner.rzk
+expect 1 'byte 59: expected identifier' finality/comp.rzk
+expect 1 'expected identifier' --functions finality/Common.rzk
+expect 2 'usage:' --project --functions finality/comp.rzk
+expect 2 'usage:' --functions --project finality/comp.rzk
+expect 2 'usage:' --functions
+expect 2 'missing.rzk: I/O error' --functions missing.rzk
+
 # The first BR-1 dependency, in isolation and at an imported use.
 product=(--level 0 --height 3 --project finality/product.rzkp)
 expect 0 'checked product (provisional J0.1, i=0, height=3)' --level 0 --height 3 finality/Common.rzk

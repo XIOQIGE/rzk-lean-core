@@ -1,0 +1,97 @@
+import RzkSource.Functions.Judgment
+
+/-! Resolve the two function telescopes independently, with the written level
+outside both local contexts. -/
+
+namespace RzkSource.Functions
+open RzkCore
+
+private def lookup (names : List String) (token : Token) :
+    Except Diagnostic {i : Nat // names[i]? = some token.text} :=
+  let i := names.idxOf token.text
+  if h : names[i]? = some token.text then .ok ⟨i, h⟩
+  else .error ⟨token.span.start, s!"unresolved variable '{token.text}'"⟩
+
+private def resolveType (level : String) (names : List String) (ty : Ty) :
+    Except Diagnostic {e // TypeAt level names ty e} :=
+  match ty with
+  | .ref token => do
+    let i ← lookup names token
+    return ⟨.var i.val, .var i.property⟩
+  | .univ _ token =>
+    if h : token.text = level then .ok ⟨.univ (.var 0), .univ h⟩
+    else .error ⟨token.span.start, s!"unresolved level '{token.text}'"⟩
+  | .pi _ name domain family => do
+    if fresh : name.text ∉ names then
+      let A ← resolveType level names domain
+      let B ← resolveType level (name.text :: names) family
+      return ⟨.pi A.val B.val, .pi fresh A.property B.property⟩
+    else throw ⟨name.span.start, s!"duplicate binder '{name.text}'"⟩
+
+private def resolveTerm (names : List String) (term : Term) :
+    Except Diagnostic {e // TermAt names term e} :=
+  match term with
+  | .ref token => do
+    let i ← lookup names token
+    return ⟨.var i.val, .var i.property⟩
+  | .app _ fn arg _ => do
+    let F ← resolveTerm names fn
+    let X ← resolveTerm names arg
+    return ⟨.app F.val X.val, .app F.property X.property⟩
+
+private def resolveScope (level : String) (bind : Expr → Expr → Expr)
+    {leaf : List String → Expr → Prop}
+    (resolveLeaf : (names : List String) → Except Diagnostic {e // leaf names e})
+    (names : List String) (bindings : List Binding) :
+    Except Diagnostic {e // ScopeAt level bind leaf names bindings e} :=
+  match bindings with
+  | [] => do
+    let e ← resolveLeaf names
+    return ⟨e.val, .result e.property⟩
+  | b :: rest => do
+    if fresh : b.name.text ∉ names then
+      let A ← resolveType level names b.annotation
+      let e ← resolveScope level bind resolveLeaf (b.name.text :: names) rest
+      return ⟨bind A.val e.val, .binder fresh A.property e.property⟩
+    else throw ⟨b.name.span.start, s!"duplicate binder '{b.name.text}'"⟩
+
+def resolve (d : Definition) : Except Diagnostic {c // Resolved d c} := do
+  if arity : d.domains.length = d.binders.length then
+    let ty ← resolveScope d.level.text .pi (fun names => resolveType d.level.text names d.result)
+      [] d.domains
+    let tm ← resolveScope d.level.text .lam (fun names => resolveTerm names d.term) [] d.binders
+    return ⟨⟨ty.val, tm.val⟩, arity, ty.property, tm.property⟩
+  else throw ⟨d.bodySpan.start, "λ telescope must have the same arity as the Π telescope"⟩
+
+private theorem TypeAt.first_level {level : String} {ty : Ty} {e : Expr} {l ls}
+    (res : TypeAt level [] ty e) (inv : Forms [] e l ls) : .succ (.var 0) ∈ ls := by
+  induction ty generalizing e l ls with
+  | ref name =>
+    cases res with
+    | var found => cases found
+  | univ keyword name =>
+    cases res
+    cases inv
+    exact List.mem_cons_self
+  | pi keyword name domain family domainIH _ =>
+    cases res with
+    | pi _ resolvedDomain _ =>
+      cases inv with
+      | pi formedDomain _ =>
+        exact List.mem_append_left _ (domainIH resolvedDomain formedDomain)
+
+/-- The leftmost closed type annotation reaches the written universe, whose
+successor is in the formation inventory. -/
+theorem first_level {d : Definition} {c : Claim} {l ls}
+    (res : Resolved d c) (inv : Forms [] c.type l ls) : RzkCore.Level.succ (.var 0) ∈ ls := by
+  have resolvedType := res.type
+  generalize d.domains = bindings at resolvedType
+  generalize c.type = ty at resolvedType inv
+  cases resolvedType with
+  | result resolvedResult => exact resolvedResult.first_level inv
+  | binder _ resolvedDomain _ =>
+    cases inv with
+    | pi formedDomain _ =>
+      exact List.mem_append_left _ (resolvedDomain.first_level formedDomain)
+
+end RzkSource.Functions

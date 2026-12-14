@@ -1,0 +1,6 @@
+def comp [i] :
+  Π (A : U i) (B : U i) (C : U i)
+    (g : Π (b : B), C) (f : Π (a : A), B) (z : A), C
+  := λ (A : U i) (B : U i) (C : U i)
+       (g : Π (b : B), C) (f : Π (a : A), B) (z : A),
+       (g (f z))
