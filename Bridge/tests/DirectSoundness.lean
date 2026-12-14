@@ -333,3 +333,65 @@ example : ¬ (R).model.Valid (.hasType PrefixFace.key (IntervalRecOr.branches 2 
 
 end
 end OriginalControls
+
+section ExtensionControls
+
+open RzkBridge.Direct.Extensions RzkBridge.IntervalObstruction RzkBridge.Direct.Substitution
+noncomputable section
+
+variable {μ : Cardinal.{0}} (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible)
+
+local notation "R" => Mounted.replay K hμ pointContext
+local notation "S" => Mounted.source (R)
+local notation "I" => Extensions.model (R)
+
+-- The former missing entry now has the extension of the real four-slot prefix.
+example : (Composite.model (R)).interpCtx two = none ∧
+    (I).interpCtx two = some (push (S).G (S).restricted) :=
+  ⟨Extensions.missing K hμ pointContext Tz, secondRead K hμ pointContext⟩
+
+example :
+    Derivable L (.isContext two) ∧ (I).Valid (.isContext two) ∧
+    (I).Valid (.isContext (two.withTerm (.var 4))) :=
+  ⟨(second K hμ pointContext).1, (second K hμ pointContext).2.1,
+    (another K hμ pointContext).sound.1⟩
+
+-- On a test into the extended prefix, assigning a value to the
+-- last slot returns the supplied section, and old indices shift.
+example {D : BisimplicialSet.{0}} (f : D ⟶ (S).G.1)
+    (v : Section (ordinalSplit μ) ((S).restricted.reindex f)) :
+    ∃ G, (I).interpCtx two = some G ∧ G = push (S).G (S).restricted ∧
+      Renames (S).G (push (S).G (S).restricted) Nat.succ (S).restricted.display.proj ∧
+      pull ((ordinalComprehension μ).pair f (S).restricted v).val (top (S).restricted) =
+        ⟨(S).restricted.reindex f, v⟩ :=
+  ⟨_, secondRead K hμ pointContext, rfl, Renames.drop _ _, top_pair _ _ _⟩
+
+example :
+    (I).Valid (.hasType PrefixFace.key b A) ∧
+    (I).Valid (.convTerm Direct.Interval.onFace cz bz Az) ∧
+    (I).Valid (.hasType PointedSyntax.Γ PointedSyntax.applied PointedSyntax.B) :=
+  ⟨Extensions.preserve (Composite.shared (Mounted.original K hμ pointContext)).2.1,
+    Extensions.preserve (Composite.shared (interval K hμ pointContext).2).2.1,
+    Extensions.preserve (Composite.shared (pointed K hμ pointContext).1).2.1⟩
+
+-- The restricted variable cannot supply a code for the next binder.
+example : (I).interpCtx (Γz.withTerm z) = none := by
+  have p : (R).model.interpCtx Γz = some (S).G :=
+    Composite.joinInterval K hμ pointContext (Composite.old K hμ pointContext).2.2.1
+      (Composite.atPrefix K hμ pointContext)
+  apply Extensions.miss (W := R) (γ := Γz) (a := z) (Extensions.keep p)
+  · have i : Input (R) := World.joined_full K hμ pointContext
+    have live : (Interval.program (tower (R)) Γz).isSome := by
+      rw [(Interval.select_full _).found]
+      rfl
+    have m : (R).model.interpType Γz (S).G z = none := by
+      apply (World.type_at (W := R) («P» := Interval.program (tower (R))) (ctx := Γz)
+        (G := (S).G) (a := z) i live).trans
+      apply ((Interval.select_full _).type (H := (R).H) z).trans
+      rfl
+    rw [Composite.read, Composite.prefer, m]
+    rfl
+  · exact Extensions.missing K hμ pointContext z
+
+end
+end ExtensionControls
