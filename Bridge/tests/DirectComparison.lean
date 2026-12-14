@@ -1,7 +1,8 @@
 import RzkBridge.DirectGluing
 import RzkBridge.IntervalObstruction
 
-open CategoryTheory RzkCore Semantics RzkBridge
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
 open LeanFormalizations.CompleteSegalSpaces
 open RzkBridge.Direct RzkBridge.Direct.Formation RzkBridge.Direct.Substitution
 open RzkBridge.Direct.Terms RzkBridge.IntervalObstruction
@@ -242,11 +243,62 @@ private def endpoints : Horizontal.Cover HorizontalEnds.Bit where
 
 private abbrev bothEnds := Γ.withFace face
 
+private def bitRow (m n : Degree) (b : Bool) :
+    ShapeContexts.Points (horizontalInterval.diagram.obj m.unop.len n.unop.len) Γ.cubes :=
+  ⟨fun i => match i with
+    | 0 => .point (if b then horizontalInterval.one _ _ else horizontalInterval.zero _ _)
+    | _+1 => .star, by
+      intro i
+      cases i
+      · exact .point _
+      · exact .star⟩
+
+private def endPoints : Horizontal.Points bothEnds HorizontalEnds.Bit where
+  row {m n} x := bitRow m n x
+  ok := by
+    intro m n x ψ h
+    change ψ ∈ [face] at h
+    simp at h
+    subst ψ
+    change Bool at x
+    cases x
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+
+private theorem namesLeft : Names endPoints left endpoints.i := by
+  intro m n x
+  change Bool at x
+  cases x
+  · exact ⟨fun _ => rfl, fun _ => ⟨⟨PUnit.unit, rfl⟩⟩⟩
+  · constructor
+    · rintro ⟨z⟩
+      exact (Bool.false_ne_true z.property).elim
+    · intro eq
+      exact (horizontalInterval.zero_ne_one m.unop.len n.unop.len
+        (ShapeContexts.Value.point.inj eq).symm).elim
+
+private theorem namesRight : Names endPoints right endpoints.j := by
+  intro m n x
+  change Bool at x
+  cases x
+  · constructor
+    · rintro ⟨z⟩
+      exact (Bool.false_ne_true z.property.symm).elim
+    · intro eq
+      exact (horizontalInterval.zero_ne_one m.unop.len n.unop.len
+        (ShapeContexts.Value.point.inj eq)).elim
+  · exact ⟨fun _ => rfl, fun _ => ⟨⟨PUnit.unit, rfl⟩⟩⟩
+
+example : ¬ Names endPoints left endpoints.j := by
+  intro h
+  obtain ⟨z⟩ := (h (m := zeroDegree) (n := zeroDegree) false).mpr rfl
+  exact Bool.false_ne_true z.property.symm
+
 -- Pull back both endpoint inclusions along the actual three-variable
 -- projection to the two-point base.
 example : ∃ (G : Tel μ) (q : G.1 ⟶ HorizontalEnds.Bit),
     Projects HorizontalEnds.Bit G q ∧
-    let atlas := atCover bothEnds left right G (endpoints.pullbackCover q)
+    let atlas := atCover bothEnds left right G (endPoints.pull q) (endpoints.pullbackCover q)
     let j := Judgment.hasType bothEnds b A
     Derivable L j ∧
       (Horizontal.model (L := L) K hμ labelsAt atlas (fun _ _ => HorizontalEnds.Bit)).Valid j := by
@@ -259,7 +311,9 @@ example : ∃ (G : Tel μ) (q : G.1 ⟶ HorizontalEnds.Bit),
   have overlap : Horizontal.Overlap (L := L) K labelsAt bothEnds left right x y A
       (endpoints.pullbackCover q) := .empty empty
     (Horizontal.Cover.empty (endpoints.comparison q) (by intro i j; exact inferInstanceAs (IsEmpty Empty)))
-  exact ⟨G, q, proj, rule.sound (placed_at e overlap)⟩
+  exact ⟨G, q, proj, rule.sound (placed_at (ctx := bothEnds) (cover := endpoints.pullbackCover q) e
+    (namesLeft.pull (endpoints.comparison q).leftExact)
+    (namesRight.pull (endpoints.comparison q).rightExact) overlap)⟩
 
 private def total (C : BisimplicialSet.{0}) : Horizontal.Cover C where
   U := C
@@ -274,8 +328,21 @@ private def total (C : BisimplicialSet.{0}) : Horizontal.Cover C where
   meet := IsPullback.of_horiz_isIso ⟨rfl⟩
   covers := by intro m n x; exact .inl ⟨⟨x, rfl⟩⟩
 
-private def topAtlas : Atlas μ := fun _ G φ ψ =>
-  if φ = .top ∧ ψ = .top then some (total G.1) else none
+private def topPoints (C : BisimplicialSet.{0}) : Horizontal.Points Γ C where
+  row {m n} _ := bitRow m n false
+  ok := by intro _ _ _ _ h; cases h
+
+private def topAtlas : Atlas μ where
+  points δ G := if e : Γ = δ then some (e ▸ topPoints G.1) else none
+  covers _ G φ ψ := if φ = .top ∧ ψ = .top then some (total G.1) else none
+
+private theorem topHit {G : Tel μ} :
+    select topAtlas Γ G .top .top = some (total G.1) := by
+  apply select_of (by simp [topAtlas])
+  have n : Names (topPoints G.1) .top (𝟙 G.1) := by
+    intro _ _ x
+    exact ⟨fun _ => trivial, fun _ => ⟨⟨x, rfl⟩⟩⟩
+  exact ⟨topPoints G.1, by simp [topAtlas], n, n⟩
 
 private def redex := Expr.app (.lam A (.var 0)) x
 
@@ -289,7 +356,7 @@ private theorem topRule : Horizontal.Rule (L := L) K labelsAt Γ .top .top redex
 private theorem onTop :
     Placed (L := L) K hμ labelsAt topAtlas HorizontalEnds.H Γ .top .top redex x A := by
   intro G _
-  refine ⟨total G.1, by simp [topAtlas], .equal ?_⟩
+  refine ⟨total G.1, topHit, .equal ?_⟩
   exact .piBeta (code K 2 rfl) (code K 3 rfl) (.var (A := A) (i := 0) rfl)
     (typed_x K) rfl (by intro l e; cases e) rfl (by intro _ _ _; trivial) (by trivial)
 
@@ -301,10 +368,11 @@ example :
 
 private theorem totalChange : Respects (μ := μ) topAtlas topAtlas Γ .top .top := by
   intro G F τ c _ e
-  simp [topAtlas] at e
+  have eq := Option.some.inj (topHit.symm.trans e)
   subst c
-  exact ⟨total F.1, by simp [topAtlas], ⟨⟨τ, τ, Category.id_comp _ |>.trans (Category.comp_id _).symm,
-    Category.id_comp _ |>.trans (Category.comp_id _).symm⟩⟩⟩
+  have sq : IsPullback τ (𝟙 _) (𝟙 _) τ :=
+    IsPullback.of_vert_isIso ⟨(Category.comp_id _).trans (Category.id_comp _).symm⟩
+  exact ⟨total F.1, topHit, ⟨⟨τ, τ, sq, sq⟩⟩⟩
 
 example {D : BisimplicialSet.{0}} (g : D ⟶ HorizontalEnds.H) :
     ∃ (G F : Tel μ) (τ : F.1 ⟶ G.1) (X : RealizedTable μ μ G.1)
@@ -334,8 +402,42 @@ example : ¬ (Horizontal.model (L := L) K hμ labelsAt topAtlas base).Valid
   have q := evaluate_or (L := L) (H := K) (hμ := hμ) (hints := labelsAt)
     (atlas := topAtlas) (ctx := Γ) (G := concrete K) (φ := .top) (ψ := .top)
     (x := x) (y := y) (v := older K) (z := newest K) (cover := total (context K))
-    (by simp [topAtlas, concrete]) (lookup_x K) (lookup_y K)
+    topHit (lookup_x K) (lookup_y K)
   have impossible : none = some s := (q.trans (combine_none _ _ bad)).symm.trans den
   cases impossible
+
+example :
+    let j := Judgment.convTerm Γ (.recOr .top redex .top x) redex A
+    Derivable L j ∧ (Horizontal.model (L := L) K hμ labelsAt topAtlas base).Valid j :=
+  (topRule K).betaLeft (onTop K hμ) .topIntro
+
+example :
+    let j := Judgment.convTerm Γ (.recOr .top redex .top x) x A
+    Derivable L j ∧ (Horizontal.model (L := L) K hμ labelsAt topAtlas base).Valid j :=
+  (topRule K).betaRight (onTop K hμ) .topIntro
+
+-- The reversed top/bottom cover from the first review cannot return y.
+-- An empty left piece in bidegree (0,0) already rules it out.
+example (atlas : Atlas μ) (c : Horizontal.Cover (concrete K).1)
+    (raw : atlas.covers Γ (concrete K) .top .bot = some c)
+    (empty : IsEmpty ((c.U.obj zeroDegree).obj zeroDegree)) :
+    ¬ (Horizontal.model (L := L) K hμ labelsAt atlas base).Valid
+      (.hasType Γ (.recOr .top x .bot y) A) := by
+  rintro ⟨G, ok, X, _, s, den⟩
+  have eq := Option.some.inj (ok.1.symm.trans (actual K hμ))
+  subst G
+  have miss : select atlas Γ (concrete K) .top .bot = none := by
+    cases hit : select atlas Γ (concrete K) .top .bot with
+    | none => rfl
+    | some d =>
+      obtain ⟨_, _, name, _⟩ := selected hit
+      unfold select at hit
+      rw [raw, Option.bind_some] at hit
+      split at hit <;> cases hit
+      let a := HorizontalEnds.left ≫ HorizontalEnds.ends ≫ assign K false true
+      obtain ⟨z⟩ := name.full .topIntro (((a.app zeroDegree).app zeroDegree) PUnit.unit)
+      exact (empty.false z.val).elim
+  change evaluateOr (L := L) K hμ labelsAt atlas Γ (concrete K) X .top x .bot y = some s at den
+  simp [evaluateOr, miss] at den
 
 end

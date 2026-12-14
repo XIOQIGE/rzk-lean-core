@@ -1,14 +1,18 @@
+import Semantics.Examples.HorizontalInterval
 import RzkBridge.DirectComparison
 import RzkBridge.BoundaryCover
 
 /-!
 # Interpreting ordinary branches of horizontal disjunction
 
-A cover gives the two subobjects and their intersection. The branches
-are computed separately. Their restrictions must agree on the overlap.
+A cover gives the two subobjects and their intersection. At each
+cell the two images must coincide with truth of the respective
+guards on a shared sorted assignment. Only then are ordinary
+branches computed separately and checked on the overlap.
 -/
 
-open CategoryTheory Limits Semantics RzkCore
+open CategoryTheory Limits RzkCore
+open Semantics hiding BisimplicialSet
 open LeanFormalizations.CompleteSegalSpaces
 
 namespace RzkBridge.Direct.Horizontal
@@ -68,8 +72,8 @@ theorem glue_unique (h : Agree c a b) (z : Section (ordinalSplit μ) T)
 structure Change (d : Cover D) (σ : D ⟶ C) where
   f : d.U ⟶ c.U
   g : d.V ⟶ c.V
-  left : d.i ≫ σ = f ≫ c.i
-  right : d.j ≫ σ = g ≫ c.j
+  leftExact : IsPullback f d.i c.i σ
+  rightExact : IsPullback g d.j c.j σ
 
 private abbrev P := ordinalComprehension μ
 
@@ -90,10 +94,11 @@ private theorem piece {U V : BisimplicialSet.{u}} (i : U ⟶ C) (j : V ⟶ D) (f
     have y : (P.reindex σ b).val ≫ (T.reindex σ).display.proj = 𝟙 D := (P.reindex σ b).property
     erw [Category.assoc, Category.assoc, x, y]
 
+
 theorem change (h : Agree c a b) (m : Change c d σ) :
     Agree d (P.reindex σ a) (P.reindex σ b) := by
-  have x := piece (glue c a b h) a c.i d.i m.f m.left (glue_left c a b h)
-  have y := piece (glue c a b h) b c.j d.j m.g m.right (glue_right c a b h)
+  have x := piece (glue c a b h) a c.i d.i m.f m.leftExact.w.symm (glue_left c a b h)
+  have y := piece (glue c a b h) b c.j d.j m.g m.rightExact.w.symm (glue_right c a b h)
   unfold Agree
   erw [← x, ← y, ← Category.assoc, ← Category.assoc, d.meet.w]
 
@@ -101,8 +106,8 @@ theorem glue_reindex (h : Agree c a b) (m : Change c d σ) :
     P.reindex σ (glue c a b h) =
       glue d (P.reindex σ a) (P.reindex σ b) (change a b h m) :=
   glue_unique _ _ _ _ _
-    (piece _ _ _ _ m.f m.left (glue_left c a b h))
-    (piece _ _ _ _ m.g m.right (glue_right c a b h))
+    (piece _ _ _ _ m.f m.leftExact.w.symm (glue_left c a b h))
+    (piece _ _ _ _ m.g m.rightExact.w.symm (glue_right c a b h))
 
 def combine (c : Cover C) (a b : Section (ordinalSplit μ) T) :
     Option (Section (ordinalSplit μ) T) := by
@@ -115,14 +120,51 @@ theorem combine_ok (h : Agree c a b) : combine c a b = some (glue c a b h) :=
 theorem combine_none (h : ¬ Agree c a b) : combine c a b = none :=
   dite_eq_right h
 
+
 variable {L : UniverseLimits} {H : OrdinalHierarchy μ L.height} {hμ : μ.IsInaccessible}
     {hints : Hints} {G F : Tel μ} {ctx : Context} {φ ψ : Tope} {A x y : Expr} {l : Level}
     {base : CubeCtx → TopeCtx → BisimplicialSet.{u}}
 
-/-- The geometric input describes faces of the actual extended
-telescope. It contains no terms, sections or judgments. -/
-abbrev Atlas (μ : Cardinal.{u}) :=
-  Context → (G : Tel μ) → Tope → Tope → Option (Cover G.1)
+/-- A single sorted cube assignment at each cell, shared by all
+guards at this context. No term or section data is supplied. -/
+structure Points (ctx : Context) (C : BisimplicialSet.{u}) where
+  row : ∀ {m n : Degree}, (C.obj m).obj n →
+    ShapeContexts.Points (horizontalInterval.diagram.obj m.unop.len n.unop.len) ctx.cubes
+  ok : ∀ {m n : Degree} (x : (C.obj m).obj n),
+    ShapeContexts.satisfies horizontalInterval (row x) ctx.topes
+
+def Names (points : Points ctx C) (φ : Tope) {U : BisimplicialSet.{u}} (i : U ⟶ C) : Prop :=
+  ∀ ⦃m n : Degree⦄ (x : (C.obj m).obj n),
+    Nonempty (Fiber i x) ↔ ShapeContexts.holds horizontalInterval (points.row x).val φ
+
+structure Atlas (μ : Cardinal.{u}) where
+  points : (ctx : Context) → (G : Tel μ) → Option (Points ctx G.1)
+  covers : Context → (G : Tel μ) → Tope → Tope → Option (Cover G.1)
+
+def Named (atlas : Atlas μ) (ctx : Context) (G : Tel μ) (φ ψ : Tope)
+    (c : Cover G.1) : Prop :=
+  ∃ p, atlas.points ctx G = some p ∧ Names p φ c.i ∧ Names p ψ c.j
+
+/-- Reject an unlabelled or swapped cover before reading either branch. -/
+def select (atlas : Atlas μ) (ctx : Context) (G : Tel μ) (φ ψ : Tope) :
+    Option (Cover G.1) := by
+  classical
+  exact (atlas.covers ctx G φ ψ).bind fun c =>
+    if Named atlas ctx G φ ψ c then some c else none
+
+theorem selected {atlas : Atlas μ} {c : Cover G.1} (h : select atlas ctx G φ ψ = some c) :
+    Named atlas ctx G φ ψ c := by
+  unfold select at h
+  obtain ⟨d, _, e⟩ := Option.bind_eq_some_iff.mp h
+  split at e
+  · cases e
+    assumption
+  · cases e
+
+theorem Names.full {p : Points ctx C} {U : BisimplicialSet.{u}} {i : U ⟶ C}
+    (a : Names p φ i) (ent : TopeEntails ctx.cubes ctx.topes φ) {m n : Degree}
+    (x : (C.obj m).obj n) : Nonempty (Fiber i x) :=
+  (a x).mpr (ShapeContexts.entails_sound horizontalInterval ent (p.row x) (p.ok x))
 
 variable (H hμ hints) (atlas : Atlas μ)
 
@@ -131,7 +173,7 @@ def branch (Γ : TyCtx) (G : Tel μ) (T : RealizedTable μ μ G.1) (x : Expr) :
 
 def evaluateOr (ctx : Context) (G : Tel μ) (T : RealizedTable μ μ G.1)
     (φ : Tope) (x : Expr) (ψ : Tope) (y : Expr) : Option (Section (ordinalSplit μ) T) :=
-  match atlas ctx G φ ψ with
+  match select atlas ctx G φ ψ with
   | none => none
   | some c => do
     let a ← branch H hμ hints ctx.types G T x
@@ -153,11 +195,12 @@ theorem branch_ok (e : run H hμ hints ctx.types G x = some ⟨X, v⟩) :
     branch H hμ hints ctx.types G X x = some v := by
   rw [branch, e, Option.bind_some, check_ok]
 
-theorem evaluate_or (geo : atlas ctx G φ ψ = some cover)
+theorem evaluate_or (geo : select atlas ctx G φ ψ = some cover)
     (e : run H hμ hints ctx.types G x = some ⟨X, v⟩)
     (f : run H hμ hints ctx.types G y = some ⟨X, z⟩) :
     evaluateOr H hμ hints atlas ctx G X φ x ψ y = combine cover v z := by
   simp only [evaluateOr, geo, Option.bind_eq_bind, Option.bind_some, branch_ok e, branch_ok f]
+
 
 /-- Two ways to establish overlap agreement for ambient ordinary
 branches: a typed comparison or an empty intersection on both sides
@@ -217,6 +260,7 @@ private theorem erase (o : Overlap H hints ctx φ ψ x y A cover)
       tel rfl rfl c.topeScope).1
     exact .recOrEq a px qy ((xy.assumeFace (φ := φ) sx).assumeFace (φ := ψ) sy) ent
 
+
 structure Rule (H : OrdinalHierarchy μ L.height) (hints : Hints)
     (ctx : Context) (φ ψ : Tope) (x y A : Expr) (l : Level) : Prop where
   tel : Telescope H ctx.types
@@ -253,7 +297,7 @@ def Placed (H : OrdinalHierarchy μ L.height) (hμ : μ.IsInaccessible)
     (hints : Hints) (atlas : Atlas μ) (C : BisimplicialSet.{u})
     (ctx : Context) (φ ψ : Tope) (x y A : Expr) : Prop :=
   ∀ ⦃G : Tel μ⦄, telescope H hμ C ctx.types = some G →
-    ∃ cover, atlas ctx G φ ψ = some cover ∧ Overlap H hints ctx φ ψ x y A cover
+    ∃ cover, select atlas ctx G φ ψ = some cover ∧ Overlap H hints ctx φ ψ x y A cover
 
 theorem Rule.sound (d : Rule H hints ctx φ ψ x y A l)
     (p : Placed H hμ hints atlas (base ctx.cubes ctx.topes) ctx φ ψ x y A) :
@@ -267,8 +311,9 @@ theorem Rule.sound (d : Rule H hints ctx φ ψ x y A l)
   exact ⟨erase o d.tel ok.2.1 d.form d.left d.right d.scopeLeft d.scopeRight d.entails hμ,
     G, ok, X, t, glue cover v z h, (evaluate_or hit ex ey).trans (combine_ok v z h)⟩
 
+
 /-- Re-evaluate the pasted term after a substitution. The only new
-geometric input is a commuting map on each of the two pieces. -/
+geometric input is a pullback square on each of the two pieces. -/
 theorem Rule.action (d : Rule H hints ctx φ ψ x y A l)
     (p : Placed H hμ hints atlas (base ctx.cubes ctx.topes) ctx φ ψ x y A)
     (e : telescope H hμ (base ctx.cubes ctx.topes) ctx.types = some G)
@@ -277,7 +322,7 @@ theorem Rule.action (d : Rule H hints ctx φ ψ x y A l)
     (m : Moves H ctx.types Δ G F t τ) (images : Images H hμ keys G F Δ t τ)
     (ax : Aligned hints keys ctx.cubes ctx.types Δ t x)
     (ay : Aligned hints keys ctx.cubes ctx.types Δ t y)
-    (hit : atlas ctx G φ ψ = some cover) (next : atlas' (ctx.retype Δ) F φ ψ = some cover')
+    (hit : select atlas ctx G φ ψ = some cover) (next : select atlas' (ctx.retype Δ) F φ ψ = some cover')
     (w : Change cover cover' τ) :
     ∃ (X : RealizedTable μ μ G.1) (s : Section (ordinalSplit μ) X),
       evaluate H hμ ctx.types G A = some X ∧
@@ -300,12 +345,13 @@ theorem Rule.action (d : Rule H hints ctx φ ψ x y A l)
   exact (evaluate_or next f g).trans ((combine_ok _ _ (change v z h w)).trans
     (congrArg some (glue_reindex v z h w).symm))
 
+
 /-- The new cover is selected over the entire reindexed telescope,
-with the two triangles witnessed on its pieces. -/
+with the two pieces obtained by pullback. -/
 def Respects (atlas other : Atlas μ) (ctx : Context) (φ ψ : Tope) : Prop :=
   ∀ ⦃G F : Tel μ⦄ ⦃τ : F.1 ⟶ G.1⦄ ⦃c : Cover G.1⦄,
-    Renames G F id τ → atlas ctx G φ ψ = some c →
-    ∃ d, other ctx F φ ψ = some d ∧ Nonempty (Change c d τ)
+    Renames G F id τ → select atlas ctx G φ ψ = some c →
+    ∃ d, select other ctx F φ ψ = some d ∧ Nonempty (Change c d τ)
 
 theorem Rule.tests (d : Rule H hints ctx φ ψ x y A l)
     (p : Placed H hμ hints atlas (base ctx.cubes ctx.topes) ctx φ ψ x y A)
@@ -328,6 +374,7 @@ theorem Rule.tests (d : Rule H hints ctx φ ψ x y A l)
     (Aligned.refl hints _ _ _) (Aligned.refl hints _ _ _) found next k
   simp only [Expr.substTerm_id] at out
   exact ⟨G, F, τ, q, r, e, f, a, b, h, out⟩
+
 
 namespace Cover
 
@@ -360,12 +407,12 @@ def pullbackCover (c : Cover C) (τ : D ⟶ C) : Cover D where
 def comparison (c : Cover C) (τ : D ⟶ C) : Change c (c.pullbackCover τ) τ where
   f := pullback.fst c.i τ
   g := pullback.fst c.j τ
-  left := (pullback.condition (f := c.i) (g := τ)).symm
-  right := (pullback.condition (f := c.j) (g := τ)).symm
+  leftExact := IsPullback.of_hasPullback _ _
+  rightExact := IsPullback.of_hasPullback _ _
 
 def toMeet (m : Change c d σ) : d.W ⟶ c.W :=
   c.meet.lift (d.l ≫ m.f) (d.r ≫ m.g) (by
-    rw [Category.assoc, Category.assoc, ← m.left, ← m.right,
+    rw [Category.assoc, Category.assoc, ← m.leftExact.w.symm, ← m.rightExact.w.symm,
       ← Category.assoc, d.meet.w, Category.assoc])
 
 theorem empty (m : Change c d σ) (h : ∀ i j, IsEmpty ((c.W.obj i).obj j)) :
@@ -374,24 +421,104 @@ theorem empty (m : Change c d σ) (h : ∀ i j, IsEmpty ((c.W.obj i).obj j)) :
 
 end Cover
 
-/-- Select one geometric cover at one pair of raw faces. -/
-def atCover (ctx : Context) (φ ψ : Tope) (G : Tel μ) (c : Cover G.1) : Atlas μ := by
-  classical
-  exact fun δ F p q =>
-    if δ = ctx ∧ p = φ ∧ q = ψ then
-      if e : G = F then some (e ▸ c) else none
-    else none
+def Points.pull (p : Points ctx C) (τ : D ⟶ C) : Points ctx D where
+  row {m n} x := p.row (((τ.app m).app n) x)
+  ok {m n} x := p.ok (((τ.app m).app n) x)
 
-theorem atCover_eq : atCover ctx φ ψ G cover ctx G φ ψ = some cover := by
-  simp [atCover]
+theorem Names.pull {p : Points ctx C} {U V : BisimplicialSet.{u}}
+    {i : U ⟶ C} {j : V ⟶ D} {f : V ⟶ U}
+    (h : Names p φ i) (s : IsPullback f j i σ) : Names (p.pull σ) φ j := by
+  intro m n x
+  refine Iff.trans ?_ (h (((σ.app m).app n) x))
+  constructor
+  · rintro ⟨z⟩
+    refine ⟨⟨((f.app m).app n) z.val, ?_⟩⟩
+    exact (ConcreteCategory.congr_hom (NatTrans.congr_app (NatTrans.congr_app s.w m) n)
+      z.val).trans (congrArg ((σ.app m).app n) z.property)
+  · rintro ⟨z⟩
+    obtain ⟨y, _, e⟩ := Types.exists_of_isPullback ((s.app m).app n) z.val x z.property
+    exact ⟨⟨y, e⟩⟩
+
+theorem select_of (e : atlas.covers ctx G φ ψ = some cover)
+    (n : Named atlas ctx G φ ψ cover) : select atlas ctx G φ ψ = some cover := by
+  unfold select
+  rw [e, Option.bind_some, ite_eq_left n]
+
+/-- Select one geometric cover at one pair of raw faces. -/
+def atCover (ctx : Context) (φ ψ : Tope) (G : Tel μ) (p : Points ctx G.1)
+    (c : Cover G.1) : Atlas μ := by
+  classical
+  exact {
+    points := fun δ F => if e : ctx = δ then
+      if d : G = F then some (e ▸ d ▸ p) else none
+      else none
+    covers := fun δ F a b => if δ = ctx ∧ a = φ ∧ b = ψ then
+      if e : G = F then some (e ▸ c) else none
+      else none }
+
+theorem atCover_eq {p : Points ctx G.1} (a : Names p φ cover.i) (b : Names p ψ cover.j) :
+    select (atCover ctx φ ψ G p cover) ctx G φ ψ = some cover := by
+  apply select_of (by simp [atCover])
+  exact ⟨p, by simp [atCover], a, b⟩
 
 theorem placed_at (e : telescope H hμ C ctx.types = some G)
+    {p : Points ctx G.1} (a : Names p φ cover.i) (b : Names p ψ cover.j)
     (o : Overlap H hints ctx φ ψ x y A cover) :
-    Placed H hμ hints (atCover ctx φ ψ G cover) C ctx φ ψ x y A := by
+    Placed H hμ hints (atCover ctx φ ψ G p cover) C ctx φ ψ x y A := by
   intro F f
   have eq := Option.some.inj (e.symm.trans f)
   subst F
-  exact ⟨cover, atCover_eq, o⟩
+  exact ⟨cover, atCover_eq a b, o⟩
+
+private theorem full_ext {U : BisimplicialSet.{u}} {i : U ⟶ G.1} {p : Points ctx G.1}
+    (n : Names p φ i) (e : TopeEntails ctx.cubes ctx.topes φ)
+    (h : i ≫ v.val = i ≫ z.val) : v = z := by
+  apply Subtype.ext
+  ext m k x
+  obtain ⟨⟨y, rfl⟩⟩ := n.full e x
+  exact ConcreteCategory.congr_hom (NatTrans.congr_app (NatTrans.congr_app h m) k) y
+
+private theorem ordinary_denotes (c : Computes H hμ hints ctx.types G x A ⟨X, v⟩) :
+    (model H hμ hints atlas base).TermDenotes ctx G X x v := by
+  have t := c.denotes (base := base)
+  cases x <;> try exact t
+  case recOr =>
+    have e := c.term
+    cases e
+
+theorem Rule.betaLeft (d : Rule H hints ctx φ ψ x y A l)
+    (p : Placed H hμ hints atlas (base ctx.cubes ctx.topes) ctx φ ψ x y A)
+    (ent : TopeEntails ctx.cubes ctx.topes φ) :
+    let j := Judgment.convTerm ctx (.recOr φ x ψ y) x A
+    Derivable L j ∧ (model H hμ hints atlas base).Valid j := by
+  obtain ⟨G, ok, _, _⟩ := d.tel.ready (base := base) (hμ := hμ) d.faces
+  have e : telescope H hμ (base ctx.cubes ctx.topes) ctx.types = some G := ok.1
+  obtain ⟨cover, hit, o⟩ := p e
+  obtain ⟨X, v, z, t, ex, ey⟩ := d.branches e
+  have h := agreement o d.tel ok t ex ey
+  obtain ⟨_, _, name, _⟩ := selected hit
+  have eq := full_ext name ent (glue_left cover v z h)
+  have raw := (d.sound (base := base) p).1
+  exact ⟨.recOrBetaLeft raw ((d.left.erase ok.2.1 rfl rfl).assumeFace d.scopeLeft) ent,
+    G, ok, X, t, v, (evaluate_or hit ex ey).trans ((combine_ok v z h).trans (congrArg some eq)),
+    ordinary_denotes (A := A) ⟨t, ex⟩⟩
+
+theorem Rule.betaRight (d : Rule H hints ctx φ ψ x y A l)
+    (p : Placed H hμ hints atlas (base ctx.cubes ctx.topes) ctx φ ψ x y A)
+    (ent : TopeEntails ctx.cubes ctx.topes ψ) :
+    let j := Judgment.convTerm ctx (.recOr φ x ψ y) y A
+    Derivable L j ∧ (model H hμ hints atlas base).Valid j := by
+  obtain ⟨G, ok, _, _⟩ := d.tel.ready (base := base) (hμ := hμ) d.faces
+  have e : telescope H hμ (base ctx.cubes ctx.topes) ctx.types = some G := ok.1
+  obtain ⟨cover, hit, o⟩ := p e
+  obtain ⟨X, v, z, t, ex, ey⟩ := d.branches e
+  have h := agreement o d.tel ok t ex ey
+  obtain ⟨_, _, _, name⟩ := selected hit
+  have eq := full_ext name ent (glue_right cover v z h)
+  have raw := (d.sound (base := base) p).1
+  exact ⟨.recOrBetaRight raw ((d.right.erase ok.2.1 rfl rfl).assumeFace d.scopeRight) ent,
+    G, ok, X, t, z, (evaluate_or hit ex ey).trans ((combine_ok v z h).trans (congrArg some eq)),
+    ordinary_denotes (A := A) ⟨t, ey⟩⟩
 
 end
 end RzkBridge.Direct.Horizontal
