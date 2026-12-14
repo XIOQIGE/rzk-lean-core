@@ -146,3 +146,102 @@ example :
   (sound (pointed K hμ pointContext).1).2.2.2.2.2
 
 end
+
+section CompositeControls
+
+open RzkBridge.Direct.Composite RzkBridge.IntervalObstruction
+open RzkBridge.IntervalCoercion
+
+noncomputable section
+variable {μ : Cardinal.{0}} (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible)
+
+local notation "R" => Mounted.replay K hμ pointContext
+local notation "I" => Composite.model (R)
+local notation "GP" => Mounted.initial (R)
+local notation "U" => Mounted.tower (R)
+
+-- The same interpretation now reads the restriction before extending
+-- by z and still validates both extended examples.
+example :
+    Derivable L (.isType Γ T .zero) ∧ (I).Valid (.isType Γ T .zero) ∧
+    (I).Valid (.convTerm Direct.Interval.onFace cz bz Az) ∧
+    (I).Valid (.hasType PointedSyntax.Γ PointedSyntax.applied PointedSyntax.B) :=
+  ⟨(restriction K hμ pointContext).sound.1, (restriction K hμ pointContext).sound.2.1,
+    (shared (interval K hμ pointContext).2).2.1, (shared (pointed K hμ pointContext).1).2.1⟩
+
+example : (I).interpCtx Γz = some (Direct.Substitution.push (GP) (table (U))) :=
+  joinInterval K hμ pointContext (old K hμ pointContext).2.2.1 (atPrefix K hμ pointContext)
+
+example (hi : (K.size 0).IsInaccessible) :
+    Derivable L (.isType Γ (.pi T Az) (.max .zero .zero)) ∧
+    (I).Valid (.isType Γ (.pi T Az) (.max .zero .zero)) ∧
+    (I).Valid (.isType Γ (.sigma T Az) (.max .zero .zero)) :=
+  ⟨(product K hμ pointContext hi).sound.1, (product K hμ pointContext hi).sound.2.1,
+    (Composite.sum K hμ pointContext hi.isRegular).sound.2.1⟩
+
+example {D : BisimplicialSet.{0}} (σ : D ⟶ (GP).1) :
+    Composite.test (R) Γ (GP) σ (.pi T Az) =
+      some (((table (U)).pi (source (R)).ambient hμ).reindex σ) :=
+  Composite.natural σ (productRead K hμ pointContext)
+
+example {D : BisimplicialSet.{0}} (σ : D ⟶ (GP).1) :
+    Composite.test (R) Γ (GP) σ (.sigma T Az) =
+      some (((table (U)).sigma (source (R)).ambient hμ.isRegular).reindex σ) :=
+  Composite.natural σ (sumRead K hμ pointContext)
+
+
+-- Keep the domain and change only the family to the newest variable,
+-- which holds a restriction element.
+private theorem wrongFamily :
+    Composite.read (R) Γz (Direct.Substitution.push (GP) (table (U))) (.var 0) = none := by
+  have p : Input (R) := World.joined_full K hμ pointContext
+  have h := Interval.select_full (U)
+  have live : (Interval.program (U) Γz).isSome := by rw [h.found]; rfl
+  have bad : (R).model.interpType Γz (source (R)).G (.var 0) = none := by
+    rw [World.type_at (W := R) (P := Interval.program (U)) (ctx := Γz) p live,
+      h.type (L := L) (H := U) (G := (source (R)).G)]
+    rfl
+  change Composite.read (R) Γz (source (R)).G _ = _
+  unfold Composite.read
+  rw [Composite.prefer, bad]
+  rfl
+
+example : ¬ (I).Valid (.isType Γ (.pi T (.var 0)) (.max .zero .zero)) := by
+  rintro ⟨F, ok, X, t, _⟩
+  have e := Option.some.inj (ok.1.symm.trans (old K hμ pointContext).2.2.1)
+  subst F
+  have miss : (R).model.interpType Γ (GP) (.pi T (.var 0)) = none := by
+    change ((R).atContext Γ).interpType Γ (GP) (.pi T (.var 0)) = none
+    rw [World.atContext, (old K hμ pointContext).1.1.2.2.1]
+    rfl
+  change Composite.read (R) Γ (GP) (.pi T (.var 0)) = some X at t
+  rw [Composite.read, Composite.prefer, miss, Composite.extra] at t
+  have x := atPrefix K hμ pointContext
+  have y := wrongFamily K hμ
+  unfold Composite.read at x y
+  erw [x, Option.bind_some, y] at t
+  cases t
+
+
+-- An arbitrary two-colour assignment recovers the prescribed table.
+-- With opposed endpoints that very table has no global section.
+example (u v : Bool) :
+    Composite.test (R) Γ (GP) (IntervalTelescope.assign (U) u v) T =
+      some (DecodedInterval.restricted (U) u v) := by
+  refine (Composite.natural _ (atPrefix K hμ pointContext)).trans ?_
+  have e := IntervalRestriction.interpreted_assign (U) u v
+  rw [IntervalRestriction.decode_name] at e
+  exact congrArg some e
+
+example (X : RealizedTable μ μ HorizontalEnds.H)
+    (e : Composite.test (R) Γ (GP) (IntervalTelescope.assign (U) false true) T = some X) :
+    IsEmpty (Section (ordinalSplit μ) X) := by
+  have eq := IntervalRestriction.interpreted_assign (U) false true
+  rw [IntervalRestriction.decode_name] at eq
+  have t := (Composite.natural _ (atPrefix K hμ pointContext)).trans (congrArg some eq)
+  have w := Option.some.inj (e.symm.trans t)
+  subst X
+  exact ⟨fun z => Bool.false_ne_true ((DecodedInterval.section_iff (U) false true).mp ⟨z⟩)⟩
+
+end
+end CompositeControls
