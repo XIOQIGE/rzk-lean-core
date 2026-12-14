@@ -1,3 +1,4 @@
+import RzkBridge.DirectLocalBranches
 import RzkBridge.DirectActions
 import RzkBridge.IntervalObstruction
 
@@ -520,3 +521,228 @@ example (F : Tel μ) :
   simp only [run, err, Option.bind_eq_bind, Option.bind_none]
 
 end
+
+namespace LocalControls
+noncomputable section
+open RzkBridge.Direct.Horizontal
+open LocalBranches (Geometry find found)
+variable {μ : Cardinal.{0}} (K : OrdinalHierarchy μ 3) (F : PrefixFace.Change K)
+local notation "G₀" => PrefixFace.tel K F
+local notation "X₀" => PrefixFace.ambient K F
+local notation "p₀" => endPoints.pull F.toBase
+private def inner := Expr.recOr left x left x
+private def outer := Expr.recOr left inner right y
+
+private theorem inner_typed : Derivable L (.hasType (bothEnds.withFace left) inner A) := by
+  have a := (first.assumeFace (φ := face) rfl).assumeFace (φ := left) rfl
+  have v := a.assumeFace (φ := left) rfl
+  exact .recOr ((form.assumeFace (φ := face) rfl).assumeFace (φ := left) rfl)
+    v v (.termRefl (v.assumeFace (φ := left) rfl)) (.disjIntroL (.assume (.head _)))
+
+attribute [local instance] Horizontal.Cover.left Horizontal.Cover.right
+
+private theorem nested {B : Tel μ} (q : B.1 ⟶ HorizontalEnds.Bit)
+    {Z : RealizedTable μ μ B.1} {u v : Section (ordinalSplit μ) Z}
+    (i : Substitution.slot B 1 = some ⟨Z, u⟩) (j : Substitution.slot B 0 = some ⟨Z, v⟩) : LocalBranches.Rule B Z (endPoints.pull q) L A (𝟙 B.1) bothEnds outer := by
+  have g : Geometry (endPoints.pull q) (𝟙 B.1) left right (endpoints.pullbackCover q) :=
+    ⟨namesLeft.pull (endpoints.comparison q).leftExact,
+      namesRight.pull (endpoints.comparison q).rightExact⟩
+  obtain ⟨c, e⟩ := LocalBranches.choose g
+  have h := LocalBranches.found e
+  have n : Names ((endPoints.pull q).pull (c.i ≫ 𝟙 B.1)) left (𝟙 c.U) := by
+    intro m n z
+    exact ⟨fun _ => (h.1 _).mp ⟨⟨z, rfl⟩⟩, fun _ => ⟨⟨z, rfl⟩⟩⟩
+  obtain ⟨d, b⟩ := LocalBranches.choose
+    (show Geometry (endPoints.pull q) (c.i ≫ 𝟙 B.1) left left (total c.U) from ⟨n, n⟩)
+  have a := (first.assumeFace (φ := face) rfl).assumeFace (φ := left) rfl
+  have vx := a.assumeFace (φ := left) rfl
+  have w := second.assumeFace (φ := face) rfl
+  have empty : TopeEntails Γ.cubes (((bothEnds.withFace left).withFace right).topes) .bot :=
+    verifyTopeCert_sound (c := .zeroNeOne (.eqTrans (.var 0) (.eqSymm (.assume 1)) (.assume 0))) rfl
+  have ty := form.assumeFace (φ := face) rfl
+  refine .ofConversion ty rfl (fun _ _ w => (endPoints.pull q).ok w) e ?_
+    (.var (v := v) (i := 0) (w.assumeFace (φ := right) rfl) j)
+    (.absurd (inner_typed.assumeFace (φ := right) rfl)
+      ((w.assumeFace (φ := left) rfl).assumeFace (φ := right) rfl) empty)
+    (.assume (.head _))
+  exact .join (ty.assumeFace (φ := left) rfl) b (.var (v := u) (i := 1) vx i) (.var (v := u) (i := 1) vx i)
+    (.termRefl (vx.assumeFace (φ := left) rfl)) (.refl _) (.disjIntroL (.assume (.head _)))
+
+variable (large : μ.IsInaccessible)
+local notation "I₀" => interpret L K (PrefixFace.program K F large)
+local notation "atlas₀" => atCover bothEnds left right (G₀) (p₀) (endpoints.pullbackCover F.toBase)
+
+private theorem moved {D : BisimplicialSet.{0}} {B : Tel μ} (q : B.1 ⟶ HorizontalEnds.Bit)
+    (s : B.1 ⟶ D) (Z : RealizedTable μ μ D) (u v : Section (ordinalSplit μ) Z)
+    (i : Substitution.slot B 1 = some ((SectionValues.tagged (ordinalComprehension μ)).pull s ⟨Z,u⟩))
+    (j : Substitution.slot B 0 = some ((SectionValues.tagged (ordinalComprehension μ)).pull s ⟨Z,v⟩)) :
+    LocalBranches.Rule B (Z.reindex s) (endPoints.pull q) L A (𝟙 B.1) bothEnds outer :=
+  nested (B := B) (Z := Z.reindex s) (u := (ordinalComprehension μ).reindex s u)
+    (v := (ordinalComprehension μ).reindex s v) q i j
+
+private theorem concrete :
+    LocalBranches.Rule (G₀) (X₀) (p₀) L A (𝟙 (G₀).1) bothEnds outer := by
+  refine moved (B := G₀) F.toBase F.map (IntervalTelescope.lookupTy K)
+    (IntervalTelescope.older K) (IntervalTelescope.newest K) ?_ ?_
+  · have i := F.lookup 1
+    rw [lookup_x] at i
+    exact i
+  · have j := F.lookup 0
+    rw [lookup_y] at j
+    exact j
+
+private theorem atPoints {δ : Context} {B : Tel μ} (p : Points δ B.1)
+    (φ ψ : Tope) (c : Horizontal.Cover B.1) :
+    (atCover δ φ ψ B p c).points δ B = some p := by simp [atCover]
+
+private theorem realized {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    {δ : Context} (p : Points δ B.1) (c : Horizontal.Cover B.1)
+    (φ ψ : Tope) (a b T : Expr) (J : PartialInterpretation (ordinary μ) L)
+    (h : J.ContextReady δ B) (ty : J.interpType δ B T = some Z)
+    (miss : J.interpOtherTerm δ B Z (.recOr φ a ψ b) = none)
+    (r : LocalBranches.Rule B Z p L T (𝟙 B.1) δ (.recOr φ a ψ b)) :
+    Derivable L (.hasType δ (.recOr φ a ψ b) T) ∧
+    (LocalBranches.model J (atCover δ φ ψ B p c)).Valid
+      (.hasType δ (.recOr φ a ψ b) T) := by
+  obtain ⟨raw, v, _⟩ := LocalBranches.sound (G := B) (I := J) (γ := δ) (T := Z)
+    (A := T) (φ := φ) (ψ := ψ) (x := a) (y := b) (p := p)
+    (atlas := atCover δ φ ψ B p c) h.1 h.2.1 h.2.2 ty (atPoints (B := B) p φ ψ c) miss r
+  exact ⟨raw, v⟩
+
+private theorem atChart {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    {δ : Context} (p : Points δ B.1) (c : Horizontal.Cover B.1)
+    (φ ψ : Tope) (a b T : Expr) (H : OrdinalHierarchy μ L.height)
+    {Q : Program μ} {ops : LocalOps B}
+    (s : Selected L Q δ ops) (ty : ops.ty T = some Z)
+    (miss : ops.term Z (.recOr φ a ψ b) = none)
+    (r : LocalBranches.Rule B Z p L T (𝟙 B.1) δ (.recOr φ a ψ b)) :
+    Derivable L (.hasType δ (.recOr φ a ψ b) T) ∧
+    (LocalBranches.model (interpret L H Q) (atCover δ φ ψ B p c)).Valid
+      (.hasType δ (.recOr φ a ψ b) T) :=
+  realized (B := B) (Z := Z) p c φ ψ a b T (interpret L H Q)
+    (s.ready (H := H)) ((s.type (H := H) T).trans ty) ((s.term (H := H) Z _).trans miss) r
+
+example :
+    Derivable L (.hasType bothEnds outer A) ∧
+    (LocalBranches.model (I₀) (atlas₀)).Valid (.hasType bothEnds outer A) :=
+  atChart (B := G₀) (Z := X₀) (p₀) (endpoints.pullbackCover F.toBase)
+    left right inner y A K (PrefixFace.select K F large) (PrefixFace.ambient_type K F) rfl (concrete K F)
+
+-- No global left-left covering can contain this point of the right piece.
+private theorem noGlobal {B : Tel μ} (Z : RealizedTable μ μ B.1)
+    (q : B.1 ⟶ HorizontalEnds.Bit) (s : HorizontalEnds.Bit ⟶ B.1) (h : s ≫ q = 𝟙 _) :
+    LocalBranches.read B Z (endPoints.pull q) (𝟙 B.1) inner = none := by
+  have miss : find (endPoints.pull q) (𝟙 B.1) left left = none := by
+    cases e : find (endPoints.pull q) (𝟙 B.1) left left with
+    | none => rfl
+    | some c =>
+      have g := found e
+      let z := ((s.app zeroDegree).app zeroDegree) true
+      have r : ((q.app zeroDegree).app zeroDegree) z = true :=
+        ConcreteCategory.congr_hom (NatTrans.congr_app (NatTrans.congr_app h zeroDegree) zeroDegree) true
+      have l : ShapeContexts.holds horizontalInterval
+          ((endPoints.pull q).row (m := zeroDegree) (n := zeroDegree) z).val left := by
+        rcases c.covers z with a | b
+        · exact (g.1 _).mp a
+        · exact (g.2 _).mp b
+      obtain ⟨t⟩ := (namesLeft (m := zeroDegree) (n := zeroDegree) _).mpr l
+      exact (Bool.false_ne_true (t.property.trans r)).elim
+  rw [inner, LocalBranches.read, miss]
+  rfl
+
+example : LocalBranches.read (G₀) (X₀) (p₀) (𝟙 (G₀).1) inner = none := by
+  refine noGlobal (B := G₀) (X₀) F.toBase
+    (IntervalBoundary.onFace K false true ≫ PrefixFace.lift K F) ?_
+  rw [← PrefixFace.overFace_vertex, Category.assoc, ← Category.assoc (PrefixFace.lift _ _),
+    PrefixFace.lift_overFace, Category.id_comp, IntervalBoundary.onFace_vertex]
+
+-- Compare the two independent evaluators, including the original
+-- chart whose earlier successful result takes precedence.
+private theorem sameSection :
+    LocalBranches.read (G₀) (X₀) (p₀) (𝟙 (G₀).1) b =
+      some (PrefixFace.value K F (IntervalBoundary.recOr K)) := by
+  have g : Geometry (p₀) (𝟙 (G₀).1) left right (endpoints.pullbackCover F.toBase) :=
+    ⟨namesLeft.pull (endpoints.comparison F.toBase).leftExact,
+      namesRight.pull (endpoints.comparison F.toBase).rightExact⟩
+  obtain ⟨c, h⟩ := LocalBranches.choose g
+  refine LocalBranches.onPrefix K F endPoints namesLeft namesRight h (i := 1) (j := 0)
+    (IntervalTelescope.older K) (IntervalTelescope.newest K) ?_ ?_
+  · have u := F.lookup 1
+    rw [lookup_x] at u
+    exact u
+  · have u := F.lookup 0
+    rw [lookup_y] at u
+    exact u
+
+example :
+    (I₀).interpOtherTerm bothEnds (G₀) (X₀) b =
+      LocalBranches.read (G₀) (X₀) (p₀) (𝟙 (G₀).1) b := by
+  rw [sameSection K F]
+  apply ((PrefixFace.select K F large).term (H := K) (X₀) b).trans
+  exact PrefixFace.read_b K F large
+
+-- Read each branch on the supplied endpoint cover even if descent
+-- picked a different representative for each guarded piece.
+example :
+    let d := endpoints.pullbackCover F.toBase
+    ∃ v, LocalBranches.read (G₀) (X₀) (p₀) (𝟙 (G₀).1) outer = some v ∧
+      LocalBranches.read (G₀) (X₀) (p₀) (d.i ≫ 𝟙 (G₀).1) inner =
+        some (LocalBranches.restrict v d.i) ∧
+      LocalBranches.read (G₀) (X₀) (p₀) (d.j ≫ 𝟙 (G₀).1) y =
+        some (LocalBranches.restrict v d.j) := by
+  have g : Geometry (p₀) (𝟙 (G₀).1) left right (endpoints.pullbackCover F.toBase) :=
+    ⟨namesLeft.pull (endpoints.comparison F.toBase).leftExact,
+      namesRight.pull (endpoints.comparison F.toBase).rightExact⟩
+  obtain ⟨v, e⟩ := (concrete K F).sound.2
+  exact ⟨v, e, LocalBranches.split_named e g⟩
+
+-- Both branches live on the whole left piece. Their syntax differs.
+-- Agreement computes the left inner join on the non-disjoint overlap.
+private def twice := Expr.recOr left inner left x
+
+private theorem onLeft {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    {v : Section (ordinalSplit μ) Z} (slot : Substitution.slot B 1 = some ⟨Z, v⟩)
+    {C : BisimplicialSet.{0}} {σ : C ⟶ B.1} {p : Points bothEnds B.1}
+    (all : Names (p.pull σ) left (𝟙 C)) :
+    Derivable L (.hasType (bothEnds.withFace left) twice A) ∧
+    ∃ z, LocalBranches.read B Z p σ twice = some z ∧
+         LocalBranches.read B Z p σ x = some z := by
+  obtain ⟨c, hit⟩ := LocalBranches.choose
+    (show Geometry p σ left left (total C) from ⟨all, all⟩)
+  have top : ∀ {D : BisimplicialSet.{0}} (f : D ⟶ C),
+      Names (p.pull (f ≫ σ)) left (𝟙 D) := by
+    intro D f m n t
+    exact ⟨fun _ => (all _).mp ⟨⟨((f.app m).app n) t, rfl⟩⟩, fun _ => ⟨⟨t, rfl⟩⟩⟩
+  obtain ⟨d, e⟩ := LocalBranches.choose
+    (show Geometry p (c.i ≫ σ) left left (total c.U) from ⟨top c.i, top c.i⟩)
+  have ty := (form.assumeFace (φ := face) rfl).assumeFace (φ := left) rfl
+  have a := (first.assumeFace (φ := face) rfl).assumeFace (φ := left) rfl
+  have b₁ := a.assumeFace (φ := left) rfl
+  have b₂ := b₁.assumeFace (φ := left) rfl
+  have b₃ := b₂.assumeFace (φ := left) rfl
+  have i := (inner_typed.assumeFace (φ := left) rfl).assumeFace (φ := left) rfl
+  have rule : LocalBranches.Rule B Z p L A σ (bothEnds.withFace left) twice := by
+    have support : LocalBranches.Supports (p.pull σ) bothEnds.topes := fun _ _ w => (p.pull σ).ok w
+    refine .ofConversion ty rfl (support.face all) hit ?_ (.var (v := v) (i := 1) b₁ slot)
+      (.left i b₃ (.assume (.head _))) (.disjIntroL (.assume (.head _)))
+    exact .join (ty.assumeFace (φ := left) rfl) e
+      (.var (v := v) (i := 1) b₂ slot) (.var (v := v) (i := 1) b₂ slot)
+      (.termRefl b₃) (.refl _) (.disjIntroL (.assume (.head _)))
+  obtain ⟨raw, z, h⟩ := rule.sound
+  exact ⟨raw, z, h, LocalBranches.betaRight h all⟩
+
+example :
+    let i := (endpoints.pullbackCover F.toBase).i
+    ∃ z, LocalBranches.read (G₀) (X₀) (p₀) i twice = some z ∧
+         LocalBranches.read (G₀) (X₀) (p₀) i x = some z := by
+  have h := F.lookup 1
+  rw [lookup_x] at h
+  have g := namesLeft.pull (endpoints.comparison F.toBase).leftExact
+  have all : Names ((p₀).pull (endpoints.pullbackCover F.toBase).i) left (𝟙 _) := by
+    intro m n t
+    exact ⟨fun _ => (g _).mp ⟨⟨t, rfl⟩⟩, fun _ => ⟨⟨t, rfl⟩⟩⟩
+  exact (onLeft (B := G₀) (Z := X₀)
+    (v := (ordinalComprehension μ).reindex F.map (IntervalTelescope.older K)) h all).2
+
+end
+end LocalControls
