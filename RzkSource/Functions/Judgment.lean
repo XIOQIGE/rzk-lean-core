@@ -1,0 +1,128 @@
+import RzkSource.Correspondence
+
+/-!
+# Explicit local functions
+
+The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
+binders. There is a single written level, no schematic prefix and no
+imports. A type annotation may itself be a dependent product.
+-/
+
+namespace RzkSource.Functions
+open RzkCore
+
+inductive Ty where
+  | ref (name : Token)
+  | univ (keyword level : Token)
+  | pi (keyword name : Token) (domain family : Ty)
+  deriving Repr, DecidableEq
+
+def Ty.span : Ty → Span
+  | .ref x => x.span
+  | .univ u l => ⟨u.span.start, l.span.stop⟩
+  | .pi k _ _ B => ⟨k.span.start, B.span.stop⟩
+
+inductive Term where
+  | ref (name : Token)
+  | app (left : Token) (fn arg : Term) (right : Token)
+  deriving Repr, DecidableEq
+
+def Term.span : Term → Span
+  | .ref x => x.span
+  | .app l _ _ r => ⟨l.span.start, r.span.stop⟩
+
+structure Binding where
+  name : Token
+  annotation : Ty
+  span : Span
+  deriving Repr, DecidableEq
+
+structure Definition where
+  name : Token
+  level : Token
+  domains : List Binding
+  result : Ty
+  binders : List Binding
+  term : Term
+  typeSpan : Span
+  bodySpan : Span
+  span : Span
+  deriving Repr, DecidableEq
+
+/-- Resolve the family in the extended context. The name in a nested
+product is local to that family. -/
+inductive TypeAt (l : String) : List String → Ty → Expr → Prop where
+  | var {Γ x i} : Γ[i]? = some x.text → TypeAt l Γ (.ref x) (.var i)
+  | univ {Γ u x} : x.text = l → TypeAt l Γ (.univ u x) (.univ (.var 0))
+  | pi {Γ k x a b A B} : x.text ∉ Γ → TypeAt l Γ a A → TypeAt l (x.text :: Γ) b B →
+      TypeAt l Γ (.pi k x a b) (.pi A B)
+
+inductive TermAt (Γ : List String) : Term → Expr → Prop where
+  | var {x i} : Γ[i]? = some x.text → TermAt Γ (.ref x) (.var i)
+  | app {l r f x F X} : TermAt Γ f F → TermAt Γ x X → TermAt Γ (.app l f x r) (.app F X)
+
+inductive ScopeAt (l : String) (bind : Expr → Expr → Expr)
+    (leaf : List String → Expr → Prop) : List String → List Binding → Expr → Prop where
+  | result {Γ t} : leaf Γ t → ScopeAt l bind leaf Γ [] t
+  | binder {Γ b bs A t} : b.name.text ∉ Γ → TypeAt l Γ b.annotation A →
+      ScopeAt l bind leaf (b.name.text :: Γ) bs t → ScopeAt l bind leaf Γ (b :: bs) (bind A t)
+
+structure Resolved (d : Definition) (c : Claim) : Prop where
+  arity : d.domains.length = d.binders.length
+  type : ScopeAt d.level.text .pi (fun Γ => TypeAt d.level.text Γ d.result) [] d.domains c.type
+  body : ScopeAt d.level.text .lam (fun Γ => TermAt Γ d.term) [] d.binders c.body
+
+/-- The domain inventory precedes the maximum and the principal output.
+For atomic domains this agrees with the G0.1 telescope order. -/
+inductive Forms : List Expr → Expr → Level → List Level → Prop where
+  | univ {Γ l} : Forms Γ (.univ l) (.succ l) [.succ l]
+  | var {Γ n l} : Γ[n]? = some (.univ l) → Forms Γ (.var n) l [l]
+  | pi {Γ A B l k ls ks} : Forms Γ A l ls → Forms (A :: Γ) B k ks →
+      Forms Γ (.pi A B) (Ordinary.principal l k)
+        (ls ++ .max l k :: Ordinary.principal l k :: ks)
+
+/-- Newest entry first. Each argument is checked after substitution of
+all preceding arguments. No conversion or implicit insertion. -/
+inductive Has : List Expr → Expr → Expr → Prop where
+  | var {Γ n A} : Γ[n]? = some A → Has Γ (.var n) (A.renameTerm (· + (n + 1)))
+  | lam {Γ A t B} : Has (A :: Γ) t B → Has Γ (.lam A t) (.pi A B)
+  | app {Γ f x A B} : Has Γ f (.pi A B) → Has Γ x A →
+      Has Γ (.app f x) (B.substTerm [] (.single x))
+
+/-- The raw type fixes the structural output and the whole inventory. -/
+theorem Forms.unique {Γ A l k ls ks} (a : Forms Γ A l ls) (b : Forms Γ A k ks) :
+    l = k ∧ ls = ks := by
+  induction a generalizing k ks with
+  | univ => cases b; exact ⟨rfl, rfl⟩
+  | var ha =>
+    cases b with
+    | var hb =>
+      rw [ha] at hb
+      cases Expr.univ.inj (Option.some.inj hb)
+      exact ⟨rfl, rfl⟩
+  | pi _ _ ihA ihB =>
+    cases b with
+    | pi a b =>
+      obtain ⟨rfl, rfl⟩ := ihA a
+      obtain ⟨rfl, rfl⟩ := ihB b
+      exact ⟨rfl, rfl⟩
+
+/-- No expected result can change an earlier application's domain. -/
+theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
+  induction a generalizing B with
+  | var ha =>
+    cases b with
+    | var hb =>
+      rw [ha] at hb
+      cases Option.some.inj hb
+      rfl
+  | lam _ ih =>
+    cases b with
+    | lam body => rw [ih body]
+  | app _ _ ih _ =>
+    cases b with
+    | app fn _ =>
+      obtain ⟨_, e⟩ := Expr.pi.inj (ih fn)
+      rw [e]
+
+end RzkSource.Functions

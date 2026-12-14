@@ -25,9 +25,10 @@ cp tests/source/identity.rzk "$work/example.rzk"
 )
 ```
 
-`rzk-check [--level N --height H] [--project] FILE` checks one bounded G0.1
-definition in the [bounded fragment](#check-one-bounded-instance) or, with
-`--project`, an [ordered pair](#check-an-ordered-project).
+`rzk-check [--level N --height H] [--project | --functions] FILE` checks
+one [bounded G0.1 definition](#check-one-bounded-instance) by default.
+Use `--project` for an [ordered pair](#check-an-ordered-project) or
+`--functions` for [explicit local functions](#check-local-functions).
 The default instance has level value 0 and height 2. Supply both natural
 numbers in the order shown to change them. Prefix a filename starting with
 a dash with `./`. Exit 0 prints the checked name and instance. A source
@@ -35,8 +36,8 @@ failure gives exit 1 and a zero-based byte offset on stderr. Usage and
 file I/O failures give exit 2.
 
 The [driver](CheckMain.lean) reads the whole file as bytes and reports
-success only on the `.ok` branch of `RzkSource.checkFile` or
-`RzkSource.Project.check` as appropriate. UTF-8 validation
+success only on the `.ok` branch of `RzkSource.checkFile`,
+`RzkSource.Project.check` or `RzkSource.Functions.checkFile` as appropriate. UTF-8 validation
 is inside the checker. The CLI relies on the filesystem, Lean compiler,
 runtime and OS to deliver the file, execute the definitions and report
 the result faithfully. It does not need another Rzk installation, Stack,
@@ -123,7 +124,7 @@ an atomic snapshot or authenticate a checkout. The existing CLI label
 `provisional J0.1` and key owner `local/J0.1` are retained for compatibility.
 This is a one-way implication for the G0.1 pair. General elaboration and
 source-linked certificates (#708) need further rules for larger projects,
-local applications and the remaining language. Composing those proofs with
+local applications in projects and the remaining language. Composing those proofs with
 validity in a concrete model (#703, #712), library coverage (#714) and the
 rest of constant finality remain open.
 
@@ -169,10 +170,78 @@ assignment, height, empty prefix and dependency ledger are compared
 with the BR-1 instance. The level remains a parameter, with each
 requested instance checked separately. The installed program consumes
 only the manifest and two local files. It neither reads a BR-1 plan nor
-executes a historical checker. The next entry, function composition,
-needs function types and application under additional ordinary binders.
+executes a historical checker.
 The remaining dependency graph, independent source correspondence
 and concrete interpretation stay open.
+
+## Check local functions
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --functions tests/source/finality/comp.rzk
+lake env lean -DwarningAsError=true --run tests/source/Functions.lean
+bash tests/source/FunctionSwap.sh
+```
+
+The opt-in [G0.2 function profile](RzkSource/Functions/Parser.lean) uses
+the G0.1 byte lexer and one explicit level. Both original G0.1 modes
+retain their grammars. The complete grammar here is
+
+```text
+definition ::= "def" name "[" name "]" ":" "Π" binder+ "," type ":=" "λ" binder+ "," term EOF
+binder     ::= "(" name ":" type ")"
+type       ::= name | "U" name | "Π" binder "," type
+term       ::= name | "(" term term ")"
+```
+
+The two telescopes have the same length and start in separate empty
+scopes. A binder extends the scope of its tail only. A nested Π binds
+its name only in its family. Local shadowing fails. The level name has
+its own namespace. [Resolution](RzkSource/Functions/Resolve.lean)
+retains all annotations and applications. Corresponding annotations
+must agree exactly after resolution. There are no imports, schema
+arguments, implicit insertions, conversions or Σ forms in this mode.
+
+The [independent judgments](RzkSource/Functions/Judgment.lean) use the
+newest binder at index zero. A variable at index n uses the stored type
+weakened by n + 1. For each application the inferred function type must
+be Π(A,B), the actual argument x must have type A and the result is
+B[x]. This determines the next domain in a chain of applications.
+For Π with domain and family classifiers l and k, the level inventory
+is the domain inventory, max(l,k), the structural principal level
+from L0.1, then the family inventory. A universe contributes its
+successor and a decoded variable contributes its declared level.
+The raw type determines this inventory uniquely.
+
+[`Functions.checkFile_sound`](RzkSource/Functions/Check.lean) connects
+success on the original bytes to complete syntax, scope, formation and
+local typing, bounded admission at the given assignment with v + 1 < h,
+and kernel derivations with closed replay for both trees. The
+[generator](RzkSource/Functions/Synthesis.lean) also provides `Direct`
+evidence restricting the rules in the emitted trees. Replay traverses
+shared context proofs repeatedly and can grow exponentially with the
+telescope. Use small trusted inputs for resource control. The larger
+swap test runs natively.
+
+The [composition port](tests/source/finality/comp.rzk) targets the
+**second** BR-1 entry. The original
+[basic-functions section](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/00-common.rzk.md#L40-L48)
+declares A B C D E. Its closed entry in #699 uses A B C, then
+g : B → C, f : A → B, z : A. D and E are unused. At [0]/3 the
+[regression](tests/source/Functions.lean) compares the raw type and
+body with those six binders, result C and body g (f z). Both use
+ledgers and the schematic argument list are empty. Replacing f by g
+passes syntax and resolution but the inner z has type A where B is
+required. The port has its own bytes. General section processing,
+historical source correspondence and the root with FunExt remain open.
+
+The [swap test](tests/source/FunctionSwap.lean) uses a local parameter
+at the polymorphic type of swap. Its second use must take B then A
+to consume the first result. The test also changes the argument of a
+dependent application after renaming, reorders proof children and tries
+a captured family with the same instantiated result. It proves no
+equation about swap. Referenced declarations, implicit arguments and
+concrete model validity remain separate obligations.
 
 ## Read one annotated declaration
 
