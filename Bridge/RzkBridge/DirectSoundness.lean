@@ -2326,3 +2326,192 @@ end OlderVariable
 
 end
 end RzkBridge.Direct.Extensions
+
+/-!
+# Shifted annotations in an extended telescope
+
+For a missing type read, invert a syntactic weakening and verify
+the round trip. Read on the actual interpreted parent and pull the
+table along the display projection only when the child is its push.
+-/
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.Weakened
+
+open IntervalObstruction Substitution Extensions Restricted.Extension
+noncomputable section
+
+variable {μ : Cardinal.{0}} (W : World μ L)
+
+def back (a : Expr) : Option Expr :=
+  let b := a.renameTerm Nat.pred
+  if weak b = a then some b else none
+
+theorem back_weak (a : Expr) : back (weak a) = some a := by
+  have eq : a.renameTerm id = a := by
+    have h : TermRenaming.lift id = id := by funext i; cases i <;> rfl
+    induction a <;> simp [Expr.renameTerm, *]
+  have t : (weak a).renameTerm Nat.pred = a := (a.renameTerm_comp Nat.succ Nat.pred).trans eq
+  simp only [back, t, ↓reduceIte]
+
+def via (γ : Context) (a : Expr) (F : Tel μ) (e : Expr) :
+    Option (RealizedTable μ μ F.1) := by
+  classical
+  exact (Extensions.context W γ).bind fun G =>
+    (Composite.read W γ G a).bind fun X =>
+      if h : push G X = F then
+        (back e).bind fun b => (Composite.read W γ G b).map fun Y =>
+          h ▸ (Y.reindex X.display.proj : RealizedTable μ μ (push G X).1)
+      else none
+
+def extra (γ : Context) (F : Tel μ) (e : Expr) : Option (RealizedTable μ μ F.1) :=
+  match γ.types with
+  | (.id, a) :: Γ => via W ⟨γ.cubes, γ.topes, Γ⟩ a F e
+  | _ => none
+
+def model : PartialInterpretation (ordinary μ) L :=
+  { Extensions.model W with
+    interpType γ F e := (Composite.read W γ F e).orElse fun _ => extra W γ F e }
+
+variable {W} {γ : Context} {a b t : Expr} {G : Tel μ} {X Y : RealizedTable μ μ G.1}
+
+theorem keep (e : (Extensions.model W).interpType γ G a = some X) :
+    (model W).interpType γ G a = some X := by
+  change Composite.read W γ G a = some X at e
+  change (Composite.read W γ G a).orElse _ = _
+  rw [e]
+  rfl
+
+theorem preserve {j : Judgment} (h : (Extensions.model W).Valid j) : (model W).Valid j := by
+  cases j with
+  | isContext => exact h
+  | isType =>
+    obtain ⟨G, ok, X, e, s⟩ := h
+    exact ⟨G, ok, X, keep e, s⟩
+  | hasType | termEq | convTerm =>
+    obtain ⟨G, ok, X, e, r⟩ := h
+    exact ⟨G, ok, X, keep e, r⟩
+  | convType =>
+    obtain ⟨G, ok, X, e, f⟩ := h
+    exact ⟨G, ok, X, keep e, keep f⟩
+  | typeEq =>
+    obtain ⟨G, ok, X, e, f, s⟩ := h
+    exact ⟨G, ok, X, keep e, keep f, s⟩
+  | subType =>
+    obtain ⟨G, ok, X, Y, e, f, m⟩ := h
+    exact ⟨G, ok, X, Y, keep e, keep f, m⟩
+
+def Available (γ : Context) (a b : Expr) (G : Tel μ) (X Y : RealizedTable μ μ G.1)
+    (W : World μ L) : Prop :=
+  Composite.read W (γ.withTerm a) (push G X) (weak b) = none ∨
+  Composite.read W (γ.withTerm a) (push G X) (weak b) = some (Y.reindex X.display.proj)
+
+theorem read (p : Extension γ a G X W) (b₀ : Composite.read W γ G b = some Y)
+    (fit : Available γ a b G X Y W) :
+    (model W).interpType (γ.withTerm a) (push G X) (weak b) = some (Y.reindex X.display.proj) := by
+  rcases fit with miss | old
+  · change (Composite.read W _ _ _).orElse (fun _ => via W γ a (push G X) (weak b)) = _
+    rw [miss, Option.orElse_none]
+    simp only [via, p.1, p.2.1, Option.bind_some,
+      ↓reduceDIte, back_weak, b₀, Option.map_some]
+  · exact keep old
+
+theorem newest (p : Extension γ a G X W) (fit : Available γ a a G X X W) :
+    let j := Judgment.hasType (γ.withTerm a) (.var 0) (weak a)
+    Derivable L j ∧ (model W).Valid j := by
+  exact ⟨.var (i := 0) (A := a) p.2.2.1.2.1 rfl,
+    (model W).valid_variable (G := push G X) (A' := (top X).1) p.2.2.1 (read p p.2.1 fit) (a := (top X).2) rfl⟩
+
+theorem previous {i : Nat} (p : Extension γ a G X W)
+    (decl : γ.types[i]? = some (.id, b))
+    (old : Composite.read W γ G (annotation b i) = some Y)
+    {v : Section (ordinalSplit μ) Y} (e : slot G i = some ⟨Y, v⟩)
+    (fit : Available γ a (annotation b i) G X Y W) :
+    let j := Judgment.hasType (γ.withTerm a) (.var (i+1)) (weak (annotation b i))
+    Derivable L j ∧ (model W).Valid j := by
+  have r := (Renames.drop G X) e
+  constructor
+  · have eq : weak (annotation b i) = annotation b (i+1) := by
+      rw [weak, annotation, Expr.renameTerm_comp]
+      rfl
+    rw [eq]
+    exact .var (i := i + 1) (A := b) p.2.2.1.2.1 decl
+  · exact (model W).valid_variable (G := push G X) (A' := Y.reindex X.display.proj)
+      (a := (ordinalComprehension μ).reindex X.display.proj v) p.2.2.1 (read p old fit) r
+
+open IntervalCoercion Mounted
+variable (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (C : BisimplicialSet.{0})
+local notation "R" => replay K hμ C
+local notation "S" => source (R)
+
+theorem oldMiss :
+    Composite.read (R) two (push (S).G (S).restricted) (weak Tz) = none := by
+  have free : (R).charts two = none := by
+    change World.joined K hμ C two = none
+    simp [World.joined, Interval.program, World.pointedProgram, Application.program,
+      show two ≠ Γz by decide, show two ≠ Interval.onFace by decide,
+      show two ≠ PointedSyntax.Γ by decide]
+  have m : (R).model.interpType two (push (S).G (S).restricted) (weak Tz) = none := by
+    change ((R).atContext two).interpType two (push (S).G (S).restricted) (weak Tz) = none
+    rw [World.atContext, free]
+    rfl
+  rw [Composite.read, Composite.prefer, m]
+  change Composite.resolve (R) two (push (S).G (S).restricted) (weak Tz) = none
+  simp only [Composite.resolve, show two ≠ Γ by decide, ↓reduceIte]
+
+theorem ext : Extension Γz Tz (S).G (S).restricted (R) := by
+  have s := (weakened K hμ C).sound
+  have p : (R).model.interpCtx Γz = some (S).G :=
+    Composite.joinInterval K hμ C (Composite.old K hμ C).2.2.1 (Composite.atPrefix K hμ C)
+  obtain ⟨G, ok, _⟩ := s.2
+  have e := Option.some.inj (ok.1.symm.trans (Extensions.keep p))
+  subst G
+  exact Extensions.build s.1 rfl ok (slotType K hμ C) (.inl (Extensions.missing K hμ C Tz))
+
+theorem repeated :
+    let j := Judgment.hasType two (.var 0) (weak Tz)
+    let k := Judgment.hasType two (.var 1) (weak Tz)
+    (Derivable L j ∧ (model (R)).Valid j) ∧ (Derivable L k ∧ (model (R)).Valid k) :=
+  ⟨newest (ext K hμ C) (.inl (oldMiss K hμ C)),
+    previous (ext K hμ C) (i := 0) (b := T) rfl (slotType K hμ C)
+      (v := (S).variableZ) (S).lookup (.inl (oldMiss K hμ C))⟩
+
+theorem before : ¬ (Extensions.model (R)).Valid (.hasType two (.var 0) (weak Tz)) := by
+  rintro ⟨G, ok, Y, e, _⟩
+  have h := Option.some.inj (ok.1.symm.trans (secondRead K hμ C))
+  subst G
+  change Composite.read (R) two _ (weak Tz) = some Y at e
+  rw [oldMiss K hμ C] at e
+  cases e
+
+section Assignment
+local notation "P" => ordinalComprehension μ
+
+theorem assign {D : BisimplicialSet.{0}} {i : Nat} {u : Entry μ G.1}
+    (s : slot G i = some u) (σ : D ⟶ G.1) (v : Section (ordinalSplit μ) (X.reindex σ)) :
+    let H := push G X
+    let f := ((P).pair σ X v).val
+    (slot H 0).map (pull f) = some ⟨X.reindex σ, v⟩ ∧
+    (slot H (i+1)).map (pull f) = some (pull σ u) := by
+  let f := ((P).pair σ X v).val
+  have h : f ≫ X.display.proj = σ := ((P).pair σ X v).property
+  have r : slot (push G X) (i+1) = some (pull X.display.proj u) := Renames.drop G X s
+  exact ⟨congrArg some (top_pair σ X v), by
+    rw [r, Option.map_some, ← pull_comp, h]⟩
+
+theorem repeated_test {D : BisimplicialSet.{0}} (σ : D ⟶ (S).G.1)
+    (v : Section (ordinalSplit μ) ((S).restricted.reindex σ)) :
+    let H := push (S).G (S).restricted
+    let f := ((P).pair σ (S).restricted v).val
+    (slot H 0).map (pull f) = some ⟨(S).restricted.reindex σ, v⟩ ∧
+    (slot H 1).map (pull f) = some (pull σ ⟨(S).restricted, (S).variableZ⟩) :=
+  assign (G := (S).G) (X := (S).restricted) (i := 0)
+    (u := ⟨(S).restricted, (S).variableZ⟩) (S).lookup σ v
+
+end Assignment
+
+end
+end RzkBridge.Direct.Weakened
