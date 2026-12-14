@@ -1,6 +1,6 @@
 import RzkSource.Functions.PathProject
 
-/-! Source correspondence for G0.14, from the three byte arrays read
+/-! Source correspondence for G0.15, from the three byte arrays read
 by the driver. No caller-provided certificate or source name is needed. -/
 
 namespace RzkSource.Functions.PathProject
@@ -55,7 +55,7 @@ private theorem dependency_eq {f g first second}
     cases prev
     rfl
 
-/-- Both scope resolutions and the original G0.13 typing are retained,
+/-- Both scope resolutions and the original local typing are retained,
 even though the exported declaration has one fewer binder. -/
 theorem check_sound {r : Checked p v h} (_ok : check p v h = .ok r) :
     Typed p.contents p.base p.client r.sources.code p.modules v h r.sources.texts

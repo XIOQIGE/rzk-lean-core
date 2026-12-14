@@ -4,7 +4,7 @@ import RzkSource.Project
 import RzkSource.Manifest
 
 /-!
-# G0.14 · instantiate the last parameter from an ordered paths import
+# G0.15 · instantiate the last parameter from an ordered paths import
 
 An ordinary file supplies one closed declaration. The selected literate
 code names its module, export, level instance and local slot. Check the
@@ -90,10 +90,10 @@ variable {contents base document code} (t : Texts contents base document code)
 def revision := framed t.manifest ++ framed t.source ++ framed t.client
 
 def dependency (m : Modules) : SourceFiles.FileKey :=
-  ⟨"local/G0.14", t.revision, m.source, m.source, t.source, t.source⟩
+  ⟨"local/G0.15", t.revision, m.source, m.source, t.source, t.source⟩
 
 def consumer (m : Modules) : SourceFiles.FileKey :=
-  ⟨"local/G0.14", t.revision, m.document, m.document, t.client, t.active⟩
+  ⟨"local/G0.15", t.revision, m.document, m.document, t.client, t.active⟩
 
 def files (m : Modules) (a : Header) : List SourceFiles.File :=
   let requested := t.dependency {m with base := a.moduleName.text}

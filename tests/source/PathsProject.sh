@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercise the installed G0.14 checker outside the checkout.
+# Exercise the installed G0.15 checker outside the checkout.
 set -euo pipefail
 
 if [[ $# != 1 || $1 != /* || ! -x $1 ]]; then
@@ -38,7 +38,7 @@ fixture=$fixtures/Concat.rzk.md
 bounds=(--level 0 --height 3)
 concat=("${bounds[@]}" --paths-project finality/concat.rzkp)
 ap=("${bounds[@]}" --paths-project finality/ap.rzkp)
-using='using Paths[.]indPath \(G0[.]14, i=0, height=3\)$'
+using='using Paths[.]indPath \(G0[.]15, i=0, height=3\)$'
 location='Concat[.]rzk[.]md: byte [0-9]+:'
 ap_location='Ap[.]rzk[.]md: byte [0-9]+:'
 
@@ -90,7 +90,7 @@ expect 0 "checked concat $using" "${concat[@]}"
 # The application (f x) checks locally but does not use the imported slot.
 sed 's/\[Id B (f x) (f y)\]/B/; /((ind A)/s/.*/    (f x)/' "$fixtures/Ap.rzk.md" >"$other"
 sed -n '/^def /,/^~~~/ { /^~~~/!p; }' "$other" >unused.rzk
-expect 0 'checked ap \(G0[.]13,' "${bounds[@]}" --paths unused.rzk
+expect 0 'checked ap \(G0[.]15,' "${bounds[@]}" --paths unused.rzk
 expect 1 "$ap_location .*expected application of final parameter" "${ap[@]}"
 cp "$fixtures/Ap.rzk.md" "$other"
 
@@ -108,7 +108,7 @@ expect 0 "checked ap $using" "${ap[@]}"
 sed 's/((ind A)/((proxy A)/' "$other" >proxy.rzk.md
 mv proxy.rzk.md "$other"
 sed -n '/^def /,/^~~~/ { /^~~~/!p; }' "$other" >proxy.rzk
-expect 0 'checked ap \(G0[.]13,' "${bounds[@]}" --paths proxy.rzk
+expect 0 'checked ap \(G0[.]15,' "${bounds[@]}" --paths proxy.rzk
 expect 1 "$ap_location .*expected application of final parameter" "${ap[@]}"
 cp "$fixtures/Ap.rzk.md" "$other"
 
@@ -121,9 +121,24 @@ cp "$fixture" "$client"
 
 # Same name and telescope, but the dependency returns x : A instead of C x p.
 sed 's/((C x) p)$/A/; s/\[J A a C d x p\]/x/' "$fixtures/Paths.rzk" >"$base"
-expect 0 'checked indPath \(G0[.]13,' "${bounds[@]}" --paths "$base"
+expect 0 'checked indPath \(G0[.]15,' "${bounds[@]}" --paths "$base"
 expect 1 "$location .*expected a closed dependency at the final domain" "${concat[@]}"
 cp "$fixtures/Paths.rzk" "$base"
 expect 0 "checked concat $using" "${concat[@]}"
 expect 0 "checked ap $using" "${ap[@]}"
+# The ordered client can pass a dependent product code as a universe argument.
+printf 'Codes.rzk\nUse.rzk.md\n' >codes.rzkp
+printf 'def keep [i] : Π (T:U i), U i := λ (T:U i), T\n' >Codes.rzk
+cat >Use.rzk.md <<'EOF'
+~~~rzk
+import Codes keep [j] as k
+def useCode [j] : Π (T:U j)(k:Π(X:U j),U j), U j
+  := λ (T:U j)(k:Π(X:U j),U j), (k [Π (x:T), [Id T x x]])
+~~~
+EOF
+expect 0 'checked useCode using Codes[.]keep' "${bounds[@]}" --paths-project codes.rzkp
+sed 's/\[Id T x x\]/x/' Use.rzk.md >bad.rzk.md
+mv bad.rzk.md Use.rzk.md
+expect 1 'product code: expected a codomain in the same universe' "${bounds[@]}" --paths-project codes.rzkp
+
 printf 'Installed paths project CLI checks passed\n'

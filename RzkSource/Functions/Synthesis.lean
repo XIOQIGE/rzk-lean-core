@@ -27,6 +27,9 @@ inductive Allowed (m : Profile) : Proof → Prop where
       Allowed m t → Allowed m u → Allowed m v → Allowed m w →
       Allowed m x → Allowed m z → Allowed m r →
       Allowed m (core (.idElim A a B d y p l k) [t, u, v, w, x, z, r])
+  | piCode {A B l p q} : m = .paths → Allowed m p → Allowed m q →
+      Allowed m (core (.encode (.pi A B) l) [core (.pi A B l l l)
+        [core (.decode A l) [p], core (.decode B l) [q]]])
   | idCode {n x y l p q r} : m = .paths → Allowed m p → Allowed m q → Allowed m r →
       Allowed m (core (.encode (.id (.var n) x y) l) [core (.id (.var n) x y l) [p, q, r]])
   | refl {A x l p q} : m = .paths → Allowed m p → Allowed m q →
@@ -141,12 +144,13 @@ private def pathDomain (s : Scope) (ds : Allowed m s.context) (enabled : m = .pa
     .id carrier.formed (h ▸ start.typed) (.var (A := .var n) rfl),
     .id enabled carrier.direct start.direct (.var dt)⟩
 
-private def Inferred.asDomain {Γ A} (a : Inferred m Γ A) (pos : Nat) :
+private def Inferred.asDomain {Γ A} (a : Inferred m Γ A) (pos : Nat)
+    (message := "family abstraction: expected a domain in a universe") :
     Except Diagnostic {d : Domain m Γ A // Has Γ A (.univ d.level)} :=
   match h : a.type with
   | .univ l => .ok ⟨⟨l, codeLevels A l, core (.decode A l) [a.proof],
       Has.code_formed (h ▸ a.typed), .decode a.direct⟩, h ▸ a.typed⟩
-  | _ => .error ⟨pos, "family abstraction: expected a domain in a universe"⟩
+  | _ => .error ⟨pos, message⟩
 
 private def familyResult (s : Scope) (ds : Allowed m s.context) {b}
     (body : Inferred m s.types b) (pos : Nat) :
@@ -176,6 +180,20 @@ returns the substituted type used to check the next argument. -/
 def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
     Except Diagnostic (Inferred m s.types e) :=
   match tm, e with
+  | .piCode left _ _ domain body _, .pi A B => do
+    if enabled : m = .paths then
+      let code ← inferLocal s ds domain A
+      let ⟨a, ha⟩ ← code.asDomain domain.span.start "product code: expected a domain in a universe"
+      let result ← inferLocal (extend s a) (.extend ds a.direct) body B
+      let l := a.level
+      let hb ← result.expect (.univ l)
+        ⟨body.span.start, "product code: expected a codomain in the same universe"⟩
+      let b := core (.decode B l) [result.proof]
+      let formed := core (.pi A B l l l) [core (.decode A l) [code.proof], b]
+      return ⟨.univ l, core (.encode (.pi A B) l) [formed],
+        .piCode ha (hb.down ▸ result.typed), .piCode enabled code.direct result.direct,
+        .other (fun _ _ h => nomatch h)⟩
+    else throw ⟨left.span.start, "product code requires the paths profile"⟩
   | .family left _ _ domain body _, .lam A b => do
     if m = .paths then
       let code ← inferLocal s ds domain A

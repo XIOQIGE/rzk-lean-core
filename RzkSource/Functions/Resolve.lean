@@ -15,6 +15,12 @@ private def lookup (names : List String) (token : Token) :
 private def resolveTerm (names : List String) (term : Term) :
     Except Diagnostic {e // TermAt names term e} :=
   match term with
+  | .piCode _ _ name domain body _ => do
+    if fresh : name.text ∉ names then
+      let A ← resolveTerm names domain
+      let b ← resolveTerm (name.text :: names) body
+      return ⟨.pi A.val b.val, .piCode fresh A.property b.property⟩
+    else throw ⟨name.span.start, s!"duplicate binder '{name.text}'"⟩
   | .family _ _ name domain body _ => do
     if fresh : name.text ∉ names then
       let A ← resolveTerm names domain
@@ -98,6 +104,9 @@ def resolve (d : Definition) : Except Diagnostic {c // Resolved d c} := do
 -- Even a local abstraction needs its domain in the preceding scope.
 private theorem noClosedTerm {t e} (h : TermAt [] t e) : False := by
   induction t generalizing e with
+  | piCode _ _ _ _ _ _ ih _ =>
+    cases h with
+    | piCode _ domain _ => exact ih domain
   | family _ _ _ _ _ _ ih _ =>
     cases h with
     | family _ domain _ => exact ih domain

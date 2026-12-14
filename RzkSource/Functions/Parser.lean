@@ -14,6 +14,12 @@ open RzkSource.Grammar (Mark Name Rule)
 namespace Grammar
 
 inductive TermExpr (profile : Profile) : Rule Term where
+  | piCode {ts l s₁ k s₂ lp s₃ x s₄ colon s₅ A s₆ rp s₇ comma s₈ b s₉ r rest} :
+      profile = .paths → Mark "[" ts l s₁ → Mark "Π" s₁ k s₂ →
+      Mark "(" s₂ lp s₃ → Name s₃ x s₄ → Mark ":" s₄ colon s₅ →
+      TermExpr profile s₅ A s₆ → Mark ")" s₆ rp s₇ → Mark "," s₇ comma s₈ →
+      TermExpr profile s₈ b s₉ → Mark "]" s₉ r rest →
+      TermExpr profile ts (.piCode l k x A b r) rest
   | family {ts l s₁ k s₂ lp s₃ x s₄ colon s₅ A s₆ rp s₇ comma s₈ b s₉ r rest} :
       profile = .paths → Mark "[" ts l s₁ → Mark "λ" s₁ k s₂ →
       Mark "(" s₂ lp s₃ → Name s₃ x s₄ → Mark ":" s₄ colon s₅ →
@@ -98,8 +104,9 @@ private def readTerm (profile : Profile) (eof : Nat) : Nat → Reader (TermExpr 
   | fuel + 1, ts => do
     if enabled : profile = .paths ∧ ts.head?.map Token.text = some "[" then
       let l ← readMark eof "[" ts
-      if l.rest.head?.map Token.text == some "λ" then
-        let k ← readMark eof "λ" l.rest
+      let isProduct := l.rest.head?.map Token.text == some "Π"
+      if isProduct || l.rest.head?.map Token.text == some "λ" then
+        let k ← readMark eof (if isProduct then "Π" else "λ") l.rest
         let lp ← readMark eof "(" k.rest
         let x ← readName eof lp.rest
         let colon ← readMark eof ":" x.rest
@@ -108,9 +115,14 @@ private def readTerm (profile : Profile) (eof : Nat) : Nat → Reader (TermExpr 
         let comma ← readMark eof "," rp.rest
         let b ← readTerm profile eof fuel comma.rest
         let r ← readMark eof "]" b.rest
-        return ⟨.family l.value k.value x.value A.value b.value r.value, r.rest,
-          .family enabled.1 l.valid k.valid lp.valid x.valid colon.valid A.valid
-            rp.valid comma.valid b.valid r.valid⟩
+        if product : isProduct then
+          return ⟨.piCode l.value k.value x.value A.value b.value r.value, r.rest,
+            .piCode enabled.1 l.valid (by simpa only [ite_eq_left product] using k.valid)
+              lp.valid x.valid colon.valid A.valid rp.valid comma.valid b.valid r.valid⟩
+        else
+          return ⟨.family l.value k.value x.value A.value b.value r.value, r.rest,
+            .family enabled.1 l.valid (by simpa only [ite_eq_right product] using k.valid)
+              lp.valid x.valid colon.valid A.valid rp.valid comma.valid b.valid r.valid⟩
       else if l.rest.head?.map Token.text == some "J" then
         let k ← readMark eof "J" l.rest
         let A ← readName eof k.rest
