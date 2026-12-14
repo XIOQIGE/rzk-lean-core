@@ -597,3 +597,471 @@ end SlotsFor
 
 end
 end RzkBridge.Direct
+
+/-!
+# Bounded derivations in a shared interpretation
+
+At the replay height the ordinary induction can also use the computed
+interval and pointed charts. They are selected by exact program
+equality. Their entry, application and conversion rules below expose
+the particular syntax read by those charts. They extend actual ordinary
+prefixes from the shared induction.
+-/
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+open RzkBridge.IntervalCoercion RzkBridge.IntervalTelescope
+
+namespace RzkBridge.Direct.Mounted
+
+open PointedDomain
+
+noncomputable section
+
+variable {μ : Cardinal.{0}} (W : World μ PointedSyntax.L)
+
+local notation "Ord" => ordinalComprehension μ
+
+abbrev tower : OrdinalHierarchy μ 3 := W.H
+
+abbrev source := Interval.full (tower W)
+abbrev target := Interval.ends (tower W)
+
+def Input : Prop := W.charts Γz = Interval.program (tower W) Γz
+def Face : Prop := W.charts Interval.onFace = Interval.program (tower W) Interval.onFace
+def Point (C : BisimplicialSet.{0}) : Prop :=
+  W.charts PointedSyntax.Γ = World.pointedProgram (tower W) W.large C PointedSyntax.Γ
+
+abbrev fullRead :=
+  W.model.interpOtherTerm Γz (source W).G (source W).ambient cz
+
+def faceRead {D : BisimplicialSet.{0}} (e : Expr) (g : D ⟶ IntervalCoercionFace.context (tower W)) :
+    Option (D ⟶ (lookupTy (tower W)).display.total) :=
+  (W.model.interpOtherTerm Interval.onFace (target W).G (target W).ambient e).map fun a =>
+    g ≫ ((Ord).pair (IntervalCoercionFace.toTerms (tower W)) (lookupTy (tower W)) a).val
+
+def read {D : BisimplicialSet.{0}} (g : D ⟶ extended (tower W)) :
+    Option (D ⟶ (lookupTy (tower W)).display.total) :=
+  (fullRead W).map fun a =>
+    g ≫ ((Ord).pair (drop (tower W)) (lookupTy (tower W)) a).val
+
+section Prefix
+
+open IntervalObstruction Formation Substitution
+
+/-- Put the ordinary prefix of the four-slot telescope over the
+horizontal interval, and the empty ordinary context over C. -/
+def replay (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (C : BisimplicialSet.{0}) :
+    World μ PointedSyntax.L :=
+  { World.bounded K hμ C with base := fun cubes _ => if cubes = [.interval] then HorizontalEnds.H else C }
+
+abbrev initial : Tel μ := ⟨context (tower W), IntervalObstruction.telescope (tower W)⟩
+
+abbrev intervalBase := Step.form Γ A .zero
+abbrev pointBase := Step.context PointedSyntax.empty
+
+variable (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (C : BisimplicialSet.{0})
+
+theorem oldForm : Derivation (replay K hμ C) intervalBase := by
+  have n : Γ ≠ Γz := by decide
+  have e : Γ ≠ Interval.onFace := by decide
+  have d : Γ ≠ PointedSyntax.Γ := by decide
+  have free : (replay K hμ C).charts Γ = none := by
+    change World.joined K hμ C Γ = none
+    simp [World.joined, Interval.program, World.pointedProgram, Application.program, n, e, d]
+  have t : Telescope (L := L) K Γ.types :=
+    .extend (.extend (.extend .nil (.basic ((PrincipalLevel.univ .zero).universeType
+      PointedSyntax.allowed))) (.basic ((PrincipalLevel.var (i := 0) rfl).universeType zero)))
+        (.basic ((PrincipalLevel.var (i := 1) rfl).universeType zero))
+  exact .form (.context t rfl free) (.basic ((PrincipalLevel.var (i := 2) rfl).universeType zero))
+
+theorem oldPoint : Derivation (replay K hμ C) pointBase := by
+  have a : PointedSyntax.empty ≠ Γz := by decide
+  have b : PointedSyntax.empty ≠ Interval.onFace := by decide
+  have c : PointedSyntax.empty ≠ PointedSyntax.Γ := by decide
+  refine .context .nil rfl ?_
+  change World.joined K hμ C PointedSyntax.empty = none
+  simp [World.joined, Interval.program, World.pointedProgram, Application.program, a, b, c]
+
+private theorem pushEval {γ : TyCtx} {a : Expr} {G : Tel μ} {X : RealizedTable μ μ G.1}
+    (h : Formation.telescope (L := L) W.H W.large HorizontalEnds.H γ = some G)
+    (p : Formation.evaluate (L := L) W.H W.large γ G a = some X) :
+    Formation.telescope (L := L) W.H W.large HorizontalEnds.H ((.id, a) :: γ) =
+      some (push G X) := by
+  rw [Formation.telescope, h, Option.bind_some, p, Option.map_some]
+
+private theorem evalU (G : Tel μ) :
+    Formation.evaluate (L := L) W.H W.large [] G IntervalObstruction.U =
+      some (((tower W).family 0).U G.1) := eval_univ IntervalObstruction.zero
+
+private abbrev G₀ : Tel μ := ⟨HorizontalEnds.H, .base (M := ordinalSplit μ) HorizontalEnds.H⟩
+private abbrev G₁ := push (G₀ (μ := μ)) (universeTy (tower W))
+private abbrev G₂ := push (G₁ W) (firstTy (tower W))
+private abbrev γ₁ : TyCtx := [(.id, IntervalObstruction.U)]
+private abbrev γ₂ : TyCtx := (.id, .var 0) :: γ₁
+
+private def slotU : Slot L (tower W) (G₁ W) 0 .zero :=
+  ⟨zero, IntervalTelescope.genericCode (tower W), congrArg some
+    (Substitution.pack (a := (ordinalComprehension μ).generic (universeTy (tower W)))
+      (((tower W).family 0).stable (dropCode (tower W))) rfl)⟩
+
+private theorem evalA :
+    Formation.evaluate (L := L) W.H W.large γ₁ (G₁ W) (.var 0) = some (firstTy (tower W)) :=
+  (slotU W).eval (Γ := γ₁) rfl
+
+private theorem evalB :
+    Formation.evaluate (L := L) W.H W.large γ₂ (G₂ W) (.var 1) = some (secondTy (tower W)) :=
+  (slotU W).eval_weaken (Γ := γ₁) (A := .var 0) (firstTy (tower W)) rfl
+
+private theorem first :
+    Formation.telescope (L := L) W.H W.large HorizontalEnds.H γ₁ = some (G₁ W) :=
+  pushEval W (γ := []) rfl (evalU W G₀)
+
+private theorem second :
+    Formation.telescope (L := L) W.H W.large HorizontalEnds.H γ₂ = some (G₂ W) :=
+  pushEval W (first W) (evalA W)
+
+theorem prefixEval :
+    Formation.telescope (L := L) W.H W.large HorizontalEnds.H Γ.types = some (initial W) :=
+  pushEval W (second W) (evalB W)
+
+private def slotOld : Slot L (tower W) (initial W) 2 .zero :=
+  ⟨zero, lookupCode (tower W), lookup_A (tower W)⟩
+
+theorem readOld :
+    Formation.evaluate (L := L) W.H W.large Γ.types (initial W) A = some (lookupTy (tower W)) := by
+  have v : UniverseType L Γ.types A .zero := (PrincipalLevel.var (i := 2) rfl).universeType zero
+  rw [basic_eval v]
+  have t := (slotOld W).eval (Γ := Γ.types) rfl
+  exact t.trans (congrArg some (decode_lookup (tower W)))
+
+def PrefixLaw : Prop :=
+  Stable W intervalBase ∧ W.model.Valid intervalBase.raw ∧
+  W.model.interpCtx Γ = some (initial W) ∧
+  W.model.interpType Γ (initial W) A = some (lookupTy (tower W))
+
+theorem prefixLaw (e : Tests.here W Γ = HorizontalEnds.H)
+    (h : W.model.Valid intervalBase.raw) (s : Stable W intervalBase) : PrefixLaw W := by
+  have free : W.charts Γ = none := s.1.2.2.1
+  have m : Tests.evaluated W Γ (Tests.here W Γ) (initial W) := by
+    rw [e]
+    exact prefixEval W
+  refine ⟨s, h, ?_, ?_⟩
+  · change (W.atContext Γ).interpCtx Γ = _
+    rw [World.atContext, free]
+    exact m
+  · change (W.atContext Γ).interpType Γ _ A = _
+    rw [World.atContext, free]
+    exact Restricted.keep (ctx := Γ) (base := W.base) (faces := W.faces) (hints := W.hints)
+      (readOld W)
+
+def PointBaseLaw (B : BisimplicialSet.{0}) : Prop :=
+  Stable W pointBase ∧ W.model.Valid pointBase.raw ∧
+  W.model.interpCtx PointedSyntax.empty = some ⟨B, .base (M := ordinalSplit μ) B⟩
+
+theorem pointLaw {B : BisimplicialSet.{0}} (e : Tests.here W PointedSyntax.empty = B)
+    (h : W.model.Valid pointBase.raw) (s : Stable W pointBase) : PointBaseLaw W B := by
+  refine ⟨s, h, ?_⟩
+  have free : W.charts PointedSyntax.empty = none := s.2.2.1
+  change (W.atContext PointedSyntax.empty).interpCtx PointedSyntax.empty = _
+  rw [World.atContext, free]
+  change Tests.evaluated W PointedSyntax.empty (Tests.here W PointedSyntax.empty) _
+  rw [e]
+  rfl
+
+end Prefix
+
+theorem replay_full {K : OrdinalHierarchy μ 3} {hμ : μ.IsInaccessible} {C : BisimplicialSet.{0}}
+    {q : Judgment} (e : q.context = Γz) :
+    (replay K hμ C).model.Valid q ↔
+      (interpret PointedSyntax.L K (Interval.program K)).Valid q :=
+  World.same_chart (W := replay K hμ C) (ctx := Γz) (World.joined_full K hμ C)
+    (by rw [(Interval.select_full K).found]; rfl) e
+
+theorem replay_pointed {K : OrdinalHierarchy μ 3} {hμ : μ.IsInaccessible} {C : BisimplicialSet.{0}}
+    {q : Judgment} (e : q.context = PointedSyntax.Γ) :
+    (replay K hμ C).model.Valid q ↔ (Pointed.model K hμ C).Valid q :=
+  World.same_chart (W := replay K hμ C) (ctx := PointedSyntax.Γ) (World.joined_pointed K hμ C)
+    (by simp [Application.program]) e
+
+def CastLaw : Prop :=
+  Input W ∧
+  (∀ {D : BisimplicialSet.{0}} (f : D ⟶ extended (tower W)), read W f = test (tower W) cz f) ∧
+  (∀ {D E : BisimplicialSet.{0}} (f : D ⟶ extended (tower W)) (g : E ⟶ D),
+    read W (g ≫ f) = (read W f).map (g ≫ ·)) ∧
+  ∀ {D : BisimplicialSet.{0}} (σ : D ⟶ IntervalTelescope.context (tower W))
+    (v : EvaluateRestriction.Element (tower W) (IntervalBoundary.recOr (tower W)) σ),
+    read W ((Ord).pair σ (table (tower W)) (v.transport (EvaluateRestriction.decode_test (tower W) _ σ))).val =
+      some (EvaluateRestriction.forgetTerm (tower W) _ σ v).val
+
+def BoundaryLaw : Prop :=
+  CastLaw W ∧ Face W ∧
+  (∀ {D : BisimplicialSet.{0}} (f : D ⟶ extended (tower W)) (p : D ⟶ IntervalBoundary.face (tower W)),
+    f ≫ drop (tower W) = p ≫ IntervalBoundary.inc (tower W) → read W f = weakTest (tower W) bz p) ∧
+  ∀ {D : BisimplicialSet.{0}} (g : D ⟶ IntervalCoercionFace.context (tower W)),
+    faceRead W bz g = faceRead W cz g ∧
+    faceRead W cz g = read W (g ≫ IntervalCoercionFace.forget (tower W))
+
+variable {W}
+
+theorem Input.castLaw (h : Input W) : CastLaw W := by
+  have live : (Interval.program (tower W) Γz).isSome := by
+    rw [(Interval.select_full (tower W)).found]
+    rfl
+  have e : fullRead W = some (weakenedSection (tower W)) := by
+    unfold fullRead
+    rw [World.term_at h live]
+    have a := (Interval.select_full (tower W)).term (L := PointedSyntax.L)
+      (G := (source W).G) (H := (tower W)) (source W).ambient cz
+    have b := ((source W).ops_term _ _).trans (source W).term_cz_pull
+    have p := (Ord).reindex_id (weakenedSection (tower W))
+    exact (a.trans b).trans (congrArg some p)
+  have eq {D : BisimplicialSet.{0}} (f : D ⟶ extended (tower W)) :
+      read W f = test (tower W) cz f := by
+    rw [read, e, Option.map_some]
+    exact (test_typed (tower W) f).symm
+  refine ⟨h, fun f => eq f, ?_, ?_⟩
+  · intro D E f g
+    rw [eq, eq]
+    exact natural _ _ _ _
+  · intro D σ v
+    rw [eq]
+    exact substitute _ _ _
+
+private theorem faceTerm (p : Face W) (e : Expr) :
+    W.model.interpOtherTerm Interval.onFace (target W).G (target W).ambient e =
+      (target W).term (target W).ambient e := by
+  have live : (Interval.program (tower W) Interval.onFace).isSome := by
+    rw [(Interval.select_face (tower W)).found]
+    rfl
+  exact (World.term_at (W := W) (P := Interval.program (tower W)) (ctx := Interval.onFace)
+    (G := (target W).G) (X := (target W).ambient) (a := e) p live).trans
+    (((Interval.select_face (tower W)).term (L := PointedSyntax.L) (G := (target W).G)
+      (H := W.H) (target W).ambient e).trans ((target W).ops_term _ _))
+
+theorem CastLaw.onFace (h : CastLaw W) (p : Face W) : BoundaryLaw W := by
+  refine ⟨h, p, ?_, ?_⟩
+  · intro D f a w
+    exact (h.2.1 f).trans (boundary_test _ _ _ w)
+  intro D g
+  have c : W.model.interpOtherTerm Interval.onFace (target W).G (target W).ambient cz =
+      some (IntervalCoercionFace.coerced (tower W)) :=
+    (faceTerm p cz).trans (target W).term_cz_pull
+  have b := (faceTerm p bz).trans (Interval.glue_bz (tower W))
+  have common := c.trans (congrArg some (IntervalCoercionFace.coercion_boundary (tower W)))
+  let run := Option.map (fun a : Section (ordinalSplit μ) (target W).ambient =>
+    g ≫ ((Ord).pair (IntervalCoercionFace.toTerms (tower W)) (lookupTy (tower W)) a).val)
+  refine ⟨congrArg run (b.trans common.symm), ?_⟩
+  exact (congrArg run c).trans
+    (((IntervalCoercionFace.test_coerced (tower W) g).symm).trans (h.2.1 _).symm)
+
+section PointedTests
+
+open PointedSyntax
+
+variable (W) (C : BisimplicialSet.{0})
+
+abbrev domain := X (tower W) W.large C
+abbrev motive := Y (tower W) W.large C
+abbrev answer := PointedDomain.body (tower W) W.large C
+abbrev localTel := Pointed.telescope (tower W) W.large C
+
+def ApplicationLaw : Prop :=
+  Point W C ∧
+  W.model.interpType PointedSyntax.Γ (localTel W C) B = some (motive W C) ∧
+  W.model.interpOtherTerm PointedSyntax.Γ (localTel W C) (motive W C) applied =
+    some (answer W C) ∧
+  (∀ {c : (tower W).Code C 0} (v : Section (ordinalSplit μ) ((tower W).decode 0 c)),
+    ((Ord).reindex (PointedDomain.argument (tower W) W.large c v).val
+      (answer W C)).transport (motive_argument (tower W) W.large c v) = v) ∧
+  ∀ {D E : BisimplicialSet.{0}} (σ : D ⟶ C)
+    (a : Section (ordinalSplit μ) ((domain W C).reindex σ)) (g : E ⟶ D),
+    let v := ((Ord).reindex g a).transport ((domain W C).reindex_comp σ g).symm
+    let Y := motive W C
+    let X := domain W C
+    let b := answer W C
+    ∃ e : (Application.result X Y σ a).reindex g = Application.result X Y (g ≫ σ) v,
+      ((Ord).reindex g ((ordinalDependentProducts W.large).apply
+        (Application.lam X Y W.large b σ) a)).transport e = Application.output X Y (g ≫ σ) v b
+
+variable {W C}
+
+theorem Point.law (p : Point W C) : ApplicationLaw W C := by
+  have live : (World.pointedProgram (tower W) W.large C PointedSyntax.Γ).isSome := by
+    simp [World.pointedProgram, Application.program]
+  refine ⟨p, ?_, ?_, ?_, ?_⟩
+  · exact (World.type_at (W := W) (ctx := PointedSyntax.Γ) (G := localTel W C)
+      (a := B) (P := World.pointedProgram (tower W) W.large C) p live).trans
+        (Pointed.motive (tower W) W.large C)
+  · exact (World.term_at (W := W) (ctx := PointedSyntax.Γ) (G := localTel W C)
+      (X := motive W C) (a := applied) (P := World.pointedProgram (tower W) W.large C) p live).trans
+        (Pointed.evaluate (tower W) W.large C)
+  · exact fun v => body_argument _ _ _ v
+  · intro D E σ a g
+    refine ⟨Application.result_natural _ _ σ a g, ?_⟩
+    rw [Application.beta]
+    exact Application.output_natural _ _ _ _ _ _
+
+end PointedTests
+
+/-- Bounded instances add the chart-specific syntax whose evaluators
+use the four-slot interval and the projected pointed family. -/
+inductive Case where
+  | shared (s : Step)
+  | ambient | variableZ | forget | coerce | prescription | boundary
+  | argument (C : BisimplicialSet.{0})
+  | lam (C : BisimplicialSet.{0})
+  | app (C : BisimplicialSet.{0})
+  | beta (C : BisimplicialSet.{0})
+
+def Case.raw : Case → Judgment
+  | .shared s => s.raw
+  | .ambient => .isType Γz Az .zero
+  | .variableZ => .hasType Γz z Tz
+  | .forget => .subType Γz Tz Az (.lam Tz (.var 0))
+  | .coerce => .hasType Γz cz Az
+  | .prescription => .hasType Interval.onFace bz Az
+  | .boundary => .convTerm Interval.onFace cz bz Az
+  | .argument _ => .hasType PointedSyntax.Γ PointedSyntax.z PointedSyntax.A
+  | .lam _ => .hasType PointedSyntax.Γ PointedSyntax.f (.pi PointedSyntax.A PointedSyntax.B)
+  | .app _ => .hasType PointedSyntax.Γ PointedSyntax.applied PointedSyntax.B
+  | .beta _ => .convTerm PointedSyntax.Γ PointedSyntax.applied PointedSyntax.d PointedSyntax.B
+
+variable (W)
+
+inductive Proof : Case → Prop where
+  | shared {s : Step} : Derivation W s → Proof (.shared s)
+  | ambient : Input W → Tests.here W IntervalObstruction.Γ = HorizontalEnds.H →
+      Proof (.shared intervalBase) → Proof .ambient
+  | variableZ : Proof .ambient → Proof .variableZ
+  | prescription : Proof .ambient → Face W → Proof .prescription
+  | forget : Proof .ambient → Proof .prescription → Proof .forget
+  | coerce : Proof .forget → Proof .ambient → Proof .variableZ → Proof .coerce
+  | boundary : Proof .ambient → Proof .variableZ → Proof .coerce → Proof .prescription →
+      Proof .boundary
+  | argument {C : BisimplicialSet.{0}} : Point W C → Tests.here W PointedSyntax.empty = C →
+      Proof (.shared pointBase) → Proof (.argument C)
+  | lam {C : BisimplicialSet.{0}} : Proof (.argument C) → Proof (.lam C)
+  | app {C : BisimplicialSet.{0}} : Proof (.lam C) → Proof (.argument C) → Proof (.app C)
+  | beta {C : BisimplicialSet.{0}} : Proof (.app C) → Proof (.argument C) → Proof (.beta C)
+
+def FrameLaw : Prop :=
+  Input W ∧ ∀ F : Interval.Frame (tower W),
+    F.type Az = some F.ambient ∧ F.type Tz = some F.restricted ∧
+    F.G.2.lookup (Ord) 0 = some ⟨F.restricted, F.variableZ⟩ ∧
+    F.hom F.restricted F.ambient (.lam Tz (.var 0)) = some F.forget ∧
+    F.term F.ambient cz = some ((Ord).reindex F.f (weakenedSection (tower W)))
+
+def Action : Case → Prop
+  | .shared s => Stable W s
+  | .ambient | .variableZ | .forget => FrameLaw W ∧ PrefixLaw W
+  | .coerce => CastLaw W ∧ PrefixLaw W
+  | .prescription | .boundary => BoundaryLaw W ∧ PrefixLaw W
+  | .lam C | .argument C | .app C | .beta C =>
+    ApplicationLaw W C ∧ PointBaseLaw W C
+
+variable {W} {j : Judgment} {C : BisimplicialSet.{0}}
+
+theorem Input.frame (p : Input W) : FrameLaw W :=
+  ⟨p, fun F => ⟨F.ambient_type, F.restricted_type, F.lookup, F.hom_forget, F.term_cz_pull⟩⟩
+
+private theorem atSource (p : Input W) (e : j.context = Γz)
+    (h : (interpret PointedSyntax.L (tower W) (Interval.program (tower W))).Valid j) :
+    W.model.Valid j :=
+  (World.same_chart (W := W) (ctx := Γz) (P := Interval.program (tower W)) p
+    (by rw [(Interval.select_full (tower W)).found]; rfl) e).mpr h
+
+private theorem atTarget (p : Face W) (e : j.context = Interval.onFace)
+    (h : (interpret PointedSyntax.L (tower W) (Interval.program (tower W))).Valid j) :
+    W.model.Valid j :=
+  (World.same_chart (W := W) (ctx := Interval.onFace) (P := Interval.program (tower W)) p
+    (by rw [(Interval.select_face (tower W)).found]; rfl) e).mpr h
+
+private theorem atPoint (p : Point W C) (e : j.context = PointedSyntax.Γ)
+    (h : (Pointed.model (tower W) W.large C).Valid j) : W.model.Valid j :=
+  (World.same_chart (W := W) (ctx := PointedSyntax.Γ)
+    (P := World.pointedProgram (tower W) W.large C) p
+    (by simp [World.pointedProgram, Application.program]) e).mpr h
+
+theorem sound {s : Case} (d : Proof W s) :
+    Derivable PointedSyntax.L s.raw ∧ W.model.Valid s.raw ∧ Action W s := by
+  induction d with
+  | shared d => exact d.sound
+  | ambient p e _ ih =>
+    have d : Derivable PointedSyntax.L (.isType IntervalObstruction.Γ IntervalObstruction.A .zero) :=
+      ih.1
+    exact ⟨d.weakenTerm IntervalObstruction.formed rfl,
+      atSource p rfl ((source W).ambient_formation (Interval.select_full _)),
+      p.frame, prefixLaw W e ih.2.1 ih.2.2⟩
+  | variableZ _ ia =>
+    have p : Input W := ia.2.2.1.1
+    exact ⟨zd, atSource p rfl ((source W).variable_valid (Interval.select_full _)), ia.2.2⟩
+  | prescription _ q ia =>
+    have p : Input W := ia.2.2.1.1
+    exact ⟨bzd, atTarget q rfl (Interval.prescribed _), p.castLaw.onFace q, ia.2.2.2⟩
+  | forget _ _ ia ib =>
+    obtain ⟨a, _, t⟩ := ia
+    exact ⟨.restrictForget (.restrictForm a ib.1),
+      atSource t.1.1 rfl ((source W).subtype (Interval.select_full _)), t⟩
+  | coerce _ _ _ ih ia iz =>
+    have p : Input W := ih.2.2.1.1
+    exact ⟨.coerceApp ih.1 ia.1 iz.1, atSource p rfl ((source W).typed (Interval.select_full _)),
+      p.castLaw, ih.2.2.2⟩
+  | boundary _ _ _ _ ia iz ic ip =>
+    have p : Face W := ip.2.2.1.2.1
+    have c : CastLaw W := ic.2.2.1
+    have a : Derivable PointedSyntax.L (.isType Γz Az .zero) := ia.1
+    have b : Derivable PointedSyntax.L (.hasType Interval.onFace bz Az) := ip.1
+    have z' : Derivable PointedSyntax.L (.hasType Γz z Tz) := iz.1
+    exact ⟨.restrictBoundary (a.assumeFace (φ := IntervalObstruction.face) rfl)
+      (b.assumeFace (φ := IntervalObstruction.face) rfl)
+      (z'.assumeFace (φ := IntervalObstruction.face) rfl) (.assume (List.mem_cons_self ..)),
+      atTarget p rfl (Interval.boundary _), c.onFace p, ic.2.2.2⟩
+  | @argument C p e _ ih =>
+    exact ⟨PointedSyntax.point ih.1, atPoint p rfl (Pointed.variable_valid _ _ C),
+      p.law, pointLaw W e ih.2.1 ih.2.2⟩
+  | @lam C _ ih =>
+    have q : ApplicationLaw W C := ih.2.2.1
+    have c : CheckedContext PointedSyntax.L PointedSyntax.empty :=
+      ((show PointBaseLaw W C from ih.2.2.2).1.1).checked rfl ih.2.2.2.1.2.1
+    exact ⟨PointedSyntax.lam (PointedSyntax.extend c),
+      atPoint q.1 rfl (Pointed.abstraction_valid _ _ C), ih.2.2⟩
+  | @app C _ _ f a =>
+    have q : ApplicationLaw W C := a.2.2.1
+    exact ⟨.piApp (A := PointedSyntax.A) (B := PointedSyntax.B) f.1 a.1,
+      atPoint q.1 rfl (Pointed.pair_valid _ _ C).1.2, a.2.2⟩
+  | @beta C _ _ ih arg =>
+    have q : ApplicationLaw W C := ih.2.2.1
+    have c : CheckedContext PointedSyntax.L PointedSyntax.empty :=
+      ((show PointBaseLaw W C from ih.2.2.2).1.1).checked rfl ih.2.2.2.1.2.1
+    have h := PointedSyntax.extend c
+    exact ⟨.piBeta (A := PointedSyntax.A) (B := PointedSyntax.B) (body := PointedSyntax.d)
+      (PointedSyntax.domain h) (PointedSyntax.family h) (PointedSyntax.second h) arg.1 rfl,
+      atPoint q.1 rfl (Pointed.pair_valid _ _ C).2.2, ih.2.2⟩
+
+section Instances
+
+variable (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (B : BisimplicialSet.{0})
+
+local notation "J" => replay K hμ B
+
+theorem interval : Proof (J) .coerce ∧ Proof (J) .boundary := by
+  have p : Input (J) := World.joined_full K hμ B
+  have q : Face (J) := World.joined_face K hμ B
+  have a := Proof.ambient p rfl (.shared (oldForm K hμ B))
+  have b := Proof.prescription a q
+  have z' := Proof.variableZ a
+  have d := Proof.coerce (.forget a b) a z'
+  exact ⟨d, .boundary a z' d b⟩
+
+theorem pointed : Proof (J) (.app B) ∧ Proof (J) (.beta B) := by
+  have p : Point (J) B := World.joined_pointed K hμ B
+  have a := Proof.argument p rfl (.shared (oldPoint K hμ B))
+  have d := Proof.app (.lam a) a
+  exact ⟨d, .beta d a⟩
+
+end Instances
+
+end
+end RzkBridge.Direct.Mounted
