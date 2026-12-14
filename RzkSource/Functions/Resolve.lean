@@ -26,6 +26,10 @@ private def resolveTerm (names : List String) (term : Term) :
 private def resolveType (level : String) (names : List String) (ty : Ty) :
     Except Diagnostic {e // TypeAt level names ty e} :=
   match ty with
+  | .app _ fn arg _ => do
+    let F ← resolveTerm names fn
+    let X ← resolveTerm names arg
+    return ⟨.app F.val X.val, .app F.property X.property⟩
   | .ref token => do
     let i ← lookup names token
     return ⟨.var i.val, .var i.property⟩
@@ -68,9 +72,18 @@ def resolve (d : Definition) : Except Diagnostic {c // Resolved d c} := do
     return ⟨⟨ty.val, tm.val⟩, arity, ty.property, tm.property⟩
   else throw ⟨d.bodySpan.start, "λ telescope must have the same arity as the Π telescope"⟩
 
+-- The head of every local application is a bound variable.
+private theorem noClosedTerm {t e} (h : TermAt [] t e) : False := by
+  induction h with
+  | var found => cases found
+  | app _ _ ih _ => exact ih
+
 private theorem TypeAt.first_level {level : String} {ty : Ty} {e : Expr} {l ls}
     (res : TypeAt level [] ty e) (inv : Forms [] e l ls) : .succ (.var 0) ∈ ls := by
   induction ty generalizing e l ls with
+  | app _ _ _ _ =>
+    cases res with
+    | app fn _ => exact (noClosedTerm fn).elim
   | ref name =>
     cases res with
     | var found => cases found

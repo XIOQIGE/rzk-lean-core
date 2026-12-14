@@ -1,0 +1,2 @@
+def member [i] : Π (A:U i)(x:A)(C:Π(z:A),U i)(d:(C x)), (C x) :=
+  λ (A:U i)(x:A)(C:Π(z:A),U i)(d:(C x)), d

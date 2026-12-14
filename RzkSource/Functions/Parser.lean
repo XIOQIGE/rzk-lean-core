@@ -20,6 +20,9 @@ inductive TermExpr : Rule Term where
       Mark ")" s₃ r rest → TermExpr ts (.app l fn arg r) rest
 
 inductive TypeExpr (profile : Profile) : Rule Ty where
+  | app {ts l s₁ fn s₂ arg s₃ r rest} :
+      profile = .paths → Mark "(" ts l s₁ → TermExpr s₁ fn s₂ → TermExpr s₂ arg s₃ →
+      Mark ")" s₃ r rest → TypeExpr profile ts (.app l fn arg r) rest
   | ref {ts name rest} : Name ts name rest → TypeExpr profile ts (.ref name) rest
   | univ {ts u mid level rest} : Mark "U" ts u mid → Name mid level rest →
       TypeExpr profile ts (.univ u level) rest
@@ -98,6 +101,13 @@ private def readType (profile : Profile) (eof : Nat) : Nat → Reader (TypeExpr 
       let r ← readMark eof "]" y.rest
       return ⟨.id l.value k.value a.value x.value y.value r.value, r.rest,
         .id enabled.1 l.valid k.valid a.valid x.valid y.valid r.valid⟩
+    else if enabled : profile = .paths ∧ ts.head?.map Token.text = some "(" then
+      let l ← readMark eof "(" ts
+      let fn ← readTerm eof fuel l.rest
+      let arg ← readTerm eof fuel fn.rest
+      let r ← readMark eof ")" arg.rest
+      return ⟨.app l.value fn.value arg.value r.value, r.rest,
+        .app enabled.1 l.valid fn.valid arg.valid r.valid⟩
     else if ts.head?.map Token.text == some "Π" then
       let k ← readMark eof "Π" ts
       let l ← readMark eof "(" k.rest

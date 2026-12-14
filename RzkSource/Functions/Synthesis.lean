@@ -78,6 +78,15 @@ def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
 private def form (s : Scope) (ds : Allowed m s.context) (ty : Ty) (e : Expr) :
     Except Diagnostic (Domain m s.types e) :=
   match ty, e with
+  | .app left fn arg right, .app f x => do
+    if m = .paths then
+      let app ← inferLocal s ds (.app left fn arg right) (.app f x)
+      match h : app.type with
+      | .univ l =>
+        return ⟨l, [l], core (.decode (.app f x) l) [app.proof],
+          .app (h ▸ app.typed), .decode app.direct⟩
+      | _ => throw ⟨left.span.start, "type formation: application does not have a universe type"⟩
+    else throw ⟨left.span.start, "applied types require the paths profile"⟩
   | .univ .., .univ l => do
     return ⟨.succ l, [.succ l], core (.universe l) [s.context], .univ, .univ ds⟩
   | .ref t, .var n => do

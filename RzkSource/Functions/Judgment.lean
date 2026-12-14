@@ -5,8 +5,8 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. Only G0.3 admits the
-bracketed identity formation rule in the grammar.
+imports. Both profiles allow nested products. The paths profile (G0.4) also
+admits bracketed identities and decodes local applications in type position.
 -/
 
 namespace RzkSource.Functions
@@ -27,6 +27,7 @@ def Term.span : Term → Span
   | .app l _ _ r => ⟨l.span.start, r.span.stop⟩
 
 inductive Ty where
+  | app (left : Token) (fn arg : Term) (right : Token)
   | ref (name : Token)
   | univ (keyword level : Token)
   | pi (keyword name : Token) (domain family : Ty)
@@ -34,6 +35,7 @@ inductive Ty where
   deriving Repr, DecidableEq
 
 def Ty.span : Ty → Span
+  | .app l _ _ r => ⟨l.span.start, r.span.stop⟩
   | .ref x => x.span
   | .univ u l => ⟨u.span.start, l.span.stop⟩
   | .pi k _ _ B => ⟨k.span.start, B.span.stop⟩
@@ -64,6 +66,8 @@ inductive TermAt (Γ : List String) : Term → Expr → Prop where
 /-- Resolve the family in the extended context. The name in a nested
 product is local to that family. -/
 inductive TypeAt (l : String) : List String → Ty → Expr → Prop where
+  | app {Γ left right f x F X} : TermAt Γ f F → TermAt Γ x X →
+      TypeAt l Γ (.app left f x right) (.app F X)
   | var {Γ x i} : Γ[i]? = some x.text → TypeAt l Γ (.ref x) (.var i)
   | univ {Γ u x} : x.text = l → TypeAt l Γ (.univ u x) (.univ (.var 0))
   | pi {Γ k x a b A B} : x.text ∉ Γ → TypeAt l Γ a A → TypeAt l (x.text :: Γ) b B →
@@ -90,9 +94,28 @@ inductive Has : List Expr → Expr → Expr → Prop where
   | app {Γ f x A B} : Has Γ f (.pi A B) → Has Γ x A →
       Has Γ (.app f x) (B.substTerm [] (.single x))
 
+/-- No expected result can change an earlier application's domain. -/
+theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
+  induction a generalizing B with
+  | var ha =>
+    cases b with
+    | var hb =>
+      rw [ha] at hb
+      cases Option.some.inj hb
+      rfl
+  | lam _ ih =>
+    cases b with
+    | lam body => rw [ih body]
+  | app _ _ ih _ =>
+    cases b with
+    | app fn _ =>
+      obtain ⟨_, e⟩ := Expr.pi.inj (ih fn)
+      rw [e]
+
 /-- The domain inventory precedes the maximum and the principal output.
 For atomic domains this agrees with the G0.1 telescope order. -/
 inductive Forms : List Expr → Expr → Level → List Level → Prop where
+  | app {Γ f x l} : Has Γ (.app f x) (.univ l) → Forms Γ (.app f x) l [l]
   | univ {Γ l} : Forms Γ (.univ l) (.succ l) [.succ l]
   | var {Γ n l} : Γ[n]? = some (.univ l) → Forms Γ (.var n) l [l]
   | pi {Γ A B l k ls ks} : Forms Γ A l ls → Forms (A :: Γ) B k ks →
@@ -101,10 +124,26 @@ inductive Forms : List Expr → Expr → Level → List Level → Prop where
   | id {Γ A x y l ls} : Forms Γ A l ls → Has Γ x A → Has Γ y A →
       Forms Γ (.id A x y) l (ls ++ [l])
 
+/-- The entire applied term must synthesize the universe used to
+decode it. A partially applied function is insufficient. -/
+theorem Forms.app_iff {Γ f x l ls} :
+    Forms Γ (.app f x) l ls ↔ Has Γ (.app f x) (.univ l) ∧ ls = [l] := by
+  constructor
+  · intro h
+    cases h with
+    | app h => exact ⟨h, rfl⟩
+  · rintro ⟨h, rfl⟩
+    exact .app h
+
 /-- The raw type fixes the structural output and the whole inventory. -/
 theorem Forms.unique {Γ A l k ls ks} (a : Forms Γ A l ls) (b : Forms Γ A k ks) :
     l = k ∧ ls = ks := by
   induction a generalizing k ks with
+  | app ha =>
+    cases b with
+    | app hb =>
+      cases Expr.univ.inj (ha.unique hb)
+      exact ⟨rfl, rfl⟩
   | univ => cases b; exact ⟨rfl, rfl⟩
   | var ha =>
     cases b with
@@ -123,23 +162,5 @@ theorem Forms.unique {Γ A l k ls ks} (a : Forms Γ A l ls) (b : Forms Γ A k ks
     | id h _ _ =>
       obtain ⟨rfl, rfl⟩ := ih h
       exact ⟨rfl, rfl⟩
-
-/-- No expected result can change an earlier application's domain. -/
-theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
-  induction a generalizing B with
-  | var ha =>
-    cases b with
-    | var hb =>
-      rw [ha] at hb
-      cases Option.some.inj hb
-      rfl
-  | lam _ ih =>
-    cases b with
-    | lam body => rw [ih body]
-  | app _ _ ih _ =>
-    cases b with
-    | app fn _ =>
-      obtain ⟨_, e⟩ := Expr.pi.inj (ih fn)
-      rw [e]
 
 end RzkSource.Functions
