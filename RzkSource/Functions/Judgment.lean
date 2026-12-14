@@ -5,8 +5,8 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. The paths profile (G0.6) also
-admits identity formation, local family decoding, reflexivity and
+imports. Both profiles allow nested products. The paths profile (G0.7) also
+admits identity formation and encoding, local family decoding, reflexivity and
 based elimination with a named local carrier and motive.
 -/
 
@@ -21,6 +21,7 @@ inductive Profile where
 inductive Term where
   | based (left keyword carrier : Token) (start : Term) (motive : Token)
       (method endpoint path : Term) (right : Token)
+  | idCode (left keyword carrier : Token) (x y : Term) (right : Token)
   | refl (left keyword : Token) (point : Term) (right : Token)
   | ref (name : Token)
   | app (left : Token) (fn arg : Term) (right : Token)
@@ -28,6 +29,7 @@ inductive Term where
 
 def Term.span : Term → Span
   | .based l _ _ _ _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
+  | .idCode l _ _ _ _ r => ⟨l.span.start, r.span.stop⟩
   | .refl l _ _ r => ⟨l.span.start, r.span.stop⟩
   | .ref x => x.span
   | .app l _ _ r => ⟨l.span.start, r.span.stop⟩
@@ -75,6 +77,8 @@ inductive TermAt (Γ : List String) : Term → Expr → Prop where
       Γ[n]? = some A.text → TermAt Γ a X → Γ[c]? = some C.text →
       TermAt Γ d D → TermAt Γ y Y → TermAt Γ p P →
       TermAt Γ (.based l k A a C d y p r) (.idElim (.var n) X (openMotive c) D Y P)
+  | idCode {l k A x y r n X Y} : Γ[n]? = some A.text → TermAt Γ x X → TermAt Γ y Y →
+      TermAt Γ (.idCode l k A x y r) (.id (.var n) X Y)
   | refl {l k x r X} : TermAt Γ x X → TermAt Γ (.refl l k x r) (.refl X)
   | var {x i} : Γ[i]? = some x.text → TermAt Γ (.ref x) (.var i)
   | app {l r f x F X} : TermAt Γ f F → TermAt Γ x X → TermAt Γ (.app l f x r) (.app F X)
@@ -115,6 +119,8 @@ inductive Has : List Expr → Expr → Expr → Prop where
       Has Γ d (.app (.app (.var c) a) (.refl a)) →
       Has Γ y (.var n) → Has Γ p (.id (.var n) a y) →
       Has Γ (.idElim (.var n) a (openMotive c) d y p) (.app (.app (.var c) y) p)
+  | idCode {Γ n l x y} : Γ[n]? = some (.univ l) → Has Γ x (.var n) → Has Γ y (.var n) →
+      Has Γ (.id (.var n) x y) (.univ l)
   | refl {Γ x n l} : Has Γ x (.var n) → Γ[n]? = some (.univ l) →
       Has Γ (.refl x) (.id (.var n) x x)
 
@@ -128,6 +134,12 @@ theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
       cases Option.some.inj hb
       rfl
   | based => cases b; rfl
+  | idCode found _ _ _ _ =>
+    cases b with
+    | idCode other _ _ =>
+      rw [found] at other
+      cases Option.some.inj other
+      rfl
   | refl _ _ ih =>
     cases b with
     | refl point _ => rw [ih point]
@@ -139,6 +151,18 @@ theorem Has.unique {Γ e A B} (a : Has Γ e A) (b : Has Γ e B) : A = B := by
     | app fn _ =>
       obtain ⟨_, e⟩ := Expr.pi.inj (ih fn)
       rw [e]
+
+/-- A local identity code has exactly the universe of its carrier.
+Both endpoints must inhabit that same carrier before encoding. -/
+theorem Has.idCode_iff {Γ n x y T} :
+    Has Γ (.id (.var n) x y) T ↔
+      ∃ l, Γ[n]? = some (.univ l) ∧ Has Γ x (.var n) ∧ Has Γ y (.var n) ∧ T = .univ l := by
+  constructor
+  · intro h
+    cases h with
+    | idCode A a b => exact ⟨_, A, a, b, rfl⟩
+  · rintro ⟨_, A, a, b, rfl⟩
+    exact .idCode A a b
 
 /-- The kernel instantiates the very same open family for the method
 and for the conclusion. -/
