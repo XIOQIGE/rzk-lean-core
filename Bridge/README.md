@@ -932,3 +932,36 @@ from `Bridge` for the actual pulled-back colors. The next comparison
 for [#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703)
 is the selected restriction and its forgetting map under this change
 of base. General syntactic interpretation and model validity remain open.
+
+## The selected restriction and forgetting
+
+[IntervalRestriction](RzkBridge/IntervalRestriction.lean) names the
+restriction of the decoded variable type to the glued prescription over
+the telescope. Smallness follows from the generic code. The horizontal
+face supplies relative Reedy closure. Eliminating the lookup table
+equality and the boundary equality reduces substitution to the chosen
+restriction and forgetting laws.
+
+At index zero of the height-three hierarchy, `name_assign` identifies
+the substituted code with the code in `DecodedInterval`. The theorem
+`compare_forget` computes the forgetful map on any section over the
+assignment. In particular, `diagonal_value` recovers the given color.
+The substituted type has a section iff the two colors agree. A global
+section on the telescope would specialize to the mixed assignment, so
+`no_section` rules it out. Run
+`lake env lean -DwarningAsError=true tests/IntervalRestriction.lean`
+in `Bridge` for the standard stack, including rejection of the ambient
+code as a substitute for the mixed restriction.
+
+This is the selected geometric interpretation of the example in
+[#1402](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1402).
+[Riehl–Shulman v5 A.9–10](https://arxiv.org/pdf/1705.07442v5#page=69)
+describe gluing and extensions along a fresh shape variable. Here the
+interval already belongs to the context. For
+[#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703)
+the next comparison is between the type of the actual bounded expression
+under the proposed valuation and this selected table. Any identification
+taking a section supplied by unrestricted trace realization to a global
+section here is impossible. This leaves the conditional soundness theorem
+intact. General evaluation coherence and concrete bounded validity remain
+open.
