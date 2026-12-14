@@ -55,3 +55,4 @@ import RzkBridge.IntervalBoundary
 import RzkBridge.IntervalRestriction
 import RzkBridge.IntervalObstruction
 import RzkBridge.IntervalRecOr
+import RzkBridge.EvaluateRestriction

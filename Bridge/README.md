@@ -1023,3 +1023,31 @@ from `Bridge`. Unsupported indices, guards and term forms return
 is to evaluate the enclosing raw restriction, including substitution
 of its code and the forgetful action on sections. General coherent
 evaluation, concrete model validity and transfer remain open.
+
+## Evaluating the free-standing restriction
+
+[EvaluateRestriction](RzkBridge/EvaluateRestriction.lean) reads the
+universe variable from the interpreted telescope and checks that it
+decodes to the common type of the two branches. For the specified face,
+the result of the raw recursor supplies the prescription. The selected
+restriction constructor gives the level-zero name. The equations
+`evaluate_T`, `natural` and `evaluate_decode` compute this code and
+its decoding under arbitrary tests. In particular the two-point
+assignment produces exactly the code in `DecodedInterval`.
+
+A term on a test is a section of that decoded result. Pair it with
+the test and apply the actual selected forgetful map. The equation
+`forget_natural` identifies its pullback with forgetting after a
+further change of test. Whenever the composite reaches the face,
+`original_boundary` computes the result by evaluation of the raw
+boundary. The generic section over the projection supplies a witness
+without requiring a global section. The tests pull it back to the
+face and recover the entire prescribed value.
+
+Run `lake env lean -DwarningAsError=true tests/EvaluateRestriction.lean`
+from `Bridge`. This partial interpretation supports the stated variable,
+face and recursor fragment. It adds no certificate acceptance. The
+next comparison for [#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703)
+is the raw coercion of the newest variable in the extended telescope
+and its boundary conversion with the weakened recursor. The general
+induction and concrete model remain open.
