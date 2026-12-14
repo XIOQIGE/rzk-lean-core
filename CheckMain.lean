@@ -35,7 +35,7 @@ private def checkProject (paths : Bool) (path : System.FilePath) (bytes : ByteAr
       | .ok r =>
         let d := r.sources.client.localFile.decl
         let used := s!"{modules.base}.{r.sources.base.decl.name.text}"
-        return ← report path s!"{d.name.text} using {used}" d.level.text value height "G0.15"
+        return ← report path s!"{d.name.text} using {used}" d.level.text value height "G0.16"
     match RzkSource.Project.check input value height with
     | .error e => badInput (dir / e.path) e.diagnostic
     | .ok r =>
@@ -62,7 +62,7 @@ private def checkPath (path : System.FilePath) (mode : Mode) (value height : Nat
       | .ok r =>
         let version := match profile with
           | .functions => "G0.2"
-          | .paths => "G0.15"
+          | .paths => "G0.16"
         report path r.decl.name.text r.decl.level.text value height version
   catch e =>
     IO.eprintln s!"{path}: I/O error: {e}"

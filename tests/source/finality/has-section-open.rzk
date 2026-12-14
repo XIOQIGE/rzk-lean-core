@@ -1,0 +1,10 @@
+def hasSectionOpen [i] :
+  Π (A:U i)(B:U i)(f:Π(x:A),B)
+    (comp:Π(X:U i),Π(Y:U i),Π(Z:U i),Π(g:Π(y:Y),Z),Π(h:Π(x:X),Y),Π(z:X),Z)
+    (homotopy:Π(X:U i),Π(Y:U i),Π(g:Π(x:X),Y),Π(h:Π(x:X),Y),U i)
+    (identity:Π(X:U i),Π(x:X),X), U i
+  := λ (A:U i)(B:U i)(f:Π(x:A),B)
+    (comp:Π(X:U i),Π(Y:U i),Π(Z:U i),Π(g:Π(y:Y),Z),Π(h:Π(x:X),Y),Π(z:X),Z)
+    (homotopy:Π(X:U i),Π(Y:U i),Π(g:Π(x:X),Y),Π(h:Π(x:X),Y),U i)
+    (identity:Π(X:U i),Π(x:X),X),
+    [Σ (s:[Π (y:B), A]), ((((homotopy B) B) (((((comp B) A) B) f) s)) (identity B))]

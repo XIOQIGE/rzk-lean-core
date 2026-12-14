@@ -1,0 +1,10 @@
+def hasRetractionOpen [i] :
+  Π (A:U i)(B:U i)(f:Π(x:A),B)
+    (comp:Π(X:U i),Π(Y:U i),Π(Z:U i),Π(g:Π(y:Y),Z),Π(h:Π(x:X),Y),Π(z:X),Z)
+    (homotopy:Π(X:U i),Π(Y:U i),Π(g:Π(x:X),Y),Π(h:Π(x:X),Y),U i)
+    (identity:Π(X:U i),Π(x:X),X), U i
+  := λ (A:U i)(B:U i)(f:Π(x:A),B)
+    (comp:Π(X:U i),Π(Y:U i),Π(Z:U i),Π(g:Π(y:Y),Z),Π(h:Π(x:X),Y),Π(z:X),Z)
+    (homotopy:Π(X:U i),Π(Y:U i),Π(g:Π(x:X),Y),Π(h:Π(x:X),Y),U i)
+    (identity:Π(X:U i),Π(x:X),X),
+    [Σ (r:[Π (y:B), A]), ((((homotopy A) A) (((((comp A) B) A) r) f)) (identity A))]

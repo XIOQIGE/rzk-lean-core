@@ -33,7 +33,8 @@ Use `--project` for an [ordered pair](#check-an-ordered-project),
 [applied types](#decode-an-applied-type-family),
 [local reflexivity](#check-local-reflexivity) and
 [based elimination](#check-based-elimination). Both paths modes also support
-[dependent product codes](#return-a-dependent-product-code).
+[dependent product codes](#return-a-dependent-product-code) and
+[dependent sum codes](#check-dependent-sum-codes).
 Use `--paths-project` to [instantiate a named path dependency](#instantiate-a-named-path-dependency).
 The default instance has level value 0 and height 2. Supply both natural
 numbers in the order shown to change them. Prefix a filename starting with
@@ -775,8 +776,8 @@ lake --wfail build rzk-check
 lake env lean -DwarningAsError=true --run tests/source/ProductCode.lean
 ```
 
-G0.15 adds a term to both `--paths` and `--paths-project`. Project keys
-now use the owner `local/G0.15`. Both modes still require one written level.
+G0.15 introduced a term in both `--paths` and `--paths-project`.
+Both modes still require one written level.
 
 ```text
 Term ::= ... | "[" "Π" "(" Name ":" Term ")" "," Term "]"
@@ -807,9 +808,48 @@ At level zero and height three this example matches the eighth #699
 entry, [homotopy](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/02-homotopies.rzk.md#L11-L22),
 including the section variables A and B, both functions, the bound
 point, and empty proof and conversion use lists. These eight examples
-are checked separately. The next consumers, `has-section` and
-`has-retraction`, require dependent sum codes and multiple dependencies.
-Concrete model validity, finality with explicit FunExt and transfer remain open.
+are checked separately.
+
+## Check dependent sum codes
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/has-section-open.rzk
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/has-retraction-open.rzk
+lake env lean -DwarningAsError=true --run tests/source/SumCode.lean
+```
+
+G0.16 adds the following term to both paths modes. Project keys use
+the owner `local/G0.16`.
+
+```text
+Term ::= ... | "[" "Σ" "(" Name ":" Term ")" "," Term "]"
+```
+
+For `[Σ (x:D), C]`, check D at U i in the old scope and C at U i under
+fresh x:D. The certificate decodes each term in its own context, forms
+the dependent sum and encodes it at i. [`Has.sigmaCode_iff` and
+`Has.sigmaCode_inventory`](RzkSource/Functions/Judgment.lean) give the
+premises and ordered levels. The existing original-byte soundness
+theorems `checkProfile_sound` and `PathProject.check_sound` apply.
+
+The [section](tests/source/finality/has-section-open.rzk) and
+[retraction](tests/source/finality/has-retraction-open.rzk) examples
+follow [sHoTT](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/03-equivalences.rzk.md#L12-L24).
+For f : A → B both quantify over a map B → A. A section s compares
+f ∘ s to the identity on B. A retraction r compares r ∘ f to the
+identity on A. Each body has levels `[i, max i i, i, i, max i i, i, i]`.
+Replacing the section condition with s fails at byte 505 because a
+function is supplied where a code is required.
+
+Here `comp`, `homotopy` and `identity` are ordinary parameters with
+their full types. The local proofs have empty use lists. Substituting
+the three earlier bodies gives the raw judgments of #699 entries nine
+and ten at level zero and height three. Each historical entry records
+all three dependencies in that order for both proof and conversion.
+Replaying those imports together is still open. The count of individual
+closed BR-1 matches stays at eight. Ordered finality with explicit FunExt,
+concrete model validity and transfer remain open.
 
 ## Read one annotated declaration
 
