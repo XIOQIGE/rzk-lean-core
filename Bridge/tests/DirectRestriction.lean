@@ -1,4 +1,4 @@
-import RzkBridge.DirectRestriction
+import RzkBridge.DirectExtension
 import RzkBridge.IntervalObstruction
 
 open CategoryTheory RzkBridge RzkCore
@@ -138,5 +138,53 @@ example :
     J.Valid (.isType Γ restricted one) ∧
       J.Valid (.subType Γ restricted U (.lam restricted (.var 0))) :=
   ⟨(covered K hμ).sound.1.2, (covered K hμ).sound.2.2⟩
+
+open RzkBridge.Direct.Restricted.Extension
+
+private def δ (a : Expr) := extended Γ U .top a
+
+private theorem test_cast {a : Expr}
+    (r : Rule (L := L) K hμ hints faces base Γ U .top a one)
+    (e : (Expr.restrict U .top a).checkScope Γ.cubes Γ.types.length = true) :
+    ∃ Q : Program μ,
+      let J := interpret L K Q
+      let t := Judgment.hasType (δ a) (castVar U .top a) U
+      let b := Judgment.convTerm ((δ a).withFace .top) (castVar U .top a) (weak a) U
+      (Derivable L t ∧ J.Valid t) ∧ (Derivable L b ∧ J.Valid b) := by
+  obtain ⟨_, c, X, v, _, _, _, _, x, y, _⟩ := Extension.sound r e
+  exact ⟨Extension.program (L := L) K hμ hints c X v U a, x, y⟩
+
+-- A weakened variable must be read from slot 1 of the face extension.
+example : ∃ Q : Program μ, (interpret L K Q).Valid
+    (.convTerm ((δ (.var 0)).withFace .top) (castVar U .top (.var 0)) (.var 1) U) := by
+  obtain ⟨Q, _, _, valid⟩ := test_cast K hμ (rule K hμ) rfl
+  exact ⟨Q, valid⟩
+
+-- A weakened paste is recomputed from the old face entries.
+example : ∃ Q : Program μ, (interpret L K Q).Valid
+    (.convTerm ((δ paste).withFace .top) (castVar U .top paste)
+      (.recOr .top (.var 1) .top (.var 1)) U) := by
+  obtain ⟨Q, _, _, valid⟩ := test_cast K hμ (covered K hμ) rfl
+  exact ⟨Q, valid⟩
+
+-- Using the old code slot as the constrained variable cannot pass.
+example :
+    let wrong := Expr.coerce (.lam (weak restricted) (.var 0)) U (.var 1)
+    ∃ Q : Program μ,
+      (interpret L K Q).Valid (.hasType (δ paste) (castVar U .top paste) U) ∧
+      ¬ (interpret L K Q).Valid (.hasType (δ paste) wrong U) := by
+  obtain ⟨_, c, X, v, _, _, _, _, ⟨_, good⟩, _⟩ :=
+    Extension.sound (covered K hμ) rfl
+  let Q := Extension.program (L := L) K hμ hints c X v U paste
+  refine ⟨Q, good, ?_⟩
+  obtain ⟨F, ok, _⟩ := good
+  have found : Q (δ paste) = some ⟨_, (original c X v).ops (L := L) K hμ hints U paste⟩ := by
+    simp [Q, δ, Extension.program]
+  have eq : F = (original c X v).F := Option.some.inj
+    (ok.1.symm.trans (congrArg (Option.map Sigma.fst) found))
+  subst F
+  have s : Selected L Q (δ paste) ((original c X v).ops (L := L) K hμ hints U paste) :=
+    ⟨found, ok.2.1, ok.2.2⟩
+  exact s.reject ((original c X v).read_type U paste) (by trivial) rfl
 
 end
