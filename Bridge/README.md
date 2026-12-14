@@ -735,7 +735,7 @@ For relative Reedy fibrations p : E → Γ and q : F → E, the theorem
 [`DependentProduct.reedy`](RzkBridge/ReedyProduct.lean) proves relative
 Reedy fibrancy of the same product projection. Γ is arbitrary. The proof
 uses the matching-map condition of [Riehl–Shulman, Appendix A, Definition
-A.2](https://arxiv.org/pdf/1705.07442v5#page=67) via its exterior
+A.2](https://arxiv.org/pdf/1705.07442v5#page=65) via its exterior
 boundary–horn lifting criterion. This supplies the relative Π operation
 for the interpretation in Theorem A.3.
 
@@ -761,6 +761,32 @@ The horizontal-zero, vertical-one horn pulled back along its missing
 vertex has empty domain and inhabited target. Lifting fails against the
 empty display over that vertex. The test also proves that this display
 is Reedy while the resulting product projection is not.
+
+## Substitution for the ambient dependent product
+
+[ProductBaseChange](RzkBridge/ProductBaseChange.lean) starts with two
+cartesian squares. Reindex p along σ : Δ → Γ, obtaining p′ : E′ → Δ
+and e : E′ → E. Reindex q along e, obtaining q′ : F′ → E′ and f : F′ → F.
+
+For any test τ : T → Δ, the first square identifies T ×[Δ] E′ with
+T ×[Γ] E over both T and E. The second square lifts sections uniquely.
+Together they give `changeSection`. Transporting universal evaluation
+and abstracting it defines the map from Π(p′,q′) to Π(p,q) over σ.
+
+- `apply_compare` identifies evaluation after comparison with the
+  original section transported by the indexing isomorphism and f.
+  `compare_abstract` gives the corresponding abstraction equation.
+- `compareEquiv` gives a bijection on maps over every test. This yields
+  the universal property in `pull_cartesian`. Neither map has to be
+  monic or Reedy for this comparison.
+- For two small relative Reedy displays at one strongly inaccessible κ,
+  `SmallReedyDisplay.piBaseChange` packages that square with the actual
+  product of the two reindexed displays. Closure for a whole hierarchy
+  of selected tables also requires an ambient bound.
+
+Run `lake env lean -DwarningAsError=true tests/ProductBaseChange.lean`
+from `Bridge` for a face substitution with a nonmonic index and a
+failure when the dependent family square is only commutative.
 
 [Issue #696](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/696)
 still needs strict substitution for the selected displays and their
