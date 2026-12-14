@@ -18,7 +18,7 @@ lake --wfail build rzk-check
 mkdir -p "$scratch"/{bin,home,client}
 install -m 755 .lake/build/bin/rzk-check "$scratch/bin/rzk-check"
 cp -R tests/source/finality "$scratch/client/"
-cp tests/source/{identity,renamed,wrong-body,trailing,endpoints}.rzk "$scratch/client/"
+cp tests/source/{identity,renamed,wrong-body,trailing,endpoints,family}.rzk "$scratch/client/"
 test -z "$(git status --porcelain)"
 
 bash tests/source/Project.sh "$scratch/bin/rzk-check"
@@ -45,8 +45,8 @@ expect() {
 }
 
 # Identity formation checks both endpoints without changing older profiles.
-expect 0 'checked first (G0.3, i=0, height=3)' --level 0 --height 3 --paths endpoints.rzk
-expect 0 'checked first (G0.3, i=1, height=3)' --level 1 --height 3 --paths endpoints.rzk
+expect 0 'checked first (G0.4, i=0, height=3)' --level 0 --height 3 --paths endpoints.rzk
+expect 0 'checked first (G0.4, i=1, height=3)' --level 1 --height 3 --paths endpoints.rzk
 expect 1 'universe bound' --level 1 --height 2 --paths endpoints.rzk
 sed 's/Id A a x/Id A a y/g' endpoints.rzk >right.rzk
 sed 's/Id A a x/Id A y x/g' endpoints.rzk >left.rzk
@@ -58,6 +58,15 @@ expect 2 'usage:' --functions --paths endpoints.rzk
 expect 2 'usage:' --paths --project endpoints.rzk
 expect 2 'usage:' --paths
 expect 2 'missing.rzk: I/O error' --paths missing.rzk
+
+# Only a universe-valued application can be decoded as a type.
+expect 0 'checked member (G0.4, i=0, height=3)' --level 0 --height 3 --paths family.rzk
+expect 0 'checked member (G0.4, i=1, height=3)' --level 1 --height 3 --paths family.rzk
+expect 1 'universe bound' --level 1 --height 2 --paths family.rzk
+sed 's/Π(z:A),U i/Π(z:A),A/g' family.rzk >nonfamily.rzk
+expect 1 'byte 98: type formation: application does not have a universe type' --paths nonfamily.rzk
+expect 1 'byte 50: expected identifier' --functions family.rzk
+expect 1 'byte 35: expected identifier' family.rzk
 
 # Composition requires explicit function mode. Keep both older modes separate.
 expect 0 'checked comp (G0.2, i=0, height=3)' --level 0 --height 3 --functions finality/comp.rzk

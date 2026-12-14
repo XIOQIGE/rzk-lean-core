@@ -29,7 +29,8 @@ cp tests/source/identity.rzk "$work/example.rzk"
 one [bounded G0.1 definition](#check-one-bounded-instance) by default.
 Use `--project` for an [ordered pair](#check-an-ordered-project),
 `--functions` for [explicit local functions](#check-local-functions), or
-`--paths` for [identity formation](#check-identity-formation).
+`--paths` for [identity formation](#check-identity-formation) and
+[applied types](#decode-an-applied-type-family).
 The default instance has level value 0 and height 2. Supply both natural
 numbers in the order shown to change them. Prefix a filename starting with
 a dash with `./`. Exit 0 prints the checked name and instance. A source
@@ -252,7 +253,8 @@ lake --wfail build rzk-check
 lake env lean -DwarningAsError=true --run tests/source/IdentityFormation.lean
 ```
 
-The G0.3 profile selected by `--paths` adds one production to G0.2.
+The `--paths` profile retains the identity production introduced in G0.3
+and adds applied types in G0.4.
 
 ```text
 type ::= … | "[" "Id" type term term "]"
@@ -275,16 +277,53 @@ For a carrier formed at l, `Forms.id` requires each written endpoint
 at that carrier and appends l to the carrier's level inventory. The
 [certificate](RzkSource/Functions/Synthesis.lean) supplies the carrier
 proof, then the two endpoint proofs in order to the existing kernel
-rule. `Allowed` restricts this ninth rule to G0.3. The original
+rule. `Allowed` restricts this ninth rule to the paths profile. The original
 `Functions.checkFile` and `--functions` remain G0.2 specializations.
 
 The [tests](tests/source/IdentityFormation.lean) also check a nested
 identity with endpoint f x and the third domain of the
 [BR-1 path-induction declaration](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/01-paths.rzk.md#L15-L23).
 The domain Π(x:A), Π(p:Id A a x), U i appears under A and a in both
-telescopes. The test stops at that domain. Decoding applied type
-families, reflexivity, based elimination, restricted endpoint variance
-and concrete validity require additional work.
+telescopes. The test stops at that domain.
+
+## Decode an applied type family
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/family.rzk
+lake env lean -DwarningAsError=true --run tests/source/FamilyDecoding.lean
+```
+
+G0.4 advances the opt-in `--paths` grammar by one production. Term
+syntax and the G0.1 and G0.2 profiles are unchanged.
+
+```text
+type ::= … | "(" term term ")"
+```
+
+The application spans both parentheses. Its two terms resolve in the
+current scope. Use ordinary application inference, including substitution
+of earlier arguments. The inferred type of the entire application must
+be a universe `U l`. Then the application itself is a type at level
+`l`, with inventory `[l]`. The existing kernel `decode` rule takes
+the typing proof of that same application as its only child.
+[`Forms.app_iff`](RzkSource/Functions/Judgment.lean) states this
+formation criterion. Both emitted trees are replayed as in G0.3.
+
+The [example](tests/source/family.rzk) returns a member of `(C x)`.
+Changing the codomain of C from `U i` to A in both telescopes leaves
+`C x` well typed at A. Decoding fails at byte 98 of the edited file,
+the opening parenthesis of the λ annotation. A partially applied
+function returning a Π also fails here. In `((C x) p)`, the type of p
+must agree with the domain after substituting x. The
+[regression](tests/source/FamilyDecoding.lean) changes x to a different
+variable and checks rejection at p, before decoding. It also tests a
+forged application child and stale proofs.
+
+This supports the result type of the fifth BR-1 entry. Its method
+needs reflexivity, and its body needs based elimination. Neither is
+admitted here. Restricted families, ordered imports through the root
+and concrete validity remain open.
 
 ## Read one annotated declaration
 
