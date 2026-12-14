@@ -1,0 +1,618 @@
+import RzkBridge.DirectSoundness
+
+/-!
+# Local branches of a horizontal disjunction
+
+Each branch supplies a lift on its own piece. Descent checks agreement
+on the actual pullback, so the branches need no global sections.
+-/
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.LocalBranches
+
+open Horizontal
+
+universe u
+noncomputable section
+variable {μ : Cardinal.{u}} {B C D E : BisimplicialSet.{u}}
+    {X : RealizedTable μ μ B} {σ : C ⟶ B}
+
+abbrev Value (X : RealizedTable μ μ B) (σ : C ⟶ B) :=
+  ArrowOver (ordinalSplit μ) σ X
+
+theorem over (a : Value X σ) : a.val ≫ X.display.proj = σ := a.property
+
+attribute [local instance] Cover.left Cover.right
+
+variable (c : Cover C) (a : Value X (c.i ≫ σ)) (b : Value X (c.j ≫ σ))
+
+def Match : Prop := c.l ≫ a.val = c.r ≫ b.val
+
+def descend (h : Match c a b) : Value X σ := by
+  let z := (c.covers.isPushout c.meet).desc _ _ (show c.l ≫ a.val = c.r ≫ b.val from h)
+  refine ⟨z, ?_⟩
+  change z ≫ X.display.proj = σ
+  apply (c.covers.isPushout c.meet).hom_ext
+  · rw [← Category.assoc, show c.i ≫ z = a.val from
+      (c.covers.isPushout c.meet).inl_desc _ _ h, over]
+  · rw [← Category.assoc, show c.j ≫ z = b.val from
+      (c.covers.isPushout c.meet).inr_desc _ _ h, over]
+
+theorem left (h : Match c a b) : c.i ≫ (descend c a b h).val = a.val :=
+  (c.covers.isPushout c.meet).inl_desc _ _ h
+
+theorem right (h : Match c a b) : c.j ≫ (descend c a b h).val = b.val :=
+  (c.covers.isPushout c.meet).inr_desc _ _ h
+
+theorem unique (h : Match c a b) (z : Value X σ)
+    (u : c.i ≫ z.val = a.val) (v : c.j ≫ z.val = b.val) :
+    z = descend c a b h :=
+  Subtype.ext ((c.covers.isPushout c.meet).hom_ext (u.trans (left c a b h).symm)
+    (v.trans (right c a b h).symm))
+
+def paste : Option (Value X σ) := by
+  classical
+  exact if h : Match c a b then some (descend c a b h) else none
+
+theorem reject (h : ¬ Match c a b) : paste c a b = none := dite_eq_right h
+
+theorem accept (h : Match c a b) : paste c a b = some (descend c a b h) := dite_eq_left h
+
+variable {c} {d : Cover D} {τ : D ⟶ C} {a b}
+
+def restrict (a : Value X σ) (τ : D ⟶ C) : Value X (τ ≫ σ) :=
+  ⟨τ ≫ a.val, by
+    change (τ ≫ a.val) ≫ X.display.proj = _
+    rw [Category.assoc, over]⟩
+
+variable (m : Horizontal.Change c d τ)
+    {u : Value X (d.i ≫ τ ≫ σ)} {v : Value X (d.j ≫ τ ≫ σ)}
+
+/-- The same two values restricted to new pieces. Their compatibility
+is a consequence of the old overlap, with no new equality premise. -/
+theorem change (h : Match c a b) (l : u.val = m.f ≫ a.val) (r : v.val = m.g ≫ b.val) :
+    Match d u v := by
+  have e : c.l ≫ a.val = c.r ≫ b.val := h
+  change d.l ≫ u.val = d.r ≫ v.val
+  rw [l, r, ← Category.assoc, ← Category.assoc]
+  have fst : Cover.toMeet m ≫ c.l = d.l ≫ m.f := c.meet.lift_fst _ _ _
+  have snd : Cover.toMeet m ≫ c.r = d.r ≫ m.g := c.meet.lift_snd _ _ _
+  rw [← fst, ← snd, Category.assoc, Category.assoc, e]
+
+theorem natural (h : Match c a b) (l : u.val = m.f ≫ a.val) (r : v.val = m.g ≫ b.val) :
+    paste d u v = some (restrict (descend c a b h) τ) := by
+  rw [accept d u v (change m h l r)]
+  apply congrArg some
+  symm
+  apply unique
+  · change d.i ≫ τ ≫ _ = _
+    rw [← Category.assoc, ← m.leftExact.w, Category.assoc, left, l]
+  · change d.j ≫ τ ≫ _ = _
+    rw [← Category.assoc, ← m.rightExact.w, Category.assoc, right, r]
+
+section Comparison
+open CategoryTheory.Limits
+
+variable {U V : BisimplicialSet.{u}} {i : U ⟶ C} {j : V ⟶ D}
+  [Mono i] [Mono j] {γ : Context} {p : Points γ C} {φ : Tope}
+
+/-- Two independent presentations of the same named guard on related
+tests are automatically cartesian. -/
+theorem namedSquare (s : Names p φ i) (t : Names (p.pull τ) φ j) :
+    ∃ f, IsPullback f j i τ := by
+  let h : ∀ m n, IsIso (((pullback.snd i (j ≫ τ)).app m).app n) := by
+    intro m n
+    apply (isIso_iff_bijective _).mpr
+    refine ⟨injective_of_mono _, ?_⟩
+    intro x
+    have hit : Nonempty (Fiber i (((τ.app m).app n) (((j.app m).app n) x))) :=
+      (s _).mpr ((t _).mp ⟨⟨x, rfl⟩⟩)
+    obtain ⟨z⟩ := hit
+    obtain ⟨y, _, e⟩ := Types.exists_of_isPullback
+      (((IsPullback.of_hasPullback i (j ≫ τ)).app m).app n) z.val x z.property
+    exact ⟨y, e⟩
+  let : ∀ m, IsIso ((pullback.snd i (j ≫ τ)).app m) := fun m => NatIso.isIso_of_isIso_app _
+  let : IsIso (pullback.snd i (j ≫ τ)) := NatIso.isIso_of_isIso_app _
+  let f := inv (pullback.snd i (j ≫ τ)) ≫ pullback.fst i (j ≫ τ)
+  have comm : f ≫ i = j ≫ τ := by
+    unfold f
+    rw [Category.assoc, pullback.condition, IsIso.inv_hom_id_assoc]
+  refine ⟨f, IsPullback.of_forall_isPullback_app fun m =>
+    IsPullback.of_forall_isPullback_app fun n =>
+      (Types.isPullback_iff _ _ _ _).mpr ⟨congr_app (congr_app comm m) n, ?_, ?_⟩⟩
+  · rintro x y ⟨_, e⟩
+    exact injective_of_mono ((j.app m).app n) e
+  · intro x y e
+    have a : Nonempty (Fiber j y) := (t y).mpr ((s _).mp ⟨⟨x, e⟩⟩)
+    obtain ⟨z, rfl⟩ := a.some
+    refine ⟨z, ?_, rfl⟩
+    apply injective_of_mono ((i.app m).app n)
+    exact (ConcreteCategory.congr_hom (congr_app (congr_app comm m) n) z).trans e.symm
+
+end Comparison
+
+section Guards
+variable {γ : Context} (p : Points γ B) (σ : C ⟶ B) (φ ψ : Tope)
+
+def Geometry (c : Cover C) : Prop :=
+  Names (p.pull σ) φ c.i ∧ Names (p.pull σ) ψ c.j
+
+def find : Option (Cover C) := by
+  classical
+  exact if h : ∃ c, Geometry p σ φ ψ c then some h.choose else none
+
+variable {p σ φ ψ}
+
+theorem found (e : find p σ φ ψ = some c) : Geometry p σ φ ψ c := by
+  unfold find at e
+  split at e
+  · rename_i h
+    cases e
+    exact h.choose_spec
+  · cases e
+
+theorem choose (g : Geometry p σ φ ψ c) : ∃ d, find p σ φ ψ = some d := by
+  have ex : ∃ d, Geometry p σ φ ψ d := ⟨c, g⟩
+  exact ⟨ex.choose, dite_eq_left ex⟩
+
+theorem alongside (g : Geometry p σ φ ψ c) (τ : D ⟶ C) :
+    ∃ d, find p (τ ≫ σ) φ ψ = some d ∧ Nonempty (Horizontal.Change c d τ) := by
+  let m := Cover.comparison c τ
+  have q : Geometry p (τ ≫ σ) φ ψ (c.pullbackCover τ) :=
+    ⟨g.1.pull m.leftExact, g.2.pull m.rightExact⟩
+  obtain ⟨d, e⟩ := choose q
+  obtain ⟨u, l⟩ := namedSquare (τ := τ) g.1 (found e).1
+  obtain ⟨v, r⟩ := namedSquare (τ := τ) g.2 (found e).2
+  exact ⟨d, e, ⟨⟨u, v, l, r⟩⟩⟩
+
+end Guards
+
+section Read
+open Substitution
+variable {γ : Context} (G : Tel μ) (T : RealizedTable μ μ G.1) (p : Points γ G.1)
+
+def read {C : BisimplicialSet.{u}} (σ : C ⟶ G.1) : Expr → Option (Value T σ)
+  | .var i => ((slot G i).bind (check T)).map fun a =>
+      ⟨σ ≫ a.val, by
+        have e : a.val ≫ T.display.proj = 𝟙 G.1 := a.property
+        change (σ ≫ a.val) ≫ T.display.proj = _
+        rw [Category.assoc, e, Category.comp_id]⟩
+  | .recOr φ x ψ y =>
+    (find p σ φ ψ).bind fun d =>
+      (read (d.i ≫ σ) x).bind fun u =>
+        (read (d.j ≫ σ) y).bind fun v => paste d u v
+  | _ => none
+
+variable {G T p} {e : Expr} {σ : C ⟶ G.1} {ζ : D ⟶ G.1}
+
+theorem map_read {z : Value T σ} (h : read G T p σ e = some z)
+    (f : D ⟶ C) (eq : f ≫ σ = ζ) :
+    ∃ w, read G T p ζ e = some w ∧ w.val = f ≫ z.val := by
+  induction e generalizing C D with
+  | var i =>
+    subst ζ
+    rw [read] at h ⊢
+    obtain ⟨x, u, rfl⟩ := Option.map_eq_some_iff.mp h
+    rw [u]
+    exact ⟨_, rfl, Category.assoc _ _ _⟩
+  | recOr φ x ψ y ix iy =>
+    rw [read] at h ⊢
+    obtain ⟨c, hc, t⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨a, ha, t⟩ := Option.bind_eq_some_iff.mp t
+    obtain ⟨b, hb, t⟩ := Option.bind_eq_some_iff.mp t
+    by_cases k : Match c a b
+    · rw [accept c a b k] at t
+      cases t
+      subst ζ
+      obtain ⟨d, hd, ⟨m⟩⟩ := alongside (found hc) f
+      obtain ⟨u, hu, l⟩ := ix ha m.f (by rw [← Category.assoc, m.leftExact.w, Category.assoc])
+      obtain ⟨v, hv, r⟩ := iy hb m.g (by rw [← Category.assoc, m.rightExact.w, Category.assoc])
+      rw [hd, Option.bind_some, hu, Option.bind_some, hv, Option.bind_some]
+      exact ⟨_, natural m k l r, rfl⟩
+    · rw [reject c a b k] at t
+      cases t
+  | _ => simp only [read, reduceCtorEq] at h
+end Read
+
+section Local
+
+open Substitution
+variable {γ : Context} {G : Tel μ} {T : RealizedTable μ μ G.1}
+    {p : Points γ G.1} {σ : C ⟶ G.1} {x y : Expr}
+
+variable {φ ψ : Tope} {z : Value T σ}
+
+theorem restrict_read {e : Expr} (h : read G T p σ e = some z) (f : D ⟶ C) :
+    read G T p (f ≫ σ) e = some (restrict z f) := by
+  obtain ⟨w, hw, eq⟩ := map_read h f rfl
+  exact hw.trans (congrArg some (Subtype.ext eq))
+
+theorem components (h : read G T p σ (.recOr φ x ψ y) = some z)
+    (hit : find p σ φ ψ = some c) :
+    read G T p (c.i ≫ σ) x = some (restrict z c.i) ∧
+    read G T p (c.j ≫ σ) y = some (restrict z c.j) := by
+  rw [read, hit, Option.bind_some] at h
+  obtain ⟨a, l, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨b, r, h⟩ := Option.bind_eq_some_iff.mp h
+  by_cases k : Match c a b
+  · rw [accept c a b k] at h
+    cases h
+    exact ⟨l.trans (congrArg some (Subtype.ext (left c a b k).symm)),
+      r.trans (congrArg some (Subtype.ext (right c a b k).symm))⟩
+  · rw [reject c a b k] at h
+    cases h
+
+private theorem further {E : BisimplicialSet.{u}} {a : E ⟶ C} {b : D ⟶ C}
+    {e : Expr} (h : read G T p (a ≫ σ) e = some (restrict z a))
+    (f : D ⟶ E) (w : f ≫ a = b) :
+    read G T p (b ≫ σ) e = some (restrict z b) := by
+  obtain ⟨t, ht, eq⟩ := map_read h f (ζ := b ≫ σ) (by rw [← Category.assoc, w])
+  refine ht.trans (congrArg some (Subtype.ext ?_))
+  change t.val = b ≫ z.val
+  rw [eq, show (restrict z a).val = a ≫ z.val from rfl, ← Category.assoc, w]
+
+/-- Compute on any named piece, regardless of the cover chosen by find. -/
+theorem split_named (h : read G T p σ (.recOr φ x ψ y) = some z)
+    (g : Geometry p σ φ ψ c) :
+    read G T p (c.i ≫ σ) x = some (restrict z c.i) ∧
+    read G T p (c.j ≫ σ) y = some (restrict z c.j) := by
+  obtain ⟨d, hit⟩ := choose g
+  obtain ⟨a, b⟩ := components h hit
+  let := c.left
+  let := c.right
+  let := d.left
+  let := d.right
+  obtain ⟨l, i⟩ := namedSquare (τ := 𝟙 C) (found hit).1 g.1
+  obtain ⟨r, j⟩ := namedSquare (τ := 𝟙 C) (found hit).2 g.2
+  exact ⟨further a l (i.w.trans (Category.comp_id _)),
+    further b r (j.w.trans (Category.comp_id _))⟩
+
+private theorem full {U : BisimplicialSet.{u}} {i : U ⟶ C} [Mono i]
+    {e : Expr} (h : read G T p (i ≫ σ) e = some (restrict z i))
+    (piece : Names (p.pull σ) φ i) (all : Names (p.pull σ) φ (𝟙 C)) :
+    read G T p σ e = some z := by
+  obtain ⟨u, hu⟩ := namedSquare (τ := 𝟙 C) piece all
+  have w : u ≫ i = 𝟙 C := hu.w.trans (Category.comp_id _)
+  obtain ⟨t, ht, eq⟩ := map_read h u (ζ := σ) (by rw [← Category.assoc, w, Category.id_comp])
+  refine ht.trans (congrArg some (Subtype.ext ?_))
+  rw [eq, show (restrict z i).val = i ≫ z.val from rfl, ← Category.assoc, w, Category.id_comp]
+
+private theorem covered (h : read G T p σ (.recOr φ x ψ y) = some z) :
+    ∃ c, find p σ φ ψ = some c := by
+  cases hit : find p σ φ ψ with
+  | none => simp [read, hit] at h
+  | some c => exact ⟨_, rfl⟩
+
+theorem betaLeft (h : read G T p σ (.recOr φ x ψ y) = some z)
+    (all : Names (p.pull σ) φ (𝟙 C)) : read G T p σ x = some z := by
+  obtain ⟨c, hit⟩ := covered h
+  let := c.left
+  exact full (components h hit).1 (found hit).1 all
+
+theorem betaRight (h : read G T p σ (.recOr φ x ψ y) = some z)
+    (all : Names (p.pull σ) ψ (𝟙 C)) : read G T p σ y = some z := by
+  obtain ⟨c, hit⟩ := covered h
+  let := c.right
+  exact full (components h hit).2 (found hit).2 all
+
+/-- Either side may compute using guards that hold throughout this test. -/
+inductive OverlapAgreement (p : Points γ C) : Expr → Expr → Prop where
+  | refl (x : Expr) : OverlapAgreement p x x
+  | empty {x y : Expr} : (∀ m n, IsEmpty ((C.obj m).obj n)) → OverlapAgreement p x y
+  | symm {x y : Expr} : OverlapAgreement p x y → OverlapAgreement p y x
+  | left {φ ψ : Tope} {x y t : Expr} : Names p φ (𝟙 C) → OverlapAgreement p x t →
+      OverlapAgreement p (.recOr φ x ψ y) t
+  | right {φ ψ : Tope} {x y t : Expr} : Names p ψ (𝟙 C) → OverlapAgreement p y t →
+      OverlapAgreement p (.recOr φ x ψ y) t
+
+theorem OverlapAgreement.equal {w : Value T σ} (d : OverlapAgreement (p.pull σ) x y)
+    (a : read G T p σ x = some z) (b : read G T p σ y = some w) : z = w := by
+  induction d generalizing z w with
+  | refl => exact Option.some.inj (a.symm.trans b)
+  | empty e =>
+    apply Subtype.ext
+    ext m n t
+    exact ((e m n).false t).elim
+  | symm _ ih => exact (ih b a).symm
+  | left e _ ih => exact ih (betaLeft a e) b
+  | right e _ ih => exact ih (betaRight a e) b
+
+theorem compatible {a : Value T (c.i ≫ σ)} {b : Value T (c.j ≫ σ)}
+    (e : read G T p (c.i ≫ σ) x = some a)
+    (f : read G T p (c.j ≫ σ) y = some b)
+    (d : OverlapAgreement (p.pull ((c.r ≫ c.j) ≫ σ)) x y) : Match c a b := by
+  obtain ⟨u, g, r⟩ := map_read e c.l (ζ := (c.r ≫ c.j) ≫ σ)
+    (by rw [← Category.assoc, c.meet.w])
+  obtain ⟨v, k, s⟩ := map_read f c.r (ζ := (c.r ≫ c.j) ≫ σ) (Category.assoc _ _ _).symm
+  exact r.symm.trans ((congrArg Subtype.val (d.equal g k)).trans s)
+
+variable (L : UniverseLimits) (G T p)
+
+inductive Rule (A : Expr) : {C : BisimplicialSet.{u}} → (C ⟶ G.1) → Context → Expr → Prop where
+  | var {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context} {i : Nat}
+      {v : Section (ordinalSplit μ) T} :
+      Derivable L (.hasType δ (.var i) A) →
+      slot G i = some ⟨T, v⟩ → Rule A σ δ (.var i)
+  | join {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context}
+      {φ ψ : Tope} {x y : Expr} {l : Level} {c : Cover C} :
+      Derivable L (.isType δ A l) →
+      find p σ φ ψ = some c →
+      Rule A (c.i ≫ σ) (δ.withFace φ) x →
+      Rule A (c.j ≫ σ) (δ.withFace ψ) y →
+      Derivable L (.convTerm ((δ.withFace φ).withFace ψ) x y A) →
+      OverlapAgreement (p.pull ((c.r ≫ c.j) ≫ σ)) x y →
+      TopeEntails δ.cubes δ.topes (.disj φ ψ) →
+      Rule A σ δ (.recOr φ x ψ y)
+
+variable {L G T p} {δ : Context} {A : Expr}
+
+theorem Rule.sound (d : Rule G T p L A σ δ x) :
+    Derivable L (.hasType δ x A) ∧ ∃ v, read G T p σ x = some v := by
+  induction d with
+  | var h e =>
+    refine ⟨h, ?_⟩
+    rw [read, e, Option.bind_some, check_ok]
+    exact ⟨_, rfl⟩
+  | join f geo _ _ eq agree ent ix iy =>
+    obtain ⟨hx, a, ea⟩ := ix
+    obtain ⟨hy, b, eb⟩ := iy
+    refine ⟨.recOr f hx hy eq ent, ?_⟩
+    rw [read, geo, Option.bind_some, ea, Option.bind_some, eb, Option.bind_some]
+    exact ⟨_, accept _ _ _ (compatible ea eb agree)⟩
+
+end Local
+
+section Conversion
+variable {γ : Context} {G : Tel μ} {p : Points γ G.1}
+    {T : RealizedTable μ μ G.1} {σ : C ⟶ G.1} {φ ψ : Tope} {x y : Expr}
+
+/-- A conversion certificate for branches whose overlap calculation
+uses only reflexivity, contradiction or a selected disjunction leg. -/
+inductive LocalConversion (L : UniverseLimits) (δ : Context) (A : Expr) :
+    Expr → Expr → Prop where
+  | refl {x : Expr} : Derivable L (.hasType δ x A) → LocalConversion L δ A x x
+  | absurd {x y : Expr} : Derivable L (.hasType δ x A) → Derivable L (.hasType δ y A) →
+      TopeEntails δ.cubes δ.topes .bot → LocalConversion L δ A x y
+  | left {φ ψ : Tope} {x y : Expr} :
+      Derivable L (.hasType δ (.recOr φ x ψ y) A) →
+      Derivable L (.hasType (δ.withFace φ) x A) →
+      TopeEntails δ.cubes δ.topes φ → LocalConversion L δ A (.recOr φ x ψ y) x
+  | right {φ ψ : Tope} {x y : Expr} :
+      Derivable L (.hasType δ (.recOr φ x ψ y) A) →
+      Derivable L (.hasType (δ.withFace ψ) y A) →
+      TopeEntails δ.cubes δ.topes ψ → LocalConversion L δ A (.recOr φ x ψ y) y
+
+variable {L : UniverseLimits} {δ : Context} {A : Expr}
+
+theorem LocalConversion.raw (d : LocalConversion L δ A x y) :
+    Derivable L (.convTerm δ x y A) := by
+  cases d with
+  | refl t => exact .termRefl t
+  | absurd a b e => exact .termEqOfBot a b e
+  | left t a e => exact .recOrBetaLeft t a e
+  | right t b e => exact .recOrBetaRight t b e
+
+/-- Every cell respects the current stack of face assumptions. -/
+def Supports (p : Points γ C) (Φ : TopeCtx) : Prop :=
+  ∀ ⦃m n : Degree⦄ (w : (C.obj m).obj n),
+    ShapeContexts.satisfies horizontalInterval (p.row w) Φ
+
+variable {Φ : TopeCtx}
+
+theorem atIdentity {p : Points γ C} (h : Supports p Φ)
+    (d : TopeEntails γ.cubes Φ φ) : Names p φ (𝟙 C) :=
+  fun _ _ w => ⟨fun _ => ShapeContexts.entails_sound horizontalInterval d (p.row w) (h w),
+    fun _ => ⟨⟨w, rfl⟩⟩⟩
+
+theorem LocalConversion.agree {p : Points γ C}
+    (d : LocalConversion L δ A x y) (cube : δ.cubes = γ.cubes) (h : Supports p δ.topes) :
+    OverlapAgreement p x y := by
+  cases d with
+  | refl => exact .refl _
+  | absurd _ _ e =>
+    rw [cube] at e
+    exact .empty fun _ _ => ⟨fun w =>
+      ShapeContexts.entails_sound horizontalInterval e (p.row w) (h w)⟩
+  | left _ _ e => rw [cube] at e; exact .left (atIdentity h e) (.refl _)
+  | right _ _ e => rw [cube] at e; exact .right (atIdentity h e) (.refl _)
+
+theorem Supports.meet (h : Supports (p.pull σ) Φ) (g : Geometry p σ φ ψ c) :
+    Supports (p.pull ((c.r ≫ c.j) ≫ σ)) (ψ :: φ :: Φ) := by
+  intro m n w χ hc
+  let t := ((c.j.app m).app n) (((c.r.app m).app n) w)
+  rcases List.mem_cons.mp hc with rfl | hc
+  · exact (g.2 t).mp ⟨⟨_, rfl⟩⟩
+  rcases List.mem_cons.mp hc with rfl | hc
+  · exact (g.1 t).mp ⟨⟨((c.l.app m).app n) w,
+      ConcreteCategory.congr_hom (NatTrans.congr_app (NatTrans.congr_app c.meet.w m) n) w⟩⟩
+  · exact h t _ hc
+
+theorem Supports.face {p : Points γ C} (h : Supports p Φ)
+    (n : Names p φ (𝟙 C)) : Supports p (φ :: Φ) := by
+  intro m k w χ e
+  rcases List.mem_cons.mp e with rfl | f
+  · exact (n w).mp ⟨⟨w, rfl⟩⟩
+  · exact h w _ f
+
+/-- A checked overlap yields both the required raw conversion and the
+agreement on the actual geometric intersection. -/
+theorem Rule.ofConversion {l : Level}
+    (formation : Derivable L (.isType δ A l))
+    (cube : δ.cubes = γ.cubes) (h : Supports (p.pull σ) δ.topes)
+    (geo : find p σ φ ψ = some c)
+    (a : Rule G T p L A (c.i ≫ σ) (δ.withFace φ) x)
+    (b : Rule G T p L A (c.j ≫ σ) (δ.withFace ψ) y)
+    (d : LocalConversion L ((δ.withFace φ).withFace ψ) A x y)
+    (ent : TopeEntails δ.cubes δ.topes (.disj φ ψ)) :
+    Rule G T p L A σ δ (.recOr φ x ψ y) :=
+  .join formation geo a b d.raw (d.agree cube (h.meet (found geo))) ent
+
+end Conversion
+
+section Model
+
+variable {L : UniverseLimits} (I : PartialInterpretation (ordinary μ) L) (atlas : Atlas μ)
+
+def later (γ : Context) (G : Tel μ) (T : RealizedTable μ μ G.1) (e : Expr) :
+    Option (Section (ordinalSplit μ) T) :=
+  match I.interpOtherTerm γ G T e with
+  | some v => some v
+  | none => (atlas.points γ G).bind fun p => read G T p (𝟙 G.1) e
+
+def model : PartialInterpretation (ordinary μ) L :=
+  { I with interpOtherTerm := later I atlas }
+
+variable {I atlas} {γ : Context} {G : Tel μ} {T : RealizedTable μ μ G.1}
+    {x y A : Expr} {φ ψ : Tope} {v : Section (ordinalSplit μ) T}
+
+theorem keep (h : I.interpOtherTerm γ G T x = some v) :
+    (model I atlas).interpOtherTerm γ G T x = some v := by
+  change later I atlas γ G T x = _
+  rw [later, h]
+
+theorem retains (h : I.TermDenotes γ G T x v) :
+    (model I atlas).TermDenotes γ G T x v := by
+  cases x with
+  | var => exact h
+  | _ => exact keep h
+
+theorem preserve {j : Judgment} (h : I.Valid j) : (model I atlas).Valid j := by
+  cases j with
+  | hasType =>
+    obtain ⟨G, ok, X, e, u, hx⟩ := h
+    exact ⟨G, ok, X, e, u, retains hx⟩
+  | convTerm | termEq =>
+    obtain ⟨G, ok, X, e, u, hx, hy⟩ := h
+    exact ⟨G, ok, X, e, u, retains hx, retains hy⟩
+  | _ => exact h
+
+theorem sound {p : Points γ G.1}
+    (ctx : I.interpCtx γ = some G) (checked : CheckedContext L γ)
+    (depth : G.2.depth = γ.types.length) (ty : I.interpType γ G A = some T)
+    (points : atlas.points γ G = some p)
+    (miss : I.interpOtherTerm γ G T (.recOr φ x ψ y) = none)
+    (d : Rule G T p L A (𝟙 G.1) γ (.recOr φ x ψ y)) :
+    Derivable L (.hasType γ (.recOr φ x ψ y) A) ∧
+    (model I atlas).Valid (.hasType γ (.recOr φ x ψ y) A) ∧
+    ∃ w : Section (ordinalSplit μ) T,
+      (model I atlas).TermDenotes γ G T (.recOr φ x ψ y) w ∧
+      ∀ {D : BisimplicialSet.{u}} (σ : D ⟶ G.1),
+        ∃ u, read G T p σ (.recOr φ x ψ y) = some u ∧ u.val = σ ≫ w.val := by
+  obtain ⟨raw, z, r⟩ := d.sound
+  have e : (model I atlas).TermDenotes γ G T (.recOr φ x ψ y) z := by
+    change later I atlas γ G T (.recOr φ x ψ y) = _
+    rw [later, miss]
+    exact (show (atlas.points γ G).bind _ = _ by rw [points, Option.bind_some]; exact r)
+  exact ⟨raw, ⟨G, ⟨ctx, checked, depth⟩, T, ty, z, e⟩, z, e,
+    fun σ => map_read r σ (Category.comp_id σ)⟩
+
+end Model
+end
+end RzkBridge.Direct.LocalBranches
+
+namespace RzkBridge.Direct.LocalBranches
+open Horizontal Substitution
+universe u
+noncomputable section
+variable {μ : Cardinal.{u}} {γ : Context} {G : Tel μ} {p : Points γ G.1}
+    {X : RealizedTable μ μ G.1} {C : BisimplicialSet.{u}} {σ : C ⟶ G.1}
+    {c : Cover C} {φ ψ : Tope} {i j : Nat}
+
+theorem glueAgain {z : Value X σ} {x y : Expr} (pick : find p σ φ ψ = some c)
+    (l : read G X p (c.i ≫ σ) x = some (restrict z c.i))
+    (r : read G X p (c.j ≫ σ) y = some (restrict z c.j)) :
+    read G X p σ (.recOr φ x ψ y) = some z := by
+  have m : Match c (restrict z c.i) (restrict z c.j) := by
+    change c.l ≫ c.i ≫ z.val = c.r ≫ c.j ≫ z.val
+    rw [← Category.assoc, c.meet.w, Category.assoc]
+  rw [read, pick, Option.bind_some, l, Option.bind_some, r, Option.bind_some,
+    accept c _ _ m, ← unique c _ _ m z rfl rfl]
+
+local notation "P" => ordinalComprehension μ
+
+theorem piece {D E : BisimplicialSet.{u}} (τ : G.1 ⟶ D) (T : RealizedTable μ μ D)
+    (v : Section (ordinalSplit μ) T) (z : Section (ordinalSplit μ) (T.reindex τ))
+    (a : E ⟶ G.1)
+    (s : slot G i = some ((SectionValues.tagged (P)).pull τ ⟨T, v⟩))
+    (h : (a ≫ z.val) ≫ ((P).square τ T).map = (a ≫ τ) ≫ v.val) :
+    read G (T.reindex τ) p (a ≫ 𝟙 G.1) (.var i) = some (restrict z a) := by
+  have e : slot G i = some ⟨T.reindex τ, (P).reindex τ v⟩ := s
+  rw [read, e, Option.bind_some, check_ok]
+  erw [Option.map_some]
+  apply congrArg some
+  apply Subtype.ext
+  change (a ≫ 𝟙 G.1) ≫ ((P).reindex τ v).val = a ≫ z.val
+  let k := (P).square τ T
+  have eq : ((a ≫ τ) ≫ v.val) ≫ T.display.proj = (a ≫ 𝟙 G.1) ≫ τ := by
+    rw [Category.assoc, show v.val ≫ T.display.proj = 𝟙 D from v.property, Category.comp_id,
+      Category.comp_id]
+  apply (k.lift_unique _ _ eq _ ?_ ?_).trans (k.lift_unique _ _ eq _ ?_ h).symm
+  · change ((a ≫ 𝟙 G.1) ≫ ((P).reindex τ v).val) ≫ (T.reindex τ).display.proj = _
+    rw [Category.assoc, show ((P).reindex τ v).val ≫ (T.reindex τ).display.proj = 𝟙 _ from
+      ((P).reindex τ v).property, Category.comp_id]
+  · change ((a ≫ 𝟙 G.1) ≫ ((P).reindex τ v).val) ≫ ((P).square τ T).map = _
+    have b : ((P).reindex τ v).val ≫ ((P).square τ T).map = τ ≫ v.val := (P).pair_reindex τ v
+    rw [Category.assoc, b, Category.comp_id, Category.assoc]
+  · change (a ≫ z.val) ≫ (T.reindex τ).display.proj = _
+    rw [Category.assoc, show z.val ≫ (T.reindex τ).display.proj = 𝟙 _ from z.property]
+
+end
+end RzkBridge.Direct.LocalBranches
+
+namespace RzkBridge.Direct.LocalBranches
+open Horizontal IntervalObstruction IntervalTelescope
+noncomputable section
+
+variable {μ : Cardinal.{0}} (K : OrdinalHierarchy μ 3) (F : PrefixFace.Change K)
+local notation "P" => ordinalComprehension μ
+local notation "G" => PrefixFace.tel K F
+local notation "T" => PrefixFace.ambient K F
+local notation "τ" => PrefixFace.σ K F
+
+private theorem leg {E : BisimplicialSet.{0}} (a : E ⟶ (G).1)
+    (k : HorizontalEnds.Pt ⟶ HorizontalEnds.Bit) (f : E ⟶ HorizontalEnds.Pt)
+    (e : f ≫ k = a ≫ F.toBase)
+    (v : IntervalRecOr.Term K) (b : IntervalRecOr.Result K)
+    (h : IntervalBoundary.intoFace K k ≫ b.val =
+      (IntervalBoundary.intoFace K k ≫ IntervalBoundary.inc K) ≫ v.val) :
+    (a ≫ (PrefixFace.value K F b).val) ≫ ((P).square (τ) (lookupTy K)).map =
+      (a ≫ (τ)) ≫ v.val := by
+  have t : f ≫ k = (a ≫ PrefixFace.overFace K F) ≫ IntervalBoundary.vertex K := by
+    rw [Category.assoc, PrefixFace.overFace_vertex, e]
+  have s := IntervalBoundary.sideSquare K k
+  have q := s.lift_snd f _ t
+  have q' : (a ≫ PrefixFace.overFace K F) ≫ b.val =
+      ((a ≫ PrefixFace.overFace K F) ≫ IntervalBoundary.inc K) ≫ v.val := by
+    rw [← q, Category.assoc, h, Category.assoc, Category.assoc, Category.assoc]
+  have pair : (PrefixFace.value K F b).val ≫ ((P).square (τ) (lookupTy K)).map =
+      PrefixFace.overFace K F ≫ b.val := PrefixFace.paired K F b
+  rw [Category.assoc, pair, ← Category.assoc, q', Category.assoc a,
+    PrefixFace.overFace_inc]
+
+theorem onPrefix (p : Points PrefixFace.key HorizontalEnds.Bit)
+    (l : Names p IntervalObstruction.left HorizontalEnds.left) (r : Names p IntervalObstruction.right HorizontalEnds.right)
+    {c : Cover (G).1}
+    (hit : find (p.pull F.toBase) (𝟙 (G).1) IntervalObstruction.left IntervalObstruction.right = some c)
+    {i j : Nat} (s t : IntervalRecOr.Term K)
+    (x : Substitution.slot (G) i =
+      some ((SectionValues.tagged (P)).pull (τ) ⟨lookupTy K, s⟩))
+    (y : Substitution.slot (G) j =
+      some ((SectionValues.tagged (P)).pull (τ) ⟨lookupTy K, t⟩)) :
+    read (G) (T) (p.pull F.toBase) (𝟙 (G).1) (IntervalRecOr.branches i j) =
+      some (PrefixFace.value K F (IntervalRecOr.combine K s t)) := by
+  let := c.left
+  let := c.right
+  have g := found hit
+  obtain ⟨u, hl⟩ := namedSquare («τ» := F.toBase) l g.1
+  obtain ⟨v, hr⟩ := namedSquare («τ» := F.toBase) r g.2
+  apply glueAgain hit
+  · exact piece («G» := G) (τ) (lookupTy K) s _ c.i x
+      (leg K F c.i _ u hl.w s _ (IntervalRecOr.first_piece K s t))
+  · exact piece («G» := G) (τ) (lookupTy K) t _ c.j y
+      (leg K F c.j _ v hr.w t _ (IntervalRecOr.second_piece K s t))
+
+end
+end RzkBridge.Direct.LocalBranches
