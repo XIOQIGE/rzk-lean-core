@@ -283,22 +283,82 @@ private def form (s : Scope) (ds : Allowed m s.context) (ty : Ty) (e : Expr) :
     else throw ⟨ty.span.start, "identity formation requires the paths profile"⟩
   | _, _ => throw ⟨ty.span.start, "expected a resolved type"⟩
 
+/-- Keep both raw codes in the comparison. Reduction supplies the
+right-hand formation proof by checked substitution at the same bounds.
+Transport the original term to the written application, without a cast. -/
+def betaCertificate (D b x t : Expr) (j l : Level)
+    (domain codomain body argument written value : Proof) : Proof :=
+  let lhs := Expr.app (.lam D b) x
+  let rhs := b.substTerm [] (.single x)
+  let kids := [domain, codomain, body, argument]
+  let member := Proof.node (.letTerm D (.univ l) b x j l.succ) kids
+  let reduced := core (.decode rhs l) [member]
+  let step := core (.conversion (.piBeta D (.univ l) b x j l.succ)) kids
+  let eq := core (.conversion (.codeCongr lhs rhs l)) [written, reduced, step]
+  let back := core (.conversion (.typeSymm lhs rhs l)) [eq]
+  core (.conversion (.transport t rhs lhs l)) [value, back]
+
+/-- At most one result conversion, below declaration lambdas.
+In particular none of the β premises may themselves invoke conversion. -/
+inductive ResultProof (m : Profile) : Proof → Prop where
+  | same {p} : Allowed m p → ResultProof m p
+  | lam {A B t l k p q r} : Allowed m p → Allowed m q → ResultProof m r →
+      ResultProof m (core (.lam A B t l k) [p, q, r])
+  | beta {D b x t j l u v w z p q} : m = .paths →
+      Allowed m u → Allowed m v → Allowed m w → Allowed m z → Allowed m p → Allowed m q →
+      ResultProof m (betaCertificate D b x t j l u v w z p q)
+
+theorem ResultProof.functions {p} (h : ResultProof .functions p) : Direct p := by
+  induction h with
+  | same a => exact a
+  | lam a b _ ih => exact .lam a b ih
+  | beta h => cases h
+
 structure Evidence (m : Profile) (Γ : List Expr) (A e : Expr) where
   formation : Domain m Γ A
   proof : Proof
-  typed : Has Γ e A
-  direct : Allowed m proof
+  typed : Checks m Γ e A
+  direct : ResultProof m proof
+
+/-- The declared type has already passed formation. Reconstruct the
+four premises from its source terms in their respective contexts. -/
+private def checkResult (s : Scope) (ds : Allowed m s.context) (ty : Ty)
+    (pos : Nat) {e} (value : Inferred m s.types e) (T : Expr) (a : Domain m s.types T) :
+    Except Diagnostic (Evidence m s.types T e) := do
+  if h : value.type = T then
+    return ⟨a, value.proof, .same (h ▸ value.typed), .same value.direct⟩
+  let mismatch := Diagnostic.mk pos "local term does not have the declared result type"
+  match ty, hT : T with
+  | .app _ (.family _ _ _ domain body _) arg _, .app (.lam D b) x =>
+    if enabled : m = .paths then
+      let code ← inferLocal s ds domain D
+      let ⟨d, hd⟩ ← code.asDomain domain.span.start
+      let under := extend s d
+      have du : Allowed m under.context := .extend ds d.direct
+      let f ← inferLocal under du body b
+      let hf ← f.expect (.univ a.level) ⟨body.span.start, "result conversion: expected a type-valued body"⟩
+      let u ← inferLocal s ds arg x
+      let hu ← u.expect D ⟨arg.span.start, "application argument type mismatch"⟩
+      let eq ← value.expect (b.substTerm [] (.single x))
+        ⟨pos, "result conversion: beta reduct differs from inferred type"⟩
+      let codomain := core (.universe a.level) [under.context]
+      return ⟨a, betaCertificate D b x e d.level a.level d.proof codomain f.proof u.proof
+          a.proof value.proof,
+        hT.symm ▸ Checks.beta enabled hd (hf.down ▸ f.typed)
+          (hu.down ▸ u.typed) (eq.down ▸ value.typed),
+        .beta enabled d.direct (.univ du) f.direct u.direct a.direct value.direct⟩
+    else throw mismatch
+  | _, _ => throw mismatch
 
 /-- Traverse the two telescopes together, comparing raw scoped domains.
-The type of the final local expression must agree with the written result. -/
+At the leaf, check the inferred type against the original written result. -/
 def synthesize (s : Scope) (ds : Allowed m s.context) (result : Ty) (term : Term)
     (bs : List Binding) (ty tm : Expr) : Except Diagnostic (Evidence m s.types ty tm) :=
   match bs, ty, tm with
   | [], A, e => do
     let a ← form s ds result A
     let r ← inferLocal s ds term e
-    if h : r.type = A then return ⟨a, r.proof, h ▸ r.typed, r.direct⟩
-    else throw ⟨term.span.start, "local term does not have the declared result type"⟩
+    checkResult s ds result term.span.start r A a
   | b :: rest, .pi A B, .lam D t => do
     if eq : D = A then
       let a ← form s ds b.annotation A

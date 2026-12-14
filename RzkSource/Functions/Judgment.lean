@@ -5,10 +5,10 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. The paths profile (G0.8) also
+imports. Both profiles allow nested products. The paths profile (G0.9) also
 admits local type-valued abstraction, identity formation and encoding,
 local family decoding, reflexivity and based elimination with a named
-local carrier and motive.
+local carrier and motive. Result checking permits one typed β step.
 -/
 
 namespace RzkSource.Functions
@@ -255,6 +255,39 @@ theorem LocalFamily.binder_iff {Γ A b T} :
     | binder a t => exact ⟨_, _, a, t, rfl⟩
   · rintro ⟨_, _, a, t, rfl⟩
     exact .binder a t
+
+/-- Synthesis (`Has`) stays exact. Only the final result under the
+declaration binders may be checked against the expansion of its type.
+All premises above the β step are syntax-directed. -/
+inductive Checks (m : Profile) : List Expr → Expr → Expr → Prop where
+  | same {Γ t T} : Has Γ t T → Checks m Γ t T
+  | lam {Γ A t B} : Checks m (A :: Γ) t B → Checks m Γ (.lam A t) (.pi A B)
+  | beta {Γ D b x t j l} : m = .paths →
+      Has Γ D (.univ j) → Has (D :: Γ) b (.univ l) → Has Γ x D →
+      Has Γ t (b.substTerm [] (.single x)) →
+      Checks m Γ t (.app (.lam D b) x)
+
+theorem Checks.functions {Γ t T} (h : Checks .functions Γ t T) : Has Γ t T := by
+  induction h with
+  | same a => exact a
+  | lam _ ih => exact .lam ih
+  | beta h => cases h
+
+/-- At a redex, either the exact type already works or substitution
+must yield the inferred type. No other result conversion is admissible. -/
+theorem Checks.redex_iff {Γ D b x t} :
+    Checks .paths Γ t (.app (.lam D b) x) ↔
+      Has Γ t (.app (.lam D b) x) ∨
+        (∃ j l, Has Γ D (.univ j) ∧ Has (D :: Γ) b (.univ l) ∧ Has Γ x D ∧
+          Has Γ t (b.substTerm [] (.single x))) := by
+  constructor
+  · intro h
+    cases h with
+    | same a => exact .inl a
+    | beta _ a f u v => exact .inr ⟨_, _, a, f, u, v⟩
+  · rintro (h | ⟨_, _, a, f, u, v⟩)
+    · exact .same h
+    · exact .beta rfl a f u v
 
 /-- The entire applied term must synthesize the universe used to
 decode it. A partially applied function is insufficient. -/
