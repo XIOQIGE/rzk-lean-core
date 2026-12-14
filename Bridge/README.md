@@ -788,7 +788,42 @@ Run `lake env lean -DwarningAsError=true tests/ProductBaseChange.lean`
 from `Bridge` for a face substitution with a nonmonic index and a
 failure when the dependent family square is only commutative.
 
+## Selected products and strict substitution
+
+Let A be a realized ordinal table over Γ and B one over A's selected
+total. A product cell over x is a section on the indexing family
+pulled back to the bisimplex of x. To choose an order that survives
+substitution, [SectionLabels](RzkBridge/SectionLabels.lean) records
+the graph of this whole section. Each entry contains three coordinates.
+
+1. The cell of the test, in its horizontal and vertical degrees.
+2. The local label of the index over that cell.
+3. The local label of the dependent value at that index.
+
+The first two recover the point of the indexing pullback. The last
+then recovers the value. This proves injectivity. Under substitution,
+the indexing isomorphism preserves the test cell and the reindex maps
+preserve both labels. The evaluation equation from
+[ProductBaseChange](RzkBridge/ProductBaseChange.lean) therefore gives
+literal equality of the corresponding graphs over every test.
+
+[OrdinalProduct](RzkBridge/OrdinalProduct.lean) uses
+[`OrdinalChart.ofRange`](RzkBridge/RangeChart.lean) to enumerate the
+image of the graph embedding. Only that image needs to be small.
+`piCharts_reindex` gives equality of the charts after comparison and
+`RealizedTable.pi_reindex` gives equality of the complete tables,
+including the horizontal and vertical actions. `piComparison` is an
+isomorphism from the actual product to the selected display over Γ.
+
+The construction assumes a strongly inaccessible ambient μ for the
+product of arbitrary μ-small displays. With a separate strongly
+inaccessible κ, `pi_small` transfers κ-smallness of the inputs to the
+result. A hierarchy with cardinal gaps alone does not supply these
+assumptions. See [Shulman §5](https://arxiv.org/pdf/1307.6248v2#page=17)
+and [Riehl–Shulman Theorem A.3](https://arxiv.org/pdf/1705.07442v5#page=65).
+
+Run `lake env lean -DwarningAsError=true tests/OrdinalProduct.lean`
+from `Bridge` for Boolean sections, size and substitution controls.
 [Issue #696](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/696)
-still needs strict substitution for the selected displays and their
-interpreted term equations. This construction alone provides no
-interpretation of the checked syntax or proof transfer.
+retains the equations for selected abstraction, evaluation and level
+codes. Concrete validity and proof transfer remain open.
