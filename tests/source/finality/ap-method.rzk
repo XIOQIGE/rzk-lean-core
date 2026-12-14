@@ -1,0 +1,5 @@
+def apMethod [i] :
+  Π (A:U i)(B:U i)(x:A)(y:A)(f:Π(t:A),B)(p:[Id A x y]),
+    ([λ (p1:[Id A x x]), [Id B (f x) (f x)]] [refl x])
+  := λ (A:U i)(B:U i)(x:A)(y:A)(f:Π(t:A),B)(p:[Id A x y]),
+       [refl (f x)]

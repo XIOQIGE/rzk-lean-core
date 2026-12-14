@@ -432,7 +432,7 @@ q1 for z1 in the body fails at byte 203 because q1 is a proof of
 applications must typecheck at B.
 
 These diagnostics stop at the motive. The complete declarations still
-need local abstraction in argument position, conversion and the ordered
+need the remaining conversion steps and the ordered
 `ind-path` dependency in both proof and conversion ledgers. Five
 individual BR-1 declarations are covered. Ordered finality with FunExt,
 model validity and transfer remain open.
@@ -481,6 +481,51 @@ The consumer is a local variable. Neither file checks the complete
 call to `ind-path`. Ordered references in both ledgers, conversion,
 the finality root with FunExt, concrete validity and transfer remain
 open.
+
+## Check one β step at a declared result
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/concat-method.rzk
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/ap-method.rzk
+bash tests/source/FunctionSwap.sh
+```
+
+G0.9 changes result checking in `--paths` without adding syntax.
+First try the exact inferred type. For a written result
+`([λ (z:D), B] a)`, one further check is available. Require D and B
+to be universe members in their respective contexts and a to have
+type D. The type inferred for the declaration body must be exactly
+B with a substituted for z. No second reduction is attempted.
+
+For example, p of type `[Id A x y]` checks against
+`([λ (z:A), [Id A x z]] y)`. Changing only the final y to x keeps
+the declared result well formed and fails at the comparison with p.
+Using p as the argument fails earlier at the domain check.
+
+[`Checks.redex_iff`](RzkSource/Functions/Judgment.lean) states the two
+accepted alternatives independently of the proof tree. `Has.unique`
+still applies to inference. The [certificate](RzkSource/Functions/Synthesis.lean)
+uses the same four premises for typed Π β and for typing the substituted
+code. Code congruence checks both formations, symmetry reverses the
+type equality, and transport preserves the term at the written type.
+The [native test](tests/source/MethodBeta.lean) replaces the proof
+of y by a valid proof of x under the unchanged β node.
+
+[`checkProfile_sound`](RzkSource/Functions/Check.lean) uses `checked`
+for the source result judgment and `proofs` on the returned record for
+the rule restrictions. Formation stays conversion-free. The body permits
+one such conversion beneath the declaration lambdas. The functions
+profile still supplies `localTyping` and `direct` by projection lemmas.
+Both replays remain closed under faithful file reads and Lean execution.
+
+The two examples specialize the outer binder of the corresponding
+BR-1 motive at the fixed start, then apply the remaining abstraction to
+reflexivity. The bodies are the fourth arguments p and `[refl (f x)]`.
+These are method checks only. The complete calls still need conversion
+inside another application and at argument positions, plus the ordered
+`ind-path` reference in both ledgers. Finality with FunExt, concrete
+model validity and Lean transfer remain open.
 
 ## Read one annotated declaration
 

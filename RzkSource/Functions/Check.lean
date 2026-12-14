@@ -14,7 +14,7 @@ structure ProfileTyped (profile : Profile) (input : ByteArray) (v h : Nat)
   source : ProfileSource profile input d
   resolved : Resolved d c
   inventory : Forms [] c.type l ls
-  localTyping : Has [] c.body c.type
+  checked : Checks profile [] c.body c.type
   height : v + 1 < h
   typeScope : (bounded v h (c.formation l)).Admissible [] (signature ls)
   bodyScope : (bounded v h c.typing).Admissible [] (signature ls)
@@ -29,7 +29,7 @@ structure ProfileChecked (profile : Profile) (input : ByteArray) (v h : Nat) whe
   typeProof : Proof
   bodyProof : Proof
   judgment : ProfileTyped profile input v h decl claim level levels
-  direct : Allowed profile typeProof ∧ Allowed profile bodyProof
+  proofs : Allowed profile typeProof ∧ ResultProof profile bodyProof
   typeOK : (checker (limits v h)).verify (claim.formation level) typeProof = true
   bodyOK : (checker (limits v h)).verify claim.typing bodyProof = true
 
@@ -69,8 +69,8 @@ def checkProfile (profile : Profile) (input : ByteArray) (v h : Nat) :
       ⟨a.direct, ev.direct⟩, pf.down, pb.down⟩
 
 /-- Every successful profile check supplies the independent source judgment
-and closed replay of both emitted trees. The returned `direct` proofs
-also restrict both trees to the explicit rule set. -/
+and closed replay of both emitted trees. The `proofs` field limits
+conversion to the result spine of the body proof. -/
 theorem checkProfile_sound {profile input v h} {r : ProfileChecked profile input v h}
     (_ok : checkProfile profile input v h = .ok r) :
     ProfileTyped profile input v h r.decl r.claim r.level r.levels ∧
@@ -82,6 +82,12 @@ theorem checkProfile_sound {profile input v h} {r : ProfileChecked profile input
 abbrev Typed := ProfileTyped .functions
 abbrev Checked := ProfileChecked .functions
 abbrev checkFile := checkProfile .functions
+
+theorem ProfileTyped.localTyping {input v h d c l ls}
+    (r : Typed input v h d c l ls) : Has [] c.body c.type := r.checked.functions
+
+theorem ProfileChecked.direct {input v h} (r : Checked input v h) :
+    Direct r.typeProof ∧ Direct r.bodyProof := ⟨r.proofs.1, r.proofs.2.functions⟩
 
 theorem checkFile_sound {input v h} {r : Checked input v h}
     (ok : checkFile input v h = .ok r) :
