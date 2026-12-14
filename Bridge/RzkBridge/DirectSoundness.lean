@@ -1189,10 +1189,175 @@ theorem Point.law (p : Point W C) : ApplicationLaw W C := by
 
 end PointedTests
 
+section Migrate
+variable (W)
+open Formation Substitution Terms Tests
+open PrefixFace (key)
+
+def prior (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible) (B : BisimplicialSet.{0}) :
+    World μ PointedSyntax.L :=
+  { World.bounded K hμ B with
+    base := fun cubes _ => if cubes = [.interval] then HorizontalEnds.H else B }
+
+variable (B : BisimplicialSet.{0})
+
+local notation "V" => prior (tower W) W.large B
+local notation "F" => PrefixFace.tel (tower W) (prefixFace W)
+local notation "Q" => PrefixFace.program (tower W) (prefixFace W) W.large
+local notation "I" => interpret PointedSyntax.L (tower W) (Q)
+
+private theorem lookupMove {G D : Tel μ} {σ : D.1 ⟶ G.1}
+    (l : ∀ i, slot D i = (slot G i).map ((SectionValues.tagged (ordinalComprehension μ)).pull σ)) :
+    Renames G D id σ := by
+  intro i a h
+  rw [id, l i, h]
+  rfl
+
+private theorem moveSlots :
+    Renames (initial W) (F) id (prefixFace W).map :=
+  lookupMove (prefixFace W).lookup
+
+private theorem movement (t : Telescope (V).H key.types) :
+    Moves (V).H key.types key.types (initial W) (F) Expr.var (prefixFace W).map := by
+  obtain ⟨G, e, _, s, _⟩ := t.compute (hμ := W.large) HorizontalEnds.H
+  have eq := Option.some.inj (e.symm.trans (prefixEval W))
+  subst G
+  apply Moves.renaming (moveSlots W) s _ (fun _ _ h => h)
+  intro i l h
+  change [(Modality.id, Expr.var 1), (Modality.id, Expr.var 0), (Modality.id, Expr.univ .zero)][i]? =
+    some (Modality.id, Expr.univ l) at h
+  match i with
+  | 0 | 1 => cases h
+  | 2 =>
+    have e : Level.zero = l := Expr.univ.inj (congrArg Prod.snd (Option.some.inj h))
+    subst l
+    exact ⟨PrefixFace.slot _ _⟩
+  | n + 3 => cases h
+
+private theorem readTerm {a A : Expr} {z : Entry μ (F).1}
+    (u : Computes (V).H W.large (V).hints key.types (F) a A z) :
+    (I).TermDenotes key (F) z.1 a z.2 := by
+  have h := u.denotes (ctx := key) (base := fun _ _ => (F).1)
+  cases a with
+  | var => exact h
+  | recOr => have q := u.term; cases q
+  | _ =>
+    apply ((PrefixFace.select (tower W) (prefixFace W) W.large).term
+      (H := tower W) z.1 _).trans
+    exact h
+
+private theorem pullTyping {G D : Tel μ} {σ : D.1 ⟶ G.1} {a A : Expr}
+    (eval : evaluated W key (here W key) G) (r : Renames G D id σ)
+    (m : Moves W.H key.types key.types G D Expr.var σ)
+    (p : SectionLaw W key a A) :
+    ∃ z, Computes W.H W.large W.hints key.types D a A z := by
+  obtain ⟨z, _, c⟩ := p eval m (Images.renaming (keys := W.hints) r) (Aligned.refl _ _ _ _)
+  simp only [Expr.substTerm_id] at c
+  exact ⟨_, c⟩
+
+private theorem pullEqual {G D : Tel μ} {σ : D.1 ⟶ G.1} {a b A : Expr}
+    (eval : evaluated W key (here W key) G) (r : Renames G D id σ)
+    (m : Moves W.H key.types key.types G D Expr.var σ)
+    (p : EqualityLaw W key a b A) :
+    ∃ z, Computes W.H W.large W.hints key.types D a A z ∧
+      Computes W.H W.large W.hints key.types D b A z := by
+  obtain ⟨⟨l⟩, ⟨q⟩, u⟩ := p
+  obtain ⟨z, _, _, c, d⟩ := u l q eval m (Images.renaming (keys := W.hints) r)
+    (Fits.id (W := W) l) (Fits.id (W := W) q)
+  simp only [Expr.substTerm_id] at c d
+  exact ⟨_, c, d⟩
+
+private theorem readTable {A : Expr} {X : RealizedTable μ μ (F).1}
+    (x : evaluate (V).H W.large key.types (F) A = some X) :
+    (I).interpType key (F) A = some X := by
+  apply ((PrefixFace.select (tower W) (prefixFace W) W.large).type (H := tower W) A).trans
+  exact x
+
+private theorem readTyping {a A : Expr} (t : Telescope (V).H key.types)
+    (u : Typing (V).H (V).hints key.cubes key.types a A) :
+    (I).Valid (.hasType key a A) := by
+  obtain ⟨z, c⟩ := pullTyping (V) (prefixEval W) (moveSlots W) (movement W B t)
+    (sections (W := V) (ctx := key) t u)
+  have s := PrefixFace.select (tower W) (prefixFace W) W.large
+  exact ⟨F, s.ready, z.1, readTable W B c.type, z.2, readTerm W B (A := A) (a := a) (z := z) c⟩
+
+private theorem readEqual {a b A : Expr} (t : Telescope (V).H key.types)
+    (e : EqualityLaw (V) key a b A) :
+    (I).Valid (.termEq key a b A) := by
+  obtain ⟨z, c, d⟩ := pullEqual (V) (prefixEval W) (moveSlots W) (movement W B t) e
+  have s := PrefixFace.select (tower W) (prefixFace W) W.large
+  exact ⟨F, s.ready, z.1, readTable W B c.type, z.2,
+    readTerm W B (A := A) (a := a) (z := z) c, readTerm W B (A := A) (a := b) (z := z) d⟩
+
+private theorem noCover {γ : Context} {φ ψ : Tope} {x y A : Expr}
+    (t : Telescope (V).H γ.types)
+    (p : Horizontal.Placed (V).H W.large (V).hints (V).atlas (here (V) γ) γ φ ψ x y A) :
+    False := by
+  obtain ⟨_, e, _⟩ := t.compute (hμ := W.large) (here (V) γ)
+  obtain ⟨_, hit, _⟩ := p e
+  cases hit
+
+private theorem noCut {γ : Context} {φ : Tope} {A a : Expr} {l : Level}
+    (d : Restricted.Rule (V).H W.large (V).hints (V).faces (V).base γ A φ a l) : False := by
+  obtain ⟨_, e, _⟩ := d.tel.compute (hμ := W.large) (here (V) γ)
+  obtain ⟨_, hit, _⟩ := d.placed e
+  cases hit
+
+private theorem atKey {s : Step} (d : Derivation (V) s) (e : s.raw.context = key) :
+    (I).Valid s.raw := by
+  have c := PrefixFace.select (tower W) (prefixFace W) W.large
+  have a := d.sound.2.2
+  cases d with
+  | @context γ _ _ _ =>
+    change γ = key at e
+    subst γ
+    exact ⟨F, c.ready⟩
+  | @form γ A l _ u =>
+    change γ = key at e
+    subst γ
+    obtain ⟨h, X, x, small⟩ := u.compute (hμ := W.large) (movement W B a.1.1).dst
+    apply c.formed (H := tower W) (A := A) (X := X) h
+    · exact x
+    · exact small
+  | @member γ _ _ _ =>
+    change γ = key at e
+    subst γ
+    exact (PrefixFace.member (tower W) (prefixFace W) W.large a.2.1).2
+  | @term γ _ _ _ u =>
+    change γ = key at e
+    subst γ
+    exact readTyping W B a.1.1 u
+  | @equal γ _ _ _ _ _ =>
+    change γ = key at e
+    subst γ
+    exact readEqual W B a.1.1 a.2
+  | projected _ _ _ hit _ | projectedBeta _ _ _ _ _ _ _ hit _ _ => cases hit
+  | paste | left | right => exact (noCover W B a.1.1 a.2.2.1).elim
+  | @plain γ _ _ t =>
+    change γ = key at e
+    subst γ
+    exact readTyping W B a.1.1 t.sound.2.2.2.1
+  | covered d =>
+    have t := d.sound.2.2
+    exact (noCover W B t.1.1 t.2.2.1).elim
+  | restrict | forget => exact (noCut W B a.2.1).elim
+  | cast | boundary => exact (noCut W B a.2.1.1).elim
+
+/-- Pull every prior direct derivation at the newly selected key along
+the endpoint inclusion. The old bounded replay has no covers, cuts or
+binder hints. Only its actual derivations are transported. -/
+theorem priorValid {s : Step} (h : Original W) (d : Derivation (V) s)
+    (e : s.raw.context = key) : W.model.Valid s.raw :=
+  (World.selected_chart (W := W) (P := Q) h
+    (PrefixFace.select (tower W) (prefixFace W) W.large) e).mpr (atKey W B d e)
+
+end Migrate
+
 /-- Bounded instances add the chart-specific syntax whose evaluators
 use the four-slot interval and the projected pointed family. -/
 inductive Case where
   | shared (s : Step)
+  | pulled (B : BisimplicialSet.{0}) (s : Step)
   | faceMember (a : Expr) (l : Level)
   | original | ambient | variableZ | forget | coerce | prescription | boundary
   | argument (C : BisimplicialSet.{0})
@@ -1202,6 +1367,7 @@ inductive Case where
 
 def Case.raw : Case → Judgment
   | .shared s => s.raw
+  | .pulled _ s => s.raw
   | .faceMember a l => .hasType PrefixFace.key a (.univ l)
   | .original => .hasType PrefixFace.key IntervalObstruction.b IntervalObstruction.A
   | .ambient => .isType Γz Az .zero
@@ -1219,6 +1385,9 @@ variable (W)
 
 inductive Proof : Case → Prop where
   | shared {s : Step} : Derivation W s → Proof (.shared s)
+  | pulled {B : BisimplicialSet.{0}} {s : Step} : Original W →
+      Derivation (prior (tower W) W.large B) s → s.raw.context = PrefixFace.key →
+      Proof (.pulled B s)
   | ambient : Input W → Tests.here W IntervalObstruction.Γ = HorizontalEnds.H →
       Proof (.shared intervalBase) → Proof .ambient
   | variableZ : Proof .ambient → Proof .variableZ
@@ -1246,6 +1415,8 @@ def FrameLaw : Prop :=
 
 def Action : Case → Prop
   | .shared s => Stable W s
+  | .pulled B s => Original W ∧ Stable (prior (tower W) W.large B) s ∧
+      Substitution.Renames (initial W) (PrefixFace.tel (tower W) (prefixFace W)) id (prefixFace W).map
   | .ambient | .variableZ | .forget => FrameLaw W ∧ PrefixLaw W
   | .coerce => CastLaw W ∧ PrefixLaw W
   | .faceMember a l => Original W ∧ Tests.FamilyLaw W PrefixFace.key a l
@@ -1282,6 +1453,8 @@ theorem sound {s : Case} (d : Proof W s) :
     Derivable PointedSyntax.L s.raw ∧ W.model.Valid s.raw ∧ Action W s := by
   induction d with
   | shared d => exact d.sound
+  | @pulled B s h d e =>
+    exact ⟨d.sound.1, priorValid W B h d e, h, d.sound.2.2, moveSlots W⟩
   | ambient p e _ ih =>
     have d : Derivable PointedSyntax.L (.isType IntervalObstruction.Γ IntervalObstruction.A .zero) :=
       ih.1
@@ -1369,6 +1542,10 @@ theorem replayMember {V : World μ PointedSyntax.L} {a : Expr} {l : Level}
   have f : Formation.Form V.H PrefixFace.key.types a l := d.sound.2.2.2.1
   rw [e] at f
   exact .faceMember rfl f
+
+theorem replayPrior {s : Step} (d : Derivation (prior K hμ B) s)
+    (e : s.raw.context = PrefixFace.key) : Proof (J) (.pulled B s) :=
+  .pulled rfl d e
 
 theorem original : Proof (J) .original :=
   .original rfl rfl (.shared (oldForm K hμ B))

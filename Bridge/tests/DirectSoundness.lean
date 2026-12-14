@@ -279,6 +279,35 @@ example :
     .basic ((PrincipalLevel.univ .zero).universeType PointedSyntax.allowed)
   exact Composite.shared (Proof.faceMember (W := R) rfl f)
 
+local notation "Old" => Mounted.prior K hμ pointContext
+
+private theorem oldCtx : Derivation (Old) (.context PrefixFace.key) := by
+  have t := (Mounted.oldForm K hμ pointContext).sound.2.2.1.1
+  have n : PrefixFace.key ≠ Γz := by decide
+  have e : PrefixFace.key ≠ Interval.onFace := by decide
+  have d : PrefixFace.key ≠ PointedSyntax.Γ := by decide
+  refine .context t rfl ?_
+  simp [Mounted.prior, World.bounded, World.joined, Interval.program, World.pointedProgram,
+    Application.program, n, e, d]
+
+-- The prior ambient formation still enters the composite derivation.
+private theorem ambientForm : Composite.Form (R) PrefixFace.key A .zero := by
+  have f : Derivation (Old) (.form PrefixFace.key A .zero) :=
+    .form (oldCtx K hμ) (.basic ((PrincipalLevel.var (i := 2) rfl).universeType zero))
+  exact .previous (replayPrior K hμ pointContext f rfl) rfl
+
+example : Derivable L (.isType PrefixFace.key A .zero) ∧
+    (Composite.model (R)).Valid (.isType PrefixFace.key A .zero) :=
+  (ambientForm K hμ).valid
+
+private theorem priorX : Derivation (Old) (.term PrefixFace.key x A) :=
+  .term (oldCtx K hμ) (.var (i := 1) (A := .var 0) rfl)
+
+example : Derivable L (.hasType PrefixFace.key x A) ∧
+    (Composite.model (R)).Valid (.hasType PrefixFace.key x A) ∧
+    Action (R) (.pulled pointContext (.term PrefixFace.key x A)) :=
+  Composite.shared (replayPrior K hμ pointContext (priorX K hμ) rfl)
+
 -- The slot for the type code cannot stand for its own element.
 private theorem bad (M : OrdinalHierarchy μ 3) (G : PrefixFace.Change M) (large : μ.IsInaccessible) :
     ¬ (interpret L M (PrefixFace.program M G large)).Valid
