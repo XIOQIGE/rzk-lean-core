@@ -30,6 +30,17 @@ def main : IO Unit := do
   let c ← IO.FS.readBinFile "tests/source/project/Client.rzk.md"
   let p ← project m b c
   let r ← checked p 0 2
+  let a := r.data.application
+  unless a.prefixDecl.span.stop = a.callee.span.stop ∧
+      a.decl.span.stop = a.second.span.stop ∧ a.decl.body.span.stop = a.second.span.stop ∧
+      c.extract a.second.span.start a.second.span.stop = "y".toUTF8 do
+    throw (IO.userError "client declaration must include both arguments")
+  let bad := c.set! a.second.span.start 41
+  let q ← project m b bad
+  match Project.check q 0 2 with
+  | .ok _ => throw (IO.userError "punctuation accepted as a second argument")
+  | .error e => unless e.diagnostic.offset = a.second.span.start do
+      throw (IO.userError s!"wrong second argument location {repr e}")
   let U := Expr.univ (.var 0)
   let T := Expr.pi U (.pi (.var 0) (.var 1))
   let f := Expr.lam U (.lam (.var 0) (.var 0))

@@ -16,7 +16,7 @@ structure ReadResult {α : Type} (rule : Rule α) (ts : List Token) where
   rest : List Token
   valid : rule ts value rest
 
-private abbrev Reader {α : Type} (rule : Rule α) :=
+abbrev Reader {α : Type} (rule : Rule α) :=
   (ts : List Token) → Except Diagnostic (ReadResult rule ts)
 
 private def expected (eof : Nat) (wanted : String) (ts : List Token) : Diagnostic :=
@@ -24,13 +24,13 @@ private def expected (eof : Nat) (wanted : String) (ts : List Token) : Diagnosti
   | [] => ⟨eof, s!"expected {wanted} at end of input"⟩
   | t :: _ => ⟨t.span.start, s!"expected {wanted}, found '{t.text}'"⟩
 
-private def mark (eof : Nat) (s : String) : Reader (Mark s)
+def readMark (eof : Nat) (s : String) : Reader (Mark s)
   | [] => .error (expected eof s [])
   | t :: ts =>
     if h : t.text = s then .ok ⟨t, ts, .here h⟩
     else .error (expected eof s (t :: ts))
 
-private def name (eof : Nat) : Reader Name
+def readName (eof : Nat) : Reader Name
   | [] => .error (expected eof "identifier" [])
   | t :: ts =>
     if h : identifier t.text then .ok ⟨t, ts, .here h⟩
@@ -38,19 +38,19 @@ private def name (eof : Nat) : Reader Name
 
 private def expression (eof : Nat) : Reader Expression := fun ts => do
   if ts.head?.map Token.text == some "U" then
-    let u ← mark eof "U" ts
-    let i ← name eof u.rest
+    let u ← readMark eof "U" ts
+    let i ← readName eof u.rest
     return ⟨.univ u.value i.value, i.rest, .univ u.valid i.valid⟩
   else
-    let x ← name eof ts
+    let x ← readName eof ts
     return ⟨.ref x.value, x.rest, .ref x.valid⟩
 
 private def binding (eof : Nat) : Reader Binding := fun ts => do
-  let l ← mark eof "(" ts
-  let x ← name eof l.rest
-  let c ← mark eof ":" x.rest
+  let l ← readMark eof "(" ts
+  let x ← readName eof l.rest
+  let c ← readMark eof ":" x.rest
   let a ← expression eof c.rest
-  let r ← mark eof ")" a.rest
+  let r ← readMark eof ")" a.rest
   return ⟨⟨x.value, a.value, ⟨l.value.span.start, r.value.span.stop⟩⟩, r.rest,
     .mk l.valid x.valid c.valid a.valid r.valid⟩
 
@@ -67,9 +67,9 @@ private def bindings (eof : Nat) : Nat → Reader Bindings
       return ⟨[b.value], b.rest, .one b.valid⟩
 
 private def telescope (eof : Nat) (s : String) : Reader (Abstract s) := fun ts => do
-  let k ← mark eof s ts
+  let k ← readMark eof s ts
   let bs ← bindings eof k.rest.length k.rest
-  let c ← mark eof "," bs.rest
+  let c ← readMark eof "," bs.rest
   let a ← expression eof c.rest
   return ⟨⟨bs.value, a.value, ⟨k.value.span.start, a.value.span.stop⟩⟩, a.rest,
     .mk k.valid bs.valid c.valid a.valid⟩
@@ -78,14 +78,14 @@ private def telescope (eof : Nat) (s : String) : Reader (Abstract s) := fun ts =
 arguments. The caller is responsible for consuming the entire suffix. -/
 def parsePrefix (eof : Nat) (ts : List Token) :
     Except Diagnostic (ReadResult Definition ts) := do
-  let k ← mark eof "def" ts
-  let id ← name eof k.rest
-  let l ← mark eof "[" id.rest
-  let i ← name eof l.rest
-  let r ← mark eof "]" i.rest
-  let c ← mark eof ":" r.rest
+  let k ← readMark eof "def" ts
+  let id ← readName eof k.rest
+  let l ← readMark eof "[" id.rest
+  let i ← readName eof l.rest
+  let r ← readMark eof "]" i.rest
+  let c ← readMark eof ":" r.rest
   let ty ← telescope eof "Π" c.rest
-  let assign ← mark eof ":=" ty.rest
+  let assign ← readMark eof ":=" ty.rest
   let body ← telescope eof "λ" assign.rest
   return ⟨⟨id.value, i.value, ty.value, body.value, ⟨k.value.span.start, body.value.span.stop⟩⟩,
     body.rest, .mk k.valid id.valid l.valid i.valid r.valid c.valid ty.valid assign.valid body.valid⟩

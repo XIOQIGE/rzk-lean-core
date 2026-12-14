@@ -41,29 +41,35 @@ structure Input where
 
 structure Application where
   moduleName : Token
-  decl : Declaration
+  prefixDecl : Declaration
   callee : Token
   level : Token
   first : Token
   second : Token
 
+/-- The prefix retains the parser's original head atom and its exact spans.
+The complete declaration and λ extend through the final argument. -/
+def Application.decl (a : Application) : Declaration :=
+  let d := a.prefixDecl
+  let body := {d.body with span := ⟨d.body.span.start, a.second.span.stop⟩}
+  {d with body, span := ⟨d.span.start, a.second.span.stop⟩}
+
 /-- The prefix ends at the referenced name. Consume exactly [level] x y. -/
 def application (code : ByteArray) : Except Diagnostic Application := do
   let tokens ← lex code
-  let keyword :: m :: rest := tokens | throw ⟨0, "expected import and module name"⟩
-  unless keyword.text == "import" && identifier m.text do
-    throw ⟨keyword.span.start, "expected import and module name"⟩
-  let p ← parsePrefix code.size rest
+  let k ← readMark code.size "import" tokens
+  let m ← readName code.size k.rest
+  let p ← parsePrefix code.size m.rest
   let .ref f := p.value.body.result
     | throw ⟨p.value.body.result.span.start, "expected imported declaration"⟩
-  let l :: i :: r :: x :: y :: tail := p.rest
-    | throw ⟨f.span.stop, "expected [level] and two arguments"⟩
-  if let extra :: _ := tail then throw ⟨extra.span.start, "expected end of input after application"⟩
-  unless l.text == "[" && identifier i.text && r.text == "]" do
-    throw ⟨l.span.start, "expected [level]"⟩
-  unless identifier x.text && identifier y.text do
-    throw ⟨x.span.start, "expected two variable arguments"⟩
-  return ⟨m, p.value, f, i, x, y⟩
+  let l ← readMark code.size "[" p.rest
+  let i ← readName code.size l.rest
+  let r ← readMark code.size "]" i.rest
+  let x ← readName code.size r.rest
+  let y ← readName code.size x.rest
+  if let extra :: _ := y.rest then
+    throw ⟨extra.span.start, "expected end of input after application"⟩
+  return ⟨m.value, p.value, f, i.value, x.value, y.value⟩
 
 /-- Independently resolve both argument occurrences under the actual λ binders.
 The earlier closed body is the function at the head of the resulting application. -/
@@ -74,7 +80,7 @@ def Application.resolve (a : Application) (name : String) (fn : Expr) : Except D
   if a.callee.text ≠ name then
     throw ⟨a.callee.span.start, s!"unresolved declaration '{a.callee.text}'"⟩
   if d.name.text == name || d.body.binders.any (·.name.text == name) then
-    throw ⟨a.callee.span.start, "imported name shadowed by local binder"⟩
+    throw ⟨a.callee.span.start, "imported name shadowed by local declaration or binder"⟩
   let arg (x : Token) := RzkSource.resolve {d with body := {d.body with result := .ref x}}
   let left ← arg a.first
   let right ← arg a.second
