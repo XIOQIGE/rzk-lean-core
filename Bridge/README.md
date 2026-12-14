@@ -965,3 +965,35 @@ taking a section supplied by unrestricted trace realization to a global
 section here is impossible. This leaves the conditional soundness theorem
 intact. General evaluation coherence and concrete bounded validity remain
 open.
+
+## Why unrestricted realization fails for these choices
+
+[IntervalObstruction](RzkBridge/IntervalObstruction.lean) checks the
+[bounded probe](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1402#issuecomment-7688134094)
+at `RzkCore.Verify.limits`. In the interval context with A, x and y,
+the kernel derives formation of the restriction T. The proof uses a
+tope certificate for the empty overlap. It never derives a term of T.
+The actual semantic telescope looks up A, x and y at indices 2, 1
+and 0. Substitution of its tagged results recovers the selected code
+and both ordered values.
+
+Under the evaluation laws and product comparison, choosing the boundary
+value on the face and x elsewhere gives pointwise membership. This case
+split is external. `no_realization` rules out producing a section of the
+selected restriction for every such trace. The proof uses the absence of
+a section over the mixed assignment. Matching endpoints admit sections.
+
+For a proposed presentation, `incompatible` needs just a map on sections
+after substitution to the mixed instance. The stronger strict comparison
+is also explicit. If the underlying split comprehension category is the
+chosen one, `no_interpretation` excludes agreement of the actual partial
+interpreter's context and type outputs with this telescope and table
+under the same hypotheses. Neither comparison follows from the existing
+interface. This leaves `Presentation.sound` conditional on its hypotheses.
+
+The next step for [#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703)
+is a positive evaluator whose results respect restriction along every
+test, including the codes and forgetful maps. These calculations give no
+such general induction, concrete sound model or proof transfer.
+Run `lake env lean -DwarningAsError=true tests/IntervalObstruction.lean`
+in `Bridge` for the standard hierarchy.
