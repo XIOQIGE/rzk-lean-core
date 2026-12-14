@@ -5,13 +5,15 @@ import RzkSource.Correspondence
 
 The separate G0.2 function profile uses the G0.1 lexer and J0.1 ordinary
 binders. There is a single written level, no schematic prefix and no
-imports. Both profiles allow nested products. The paths profile (G0.12) also
+imports. Both profiles allow nested products. The paths profile (G0.13) also
 admits local type-valued abstraction, identity formation and encoding,
 local family decoding, reflexivity and based elimination with a named
 local carrier and motive. Result checking permits one typed β step or the two
 steps of a local motive applied to a variable and a fixed argument.
 A method application can use this comparison and then take further
-arguments that synthesize at the exact substituted domains.
+arguments that synthesize at the exact substituted domains. At the return,
+the family applied to the last two arguments may reduce to the written
+identity type.
 -/
 
 namespace RzkSource.Functions
@@ -378,17 +380,36 @@ theorem Continued.compatible {m Γ t A B} (h : Continued m Γ t A) (b : Has Γ t
       obtain ⟨_, rfl⟩ := Expr.pi.inj (ih g)
       rfl
 
+/-- The two substitutions used at the return of a continued call.
+Keep the open family and its specialization checked independently. -/
+structure MotiveReduction (Γ : List Expr) (D E b : Expr) (n : Nat) (p : Expr)
+    (j k l : Level) : Prop where
+  domain : Has Γ D (.univ j)
+  family : LocalFamily (D :: Γ) (.lam E b) (.pi E (.univ l))
+  point : Has Γ (.var n) D
+  specialized : Has Γ (E.substTerm [] (.single (.var n))) (.univ k)
+  body : Has (E.substTerm [] (.single (.var n)) :: Γ)
+    (b.substTerm [] (TermSubst.single (.var n)).lift) (.univ l)
+  argument : Has Γ p (E.substTerm [] (.single (.var n)))
+
 /-- Preserve the original result and method comparisons independently
 of continuing a call under the outer declaration lambdas. -/
 inductive BodyChecks (m : Profile) : List Expr → Expr → Expr → Prop where
   | checked {Γ t A} : Checks m Γ t A → BodyChecks m Γ t A
   | continued {Γ t A} : m = .paths → Continued m Γ t A → BodyChecks m Γ t A
+  | returned {Γ g D E b d n p j k l A x y} : m = .paths →
+      Continued m Γ (.app (.app (.app (.app g (.lam D (.lam E b))) d) (.var n)) p)
+        (.app (.app (.lam D (.lam E b)) (.var n)) p) →
+      MotiveReduction Γ D E b n p j k l →
+      (b.substTerm [] (TermSubst.single (.var n)).lift).substTerm [] (.single p) = .id A x y →
+      BodyChecks m Γ (.app (.app (.app (.app g (.lam D (.lam E b))) d) (.var n)) p) (.id A x y)
   | lam {Γ A t B} : BodyChecks m (A :: Γ) t B → BodyChecks m Γ (.lam A t) (.pi A B)
 
 theorem BodyChecks.functions {Γ t T} (h : BodyChecks .functions Γ t T) : Has Γ t T := by
   induction h with
   | checked c => exact c.functions
   | continued h => cases h
+  | returned h => cases h
   | lam _ ih => exact .lam ih
 
 /-- The entire applied term must synthesize the universe used to
