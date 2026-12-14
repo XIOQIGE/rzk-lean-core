@@ -20,6 +20,7 @@ import RzkCore.SourceReplay
 import RzkCore.Certificate
 import RzkCore.ShapeTyping
 import RzkCore.DependentPi
+import RzkCore.CheckedSubstitutionInterchange
 import RzkCore.DependentSigma
 import RzkCore.Restriction
 import RzkCore.ShapeRealization
