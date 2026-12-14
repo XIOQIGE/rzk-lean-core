@@ -47,11 +47,44 @@ for the written names, annotations and byte positions. The theorem starts
 at the bytes delivered by file I/O and assumes the Lean runtime executes
 the definitions faithfully. It makes no completeness claim.
 
-The [changed body](tests/source/wrong-body.rzk) parses as `A`. Determining
-that it fails typing belongs to #1092. The [second declaration](tests/source/trailing.rzk)
-fails at its first token. The installed checker, correspondence to the
-adopted grammar and checked judgment, and model interpretation remain
-separate obligations under #1093, #1374 and #530.
+## Check one bounded instance
+
+Import [RzkSource.Check](RzkSource/Check.lean) and call
+`RzkSource.checkFile bytes value height` on the original file bytes.
+Run `lake env lean -DwarningAsError=true --run tests/source/Check.lean`
+for the [executable examples](tests/source/Check.lean).
+
+* This J0.1 slice requires two ordinary binders per telescope. The
+  [resolver](RzkSource/Resolve.lean) checks the written level, forbids
+  duplicate ordinary names within each telescope and resolves each
+  annotation in the older scope. Π and λ names may differ. A written
+  underscore is an ordinary identifier and never denotes a hole.
+* The type and body have independent de Bruijn translations. Annotations
+  must agree after resolution. There are no written level inequalities
+  or schema arguments. The signature includes premise levels, raw
+  product maxima and their simplified results. Both raw judgments pass
+  `SchemaInstance.check` for the supplied level value and finite height.
+* The checker constructs formation and typing certificates from the
+  resolved expressions, using context extension, variable lookup,
+  universe formation, decoding, encoding, Π and λ. It replays both with
+  `FullVerify.checker` and an empty dependency footprint. No user plan,
+  imported claims, assumptions, implicit arguments or conversion search.
+* A successful `Checked bytes value height` retains the parsed declaration,
+  resolution witnesses, bounds and both certificates. `Checked.sound`
+  gives the source derivation, resolution and both bounded `Derivable`
+  judgments. Only the fixed instance is certified. The construction of
+  certificates need not be trusted for either derivation.
+
+The identity succeeds at (0,2) and (1,3). At (1,2) the required successor
+does not fit. The [changed body](tests/source/wrong-body.rzk) resolves to
+variable 1 and passes scope checks. It fails body replay because A has
+type U i where A was required. The same body succeeds with result U i.
+A [second declaration](tests/source/trailing.rzk) fails during parsing.
+
+The result assumes faithful I/O and Lean execution. Rejection makes no
+claim of general nonderivability. Installation (#1093), correspondence to
+the adopted language including level rules and projects (#1374), and a
+concrete model interpretation (#530) remain separate obligations.
 
 ## What the code establishes
 
