@@ -39,6 +39,7 @@ import RzkBridge.TypedBoundary
 import RzkBridge.HorizontalRestriction
 import RzkBridge.BoundaryCover
 import RzkBridge.BoundaryBaseChange
+import RzkBridge.BoundaryCoverBaseChange
 import RzkBridge.BoundaryWeakening
 import RzkBridge.GuardClosure
 import RzkBridge.OrdinalRestriction
