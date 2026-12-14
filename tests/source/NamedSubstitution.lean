@@ -1,5 +1,4 @@
-import RzkSource.Functions.Check
-import RzkSource.Functions.NamedSubstitution
+import RzkSource.Functions.EnclosingInput
 
 open RzkCore RzkCore.FullVerify RzkSource.Functions
 namespace NamedTests
@@ -12,22 +11,25 @@ def checked (path : String) : IO (Σ bytes, ProfileChecked .paths bytes 0 3) := 
   let .ok r := checkProfile .paths bytes 0 3 | throw (IO.userError s!"failed checking {path}")
   return ⟨bytes, r⟩
 
-def dependency : IO CheckedDeclaration := do
+def dependency : IO (DeclarationSubmission Certificate) := do
   let ⟨_, base⟩ ← checked "tests/source/finality/ind-path.rzk"
   let d : DeclarationInstance :=
     ⟨⟨"local", "test", "ind-path.rzk", [], base.decl.name.text⟩, [],
       RzkSource.signature base.levels, RzkSource.bounded 0 3 base.claim.typing⟩
-  let inputs : List (DeclarationSubmission Certificate) := [⟨d, some ⟨base.bodyProof, []⟩⟩]
-  let some [prior] := FullVerify.run [] inputs | throw (IO.userError "earlier declaration failed")
-  return prior
+  return ⟨d, some ⟨base.bodyProof, []⟩⟩
 
-def request (earlier : CheckedDeclaration) (name : String) : IO NamedSubstitution.Request := do
+def request (earlier : CheckedDeclaration) (name : String) :
+    IO (DeclarationInstance × Enclosing.Input) := do
   let .hasType _ value _ := earlier.declaration.instanceData.judgment
     | throw (IO.userError "expected a closed typing")
   let ⟨_, localCall⟩ ← checked s!"tests/source/finality/{name}-result.rzk"
+  let .ok (d, i) := Enclosing.prepare localCall earlier.declaration ⟨"local", "test", name, [], name⟩
+    | throw (IO.userError "failed to prepare enclosing certificate")
   let some r := NamedSubstitution.extract earlier.key value 6 localCall.bodyProof
     | throw (IO.userError "missing local lambda")
-  return r
+  require (decide (i.request.typing = r.typing ∧ i.request.comparison = r.comparison))
+    "wrong selected binder"
+  return (d, i)
 
 end NamedTests
 open NamedTests
@@ -102,14 +104,49 @@ private def dependent : IO Unit := do
   require ((ContextReplay.footprint limits [earlier] false extra.typing extra.typingProof).isSome &&
     !NamedSubstitution.check limits [earlier] extra) "an extra assumption escaped the ledger check"
 
+-- The reversed identity is a well-formed return. Its formation proof
+-- checks independently, but cannot replace the submitted return proof.
+private def enclosing (input : DeclarationSubmission Certificate) (d : DeclarationInstance)
+    (i : Enclosing.Input) : IO Unit := do
+  let some [client, prior] := Enclosing.run [input] d i | throw (IO.userError "enclosing replay")
+  let u := DeclarationUse.mk prior.key prior.declaration.instanceData.judgment
+  let domains := i.request.outer.types.reverse.map Prod.snd
+  let term := domains.foldr Expr.lam i.request.result
+  let ty := domains.foldr Expr.pi i.request.resultType
+  require (decide (i.frames.map (·.domain) = domains ∧
+    client.declaration.instanceData.judgment = .hasType blank term ty ∧
+    client.footprint = ⟨⟨[u], []⟩, ⟨[u], []⟩⟩ ∧ client.dependencyClosure = [prior.key, prior.key] ∧
+    client.reportedAssumptions = [] ∧ prior.reportedAssumptions = [])) "wrong declaration or ledger"
+  let .step (.core (.id A x y l)) (.cons a (.cons b (.cons c .nil))) := i.resultProof
+    | throw (IO.userError "expected identity formation")
+  let reversed := core (.id A y x l) [a, c, b]
+  let swapped := domains.foldr Expr.pi (.id A y x)
+  let changed := {d with instanceData := {d.instanceData with judgment := .hasType blank term swapped}}
+  require (ty != swapped && ContextReplay.check limits (.isType i.outer (.id A y x) l) reversed &&
+    (Enclosing.run [input] changed i).isNone &&
+    (Enclosing.run [input] d {i with resultProof := reversed}).isNone) "changed return or proof"
+  let f :: g :: rest := i.frames | throw (IO.userError "missing domains")
+  let wrongBinder := {i with frames := {f with domain := .unitType} :: g :: rest}
+  let replaced := {d with instanceData := {d.instanceData with judgment := wrongBinder.claim}}
+  require ((Enclosing.run [input] replaced wrongBinder).isNone) "changed binder and advertised claim"
+  let wrongChild := {i with frames := f :: {g with proof := f.proof} :: rest}
+  require (ContextReplay.check limits (.isType blank f.domain f.level) f.proof &&
+    (Enclosing.run [input] d wrongChild).isNone) "first formation accepted under a new binder"
+  let higher := {d with instanceData := {d.instanceData with height := 4}}
+  require ((Enclosing.run [] d i).isNone && (Enclosing.run [input] higher i).isNone &&
+    (Enclosing.run [{input with certificate := none}] d i).isNone) "missing history or wrong bounds"
+
 def main : IO Unit := do
   contexts
   dependent
-  let earlier ← dependency
+  let input ← dependency
+  let some [earlier] := FullVerify.run [] [input] | throw (IO.userError "earlier declaration failed")
   let other ← entry "different" (.hasType blank .unit .unitType) (.node .unit [core .base])
   let different := {other with declaration := {other.declaration with source := earlier.declaration.source}}
   for name in ["concat", "ap"] do
-    let r ← request earlier name
+    let (d, i) ← request earlier name
+    let r := i.request
+    enclosing input d i
     let check := NamedSubstitution.check
     require (check limits [earlier] r && r.outer.types.length == 6 &&
       decide (r.use.expected = earlier.declaration.instanceData.judgment)) s!"failed {name}"
@@ -123,4 +160,4 @@ def main : IO Unit := do
       s!"accepted a changed earlier entry or instance for {name}"
     let bad := {r with codomainProof := r.domainProof}
     require (!check limits [earlier] bad) "domain proof reused for codomain"
-  IO.println "Named substitution, dependent result, earlier reference and ordered context ledgers passed"
+  IO.println "Named substitution, dependent result, closed declarations and ordered ledgers passed"
