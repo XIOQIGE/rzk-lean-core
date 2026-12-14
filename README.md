@@ -25,7 +25,7 @@ cp tests/source/identity.rzk "$work/example.rzk"
 )
 ```
 
-`rzk-check [--level N --height H] [--project] FILE` checks one provisional J0.1
+`rzk-check [--level N --height H] [--project] FILE` checks one bounded G0.1
 definition in the [bounded fragment](#check-one-bounded-instance) or, with
 `--project`, an [ordered pair](#check-an-ordered-project).
 The default instance has level value 0 and height 2. Supply both natural
@@ -55,7 +55,7 @@ lake env lean -DwarningAsError=true --run tests/source/Literate.lean
 lake env lean -DwarningAsError=true --run tests/source/Project.lean
 ```
 
-The provisional [manifest](tests/source/project/pair.rzkp) is UTF-8 with two
+The G0.1 [manifest](tests/source/project/pair.rzkp) is UTF-8 with two
 lines, `Base.rzk` followed by `Client.rzk.md` in the example. Use distinct
 identifier stems, LF or CRLF and an optional final line ending. Both paths
 are basenames relative to the manifest. The [first file](tests/source/project/Base.rzk)
@@ -100,7 +100,7 @@ The tests reject mixing certificates across file edits or instance bounds.
 Trust the OS to resolve paths and read the intended files. Sequential reads
 do not guarantee an atomic snapshot. The theorems start at the supplied
 bytes. A full independent specification of fence selection, client grammar,
-resolution and snapshot identity remains under #1374 and #708. This pair
+resolution and snapshot identity remains under #1410 and #708. This pair
 leaves larger projects, the rest of constant finality,
 library coverage (#714) and concrete interpretation (#530) open.
 
@@ -171,8 +171,9 @@ parse success, 1 for a source diagnostic and 2 for usage or I/O errors.
 Every span is a zero-based, half-open byte interval. The declaration
 spans the first through last tokens, excluding surrounding whitespace.
 
-This spelling is provisional for [J0.1](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1100#issuecomment-7666320238).
-The level and grammar decisions in #1101 and #1102 will govern migration.
+This spelling follows [G0.1](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1102#issuecomment-7688500843)
+for [J0.1](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1100#issuecomment-7666320238).
+[L0.1](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1101#issuecomment-7687922501) fixes the level rules.
 
 ```text
 definition ::= "def" name "[" name "]" ":" "Π" binder+ "," atom ":=" "λ" binder+ "," atom EOF
@@ -221,6 +222,23 @@ for the [executable examples](tests/source/Check.lean).
   judgments. Only the fixed instance is certified. The construction of
   certificates need not be trusted for either derivation.
 
+[RzkSource.checkFile_sound](RzkSource/Correspondence.lean) starts with
+`checkFile input v h = .ok r` for arbitrary bytes and limits. It proves
+`Ordinary.Typed input v h r.decl r.claim r.level r.levels` and empty proof
+and conversion ledgers on both returned trees. The independent judgment
+combines the complete byte grammar, resolution, raw agreement of Π and λ
+domains, the L0.1 inventory, exact leaf typing, admissibility and both closed
+bounded kernel derivations. Replaying each generated λ exposes its body
+premise. The leaf rule requires the weakened variable type or the universe
+at the computed code level. The outer annotation forces `v + 1 < h`.
+
+`Ordinary.Telescope.unique` fixes the classifier and ordered inventory
+for a resolved ordinary claim. The executable test replaces the outer
+classifier of the identity with a raw maximum of the same value. Kernel
+replay accepts this alternative with the changed goal. The source judgment
+rules it out. Recovering the prescribed choice requires inspecting the
+success branch of synthesis, beyond what an arbitrary `Checked` supplies.
+
 The identity succeeds at (0,2) and (1,3). At (1,2) the required successor
 does not fit. The [changed body](tests/source/wrong-body.rzk) resolves to
 variable 1 and passes scope checks. It fails body replay because A has
@@ -228,8 +246,8 @@ type U i where A was required. The same body succeeds with result U i.
 A [second declaration](tests/source/trailing.rzk) fails during parsing.
 
 The result assumes faithful I/O and Lean execution. Rejection makes no
-claim of general nonderivability. Correspondence to
-the adopted language including level rules and projects (#1374), and a
+claim of general nonderivability. The theorem covers ordinary declarations.
+The ordered literate project (#1410), general elaboration (#708) and
 concrete model interpretation (#530) remain separate obligations.
 
 ## What the code establishes

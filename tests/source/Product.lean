@@ -1,4 +1,5 @@
 import RzkSource.Project
+import RzkSource.Correspondence
 
 open RzkCore RzkCore.FullVerify RzkSource
 
@@ -35,11 +36,13 @@ private def formationControl (r : Checked bs 1 3) : IO Unit := do
     throw (IO.userError "accepted Σ at a classifier below its domain and family")
 
 private def expectProduct (bs : ByteArray) (v h : Nat) : IO (Checked bs v h) := do
-  match checkFile bs v h with
+  match ok : checkFile bs v h with
   | .error e => throw (IO.userError s!"unexpected error {repr e}")
   | .ok r =>
-    have _ := r.sound
-    unless r.claim = expected ∧ r.level = .succ i ∧ Level.max i i ∈ r.levels do
+    have ⟨_, _, _⟩ := checkFile_sound ok
+    let slot := [i.succ, Level.max i.succ i.succ, i.succ]
+    let inventory := slot ++ slot ++ [i.succ, i, i, .max i i, i]
+    unless r.claim = expected ∧ r.level = .succ i ∧ r.levels = inventory do
       throw (IO.userError "expected both ordinary type binders and the exact sum")
     return r
 

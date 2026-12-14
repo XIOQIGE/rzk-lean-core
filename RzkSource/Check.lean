@@ -27,12 +27,12 @@ structure Formation where
   proof : Proof
 
 /-- Look up the original annotation. The variable rule performs weakening. -/
-private def variableProof (s : Scope) (i : Nat) (atByte : Nat) :
+def variableProof (s : Scope) (i : Nat) (atByte : Nat) :
     Except Diagnostic (Expr × Proof) := do
   let some A := s.types[i]? | throw ⟨atByte, "variable outside telescope"⟩
   return (A, core (.var i A) [s.context])
 
-private def formAtom (s : Scope) (atByte : Nat) : Expr → Except Diagnostic Formation
+def formAtom (s : Scope) (atByte : Nat) : Expr → Except Diagnostic Formation
   | .univ l => .ok ⟨.succ l, core (.universe l) [s.context]⟩
   | .var i => do
     let (.univ l, p) ← variableProof s i atByte
@@ -47,7 +47,7 @@ def termAtom (s : Scope) (atByte : Nat) : Expr → Except Diagnostic Proof
 
 /-- One explicit level, so the only atomic formation levels are i and i+1.
 The kernel still checks the actual maximum at each product. -/
-private def joinLevel (l k : Level) : Level :=
+def joinLevel (l k : Level) : Level :=
   if l = k then l
   else if l = .succ k then l
   else if k = .succ l then k
