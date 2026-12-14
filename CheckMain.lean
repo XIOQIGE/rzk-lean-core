@@ -11,6 +11,7 @@ private def checkPath (path : String) (value height : Nat) : IO UInt32 := do
       return 1
     | .ok r =>
       IO.println s!"{path}: checked {r.decl.name.text} (provisional J0.1, {r.decl.level.text}={value}, height={height})"
+      (← IO.getStdout).flush
       return 0
   catch e =>
     IO.eprintln s!"{path}: I/O error: {e}"

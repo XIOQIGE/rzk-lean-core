@@ -59,4 +59,11 @@ expect 2 '.: I/O error' .
 expect 2 'usage:' --level -1 --height 2 identity.rzk
 expect 2 'usage:' identity.rzk trailing.rzk
 expect 2 'usage:'
+# Detect a buffered output failure before reporting successful completion.
+if [[ -c /dev/full && -w /dev/full ]]; then
+  status=0
+  env -i HOME="$scratch/home" PATH="$scratch/bin" rzk-check identity.rzk >/dev/full 2>err || status=$?
+  test "$status" = 2
+  grep -F 'I/O error' err
+fi
 echo "Installed CLI checks passed on $revision"
