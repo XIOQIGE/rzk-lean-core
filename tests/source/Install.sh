@@ -17,6 +17,7 @@ lean --version | grep -F "version ${pin##*:v},"
 lake --wfail build rzk-check
 mkdir -p "$scratch"/{bin,home,client}
 install -m 755 .lake/build/bin/rzk-check "$scratch/bin/rzk-check"
+cp -R tests/source/finality "$scratch/client/"
 cp tests/source/{identity,renamed,wrong-body,trailing}.rzk "$scratch/client/"
 test -z "$(git status --porcelain)"
 
@@ -42,6 +43,18 @@ expect() {
     grep -F -- "$text" err
   fi
 }
+
+# The first BR-1 dependency, in isolation and at an imported use.
+product=(--level 0 --height 3 --project finality/product.rzkp)
+expect 0 'checked product (provisional J0.1, i=0, height=3)' --level 0 --height 3 finality/Common.rzk
+expect 0 'checked useProduct using Common.product' "${product[@]}"
+expect 0 'checked useProduct using Common.product' --level 1 --height 3 --project finality/product.rzkp
+expect 1 'universe bound' --level 1 --height 2 --project finality/product.rzkp
+cp finality/Common.rzk original.rzk
+sed 's/), B$/), x/' original.rzk >finality/Common.rzk
+expect 1 'Common.rzk: byte 73: type formation' "${product[@]}"
+mv original.rzk finality/Common.rzk
+expect 0 'checked useProduct using Common.product' "${product[@]}"
 
 expect 0 'my input.rzk: checked id (provisional J0.1, i=0, height=2)' 'my input.rzk'
 expect 0 "checked identity'2 (provisional J0.1, _level2=1, height=3)" --level 1 --height 3 renamed.rzk

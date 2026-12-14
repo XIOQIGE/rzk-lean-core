@@ -14,11 +14,13 @@ namespace RzkSource
 inductive Atom where
   | ref (name : Token)
   | univ (keyword level : Token)
+  | sigma (keyword binder domain family : Token)
   deriving Repr, DecidableEq
 
 def Atom.span : Atom → Span
   | .ref t => t.span
   | .univ u i => ⟨u.span.start, i.span.stop⟩
+  | .sigma s _ _ b => ⟨s.span.start, b.span.stop⟩
 
 structure Binder where
   name : Token
@@ -61,6 +63,10 @@ inductive Expression : Rule Atom where
   | ref {ts t rest} : Name ts t rest → Expression ts (.ref t) rest
   | univ {ts u mid i rest} : Mark "U" ts u mid → Name mid i rest →
       Expression ts (.univ u i) rest
+  | sigma {ts s a l b x c colon d A e r f comma g B rest} :
+      Mark "Σ" ts s a → Mark "(" a l b → Name b x c → Mark ":" c colon d →
+      Name d A e → Mark ")" e r f → Mark "," f comma g → Name g B rest →
+      Expression ts (.sigma s x A B) rest
 
 inductive Binding : Rule Binder where
   | mk {ts l s₁ name s₂ colon s₃ a s₄ r rest} :

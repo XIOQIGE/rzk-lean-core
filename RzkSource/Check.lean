@@ -53,18 +53,35 @@ private def joinLevel (l k : Level) : Level :=
   else if k = .succ l then k
   else .max l k
 
+structure TermEvidence where
+  proof : Proof
+  levels : List Level
+
+/-- A written sum is a type code. Its family must itself be a type
+in the extended context. The result classifier accounts for both levels. -/
+def bodyTerm (s : Scope) (pos : Nat) (e : Expr) : Except Diagnostic TermEvidence := do
+  match e with
+  | .sigma A B =>
+    let a ← formAtom s pos A
+    let ext := core (.extend A a.level) [s.context, a.proof]
+    let b ← formAtom ⟨A :: s.types, ext⟩ pos B
+    let m := joinLevel a.level b.level
+    let form := core (.sigma A B a.level b.level m) [a.proof, b.proof]
+    return ⟨core (.encode e m) [form], [a.level, b.level, .max a.level b.level, m]⟩
+  | _ => return ⟨← termAtom s pos e, []⟩
+
 structure Evidence where
   formation : Formation
   typing : Proof
   levels : List Level
 
-def synthesize (leaf : Scope → Nat → Expr → Except Diagnostic Proof) (s : Scope) (result body : Nat) (bs : List Binder)
-    (ty tm : Expr) : Except Diagnostic Evidence := do
+def synthesize (leaf : Scope → Nat → Expr → Except Diagnostic TermEvidence)
+    (s : Scope) (result body : Nat) (bs : List Binder) (ty tm : Expr) : Except Diagnostic Evidence := do
   match bs with
   | [] =>
     let a ← formAtom s result ty
     let t ← leaf s body tm
-    return ⟨a, t, [a.level]⟩
+    return ⟨a, t.proof, a.level :: t.levels⟩
   | b :: rest =>
     let .pi A B := ty | throw ⟨b.span.start, "expected product type"⟩
     let .lam A' t := tm | throw ⟨b.span.start, "expected lambda"⟩
@@ -122,7 +139,7 @@ def checkFile (input : ByteArray) (value height : Nat) :
   | .error e => .error e
   | .ok d => do
     let c ← resolve d
-    let ev ← synthesize termAtom ⟨[], core .base⟩ d.type.result.span.start d.body.result.span.start
+    let ev ← synthesize bodyTerm ⟨[], core .base⟩ d.type.result.span.start d.body.result.span.start
       d.body.binders c.val.type c.val.body
     let form := c.val.formation ev.formation.level
     let term := c.val.typing

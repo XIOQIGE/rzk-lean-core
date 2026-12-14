@@ -101,8 +101,55 @@ Trust the OS to resolve paths and read the intended files. Sequential reads
 do not guarantee an atomic snapshot. The theorems start at the supplied
 bytes. A full independent specification of fence selection, client grammar,
 resolution and snapshot identity remains under #1374 and #708. This pair
-leaves larger projects, a real dependency of constant finality (#1373),
+leaves larger projects, the rest of constant finality,
 library coverage (#714) and concrete interpretation (#530) open.
+
+## First dependency of constant finality
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --project tests/source/finality/product.rzkp
+lake env lean -DwarningAsError=true --run tests/source/Product.lean
+```
+
+The first entry of the [BR-1 dependency order](tools/final-object/README.md)
+is [product](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/00-common.rzk.md#L12-L15).
+It has no earlier declaration uses or external assumptions.
+[Constant finality](https://github.com/higher-category-formalization/rzk-formalizations/blob/d171b847b3e968dcc04bd3b42903b78b03f4ca1d/src/categories/01-final-objects.rzk.md#L8-L22)
+takes [FunExt](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/03-equivalences.rzk.md#L845-L852)
+explicitly, whose type uses [is-equiv](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/03-equivalences.rzk.md#L30-L33),
+defined using product. That root argument remains required.
+
+The [ported declaration](tests/source/finality/Common.rzk) spells out
+the shared universe level and both ordinary type arguments. The new
+Σ form is checked as the last expression of an ordinary definition's
+λ body. The domain and family must be names. The family sees the new
+binder as well as the two older names. The parser can also represent
+a sum in an annotation, but checking that use is unsupported. The core
+checks Σ formation at the maximum and encodes the result as a member of
+the declared universe. The [client](tests/source/finality/Use.rzk.md)
+exercises import and application and is only a test.
+
+The [comparison](tests/source/Product.lean) checks the following BR-1
+expressions in the empty context at level assignment `[0]`, height 3.
+Here `u = univ (var 0)` uses the level variable and the other indices
+are ordinary variables.
+
+```text
+type  pi u (pi u u)
+body  lam u (lam u (sigma (var 1) (var 1)))
+```
+
+The first index denotes A before introducing x. The second denotes B
+under x. A local project has its own source key. Its raw judgment,
+assignment, height, empty prefix and dependency ledger are compared
+with the BR-1 instance. The level remains a parameter, with each
+requested instance checked separately. The installed program consumes
+only the manifest and two local files. It neither reads a BR-1 plan nor
+executes a historical checker. The next entry, function composition,
+needs function types and application under additional ordinary binders.
+The remaining dependency graph, independent source correspondence
+and concrete interpretation stay open.
 
 ## Read one annotated declaration
 
@@ -130,7 +177,7 @@ The level and grammar decisions in #1101 and #1102 will govern migration.
 ```text
 definition ::= "def" name "[" name "]" ":" "Π" binder+ "," atom ":=" "λ" binder+ "," atom EOF
 binder     ::= "(" name ":" atom ")"
-atom       ::= name | "U" name
+atom       ::= name | "U" name | "Σ" "(" name ":" name ")" "," name
 ```
 
 Names match `[A-Za-z_][A-Za-z_0-9']*` except for `def` and `U`. Words
@@ -165,7 +212,7 @@ for the [executable examples](tests/source/Check.lean).
   `SchemaInstance.check` for the supplied level value and finite height.
 * The checker constructs formation and typing certificates from the
   resolved expressions, using context extension, variable lookup,
-  universe formation, decoding, encoding, Π and λ. It replays both with
+  universe formation, decoding, encoding, Π, λ and the sum below. It replays both with
   `FullVerify.checker` and an empty dependency footprint. No user plan,
   imported claims, assumptions, implicit arguments or conversion search.
 * A successful `Checked bytes value height` retains the parsed declaration,

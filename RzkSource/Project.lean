@@ -49,14 +49,14 @@ private def reference (d : DeclarationInstance) : DeclarationUse :=
 /-- Weaken the closed imported definition under the client's two binders.
 The second domain is computed by substitution of the actual first argument. -/
 private def applyEarlier (dep : DeclarationInstance) (s : Scope) (pos : Nat) (e : Expr) :
-    Except Diagnostic Proof := do
+    Except Diagnostic TermEvidence := do
   let .hasType _ f (.pi A B) := dep.instanceData.judgment
     | throw ⟨pos, "expected imported function"⟩
   let .app (.app _ x) y := e | throw ⟨pos, "expected two arguments"⟩
   let p := core (.closed f (.pi A B)) [s.context, .ref (.earlier (reference dep))]
   let q := core (.app A B f x) [p, ← termAtom s pos x]
   let .pi C D := B.substTerm [] (.single x) | throw ⟨pos, "expected second product"⟩
-  return core (.app C D (.app f x) y) [q, ← termAtom s pos y]
+  return ⟨core (.app C D (.app f x) y) [q, ← termAtom s pos y], []⟩
 
 structure Prepared (p : Input) (v h : Nat) where
   base : RzkSource.Checked p.base v h

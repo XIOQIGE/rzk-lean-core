@@ -8,7 +8,7 @@ private def whitespace (c : Char) : Bool :=
   [' ', '\t', '\r', '\n'].contains c
 
 private def punctuation (c : Char) : Bool :=
-  ['(', ')', '[', ']', ':', ',', 'Π', 'λ'].contains c
+  ['(', ')', '[', ']', ':', ',', 'Π', 'λ', 'Σ'].contains c
 
 private def tokenAt (offset : Nat) (text : String) : Token :=
   ⟨text, ⟨offset, offset + text.utf8ByteSize⟩⟩
