@@ -280,6 +280,12 @@ private def returnChecks : IO Unit := do
   require (mapped.claim.body == old.claim.body && mapped.claim.type != old.claim.type)
     "the return conversion changed the application"
   let mismatch := "application result differs from the declared type"
+  -- Even another well-typed family on the same path domain cannot
+  -- take over the return conversion from an earlier checked method.
+  let extra ← IO.FS.readFile "tests/source/finality/second-family.rzk"
+  let _ ← accept extra.toUTF8
+  reject (extra.replace "(([λ (u:A), [λ (r:[Id A x u]), [Id A u u]]] z) q)"
+    "[Id A z z]") mismatch 228
   reject (src.replace "[Id A x z]" "[Id A z x]") mismatch 206
   reject (src.replace "[Id A x z]" "[Id A x y]") mismatch 206
   reject (ap.replace "[Id B (f x) (f y)]" "[Id B (f y) (f x)]") mismatch 203

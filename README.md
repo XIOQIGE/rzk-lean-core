@@ -635,7 +635,12 @@ result is the supplied family applied to the actual endpoint variable
 and path. The written types are `[Id A x z]` and `[Id B (f x) (f y)]`.
 [`BodyChecks.returned`](RzkSource/Functions/Judgment.lean) requires this
 exact application and a literal identity after both substitutions.
-Changing the inferred arguments fails even for a constant family.
+`MethodAt` ties the family to the method immediately before those
+two arguments. Its second domain must be the path from the supplied
+start to the fresh endpoint. A [longer call](tests/source/finality/second-family.rzk)
+can keep its exact result but cannot switch to another family for
+this conversion. Changing the inferred arguments fails even for a
+constant family.
 
 The [certificate](RzkSource/Functions/Synthesis.lean) uses the same
 two product β steps as the method. Application congruence keeps the

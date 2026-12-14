@@ -1,0 +1,7 @@
+def secondFamily [i] :
+  Π (A:U i)(x:A)(z:A)(q:[Id A x z])
+    (ind:Π(a:A),Π(C:Π(u:A),Π(r:[Id A a u]),U i),Π(d:((C a) [refl a])),Π(b:A),Π(F:Π(u:A),Π(r:[Id A b u]),U i),Π(m:A),Π(v:A),Π(s:[Id A b v]), ((F v) s)),
+    (([λ (u:A), [λ (r:[Id A x u]), [Id A u u]]] z) q)
+  := λ (A:U i)(x:A)(z:A)(q:[Id A x z])
+    (ind:Π(a:A),Π(C:Π(u:A),Π(r:[Id A a u]),U i),Π(d:((C a) [refl a])),Π(b:A),Π(F:Π(u:A),Π(r:[Id A b u]),U i),Π(m:A),Π(v:A),Π(s:[Id A b v]), ((F v) s)),
+    ((((((((ind x) [λ (u:A), [λ (r:[Id A x u]), [Id A x u]]]) [refl x]) x) [λ (u:A), [λ (r:[Id A x u]), [Id A u u]]]) x) z) q)

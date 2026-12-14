@@ -496,6 +496,8 @@ private def checkResult (s : Scope) (ds : Allowed m s.context) (ty : Ty)
 private structure Call (m : Profile) (Γ : List Expr) (e : Expr) where
   type : Expr
   proof : Proof
+  method : Expr
+  origin : MethodAt m Γ method
   typed : Continued m Γ e type
   direct : ResultProof m proof
 
@@ -523,6 +525,7 @@ private def checkMethod (s : Scope) (ds : Allowed m s.context) (enabled : m = .p
     let method ← checkMotive s ds enabled dom inner dep body point.span.start point.span.start
       arg.span.start value r D E b n domain
     return ⟨.pi A C, core (.app (atStart M n) B (.app (.app g (.var n)) M) d) [f.proof, method.proof],
+      .app (.app (.app g (.var n)) M) d, .checked (hf.down ▸ f.typed) method.typed result,
       .method enabled (.method enabled (hf.down ▸ f.typed) method.typed result),
       .method enabled f.direct method.direct⟩
   | _ => throw err
@@ -549,7 +552,7 @@ private def continueCall (s : Scope) (ds : Allowed m s.context) (enabled : m = .
         let arg ← inferLocal s ds v x
         let eq ← arg.expect A ⟨v.span.start, "application argument type mismatch"⟩
         return ⟨B.substTerm [] (.single x), core (.app A B f x) [fn.proof, arg.proof],
-          .app (h ▸ fn.typed) (eq.down ▸ arg.typed), .app enabled fn.direct arg.direct⟩
+          fn.method, fn.origin, .app (h ▸ fn.typed) (eq.down ▸ arg.typed), .app enabled fn.direct arg.direct⟩
       | _ => throw ⟨u.span.start, "application requires a function"⟩
   | _, _ => throw err
 termination_by structural tm
@@ -563,9 +566,11 @@ private def checkReturn (s : Scope) (ds : Allowed m s.context) (enabled : m = .p
   match term, he : e, hA : A with
   | .app _ (.app _ (.app _ (.app _ _ (family@(.family _ _ _ dom
        (inner@(.family _ _ _ dep body _)) _)) _) _ _) point _) arg _,
-      .app (.app (.app (.app _ (.lam D (.lam E b))) _) (.var n)) p, .id T x y =>
+      .app (.app (.app (.app (.app g (.var start)) (.lam D (.lam E b))) d) (.var n)) p, .id T x y =>
     let M := Expr.lam D (.lam E b)
-    if h : call.type = .app (.app M (.var n)) p then
+    if exactCall : call.method = .app (.app (.app g (.var start)) M) d ∧
+        E = D.pathBinder (.var start) ∧ call.type = .app (.app M (.var n)) p then
+      have h := exactCall.2.2
       let c := b.substTerm [] (TermSubst.single (.var n)).lift
       if reduced : c.substTerm [] (.single p) = .id T x y then
         let motive ← inferLocal s ds family M
@@ -579,7 +584,8 @@ private def checkReturn (s : Scope) (ds : Allowed m s.context) (enabled : m = .p
         let ⟨hd, hc, hf, hx, hk, hv, hb, hu⟩ := r.direct
         return ⟨a, returnCertificate D E b n p e r.j r.r r.k a.level
             r.dom r.cod r.inner r.point r.specialized r.universeProof r.body r.arg raw.proof a.proof call.proof,
-          he.symm ▸ hA.symm ▸ BodyChecks.returned enabled (he ▸ h ▸ call.typed) r.typed reduced,
+          he.symm ▸ hA.symm ▸ BodyChecks.returned enabled (exactCall.1 ▸ call.origin)
+            exactCall.2.1 (he ▸ h ▸ call.typed) r.typed reduced,
           .returned enabled hd hc hf hx hk hv hb hu raw.direct a.direct call.direct⟩
       else throw err
     else throw err

@@ -380,6 +380,16 @@ theorem Continued.compatible {m Γ t A B} (h : Continued m Γ t A) (b : Has Γ t
       obtain ⟨_, rfl⟩ := Expr.pi.inj (ih g)
       rfl
 
+/-- Identify the very application whose method was checked, even if
+more than one family occurs in the complete call. -/
+inductive MethodAt (m : Profile) (Γ : List Expr) : Expr → Prop where
+  | checked {g n D E b d B A C} :
+      Has Γ (.app (.app g (.var n)) (.lam D (.lam E b)))
+        (.pi (atStart (.lam D (.lam E b)) n) B) →
+      Checks m Γ d (atStart (.lam D (.lam E b)) n) →
+      B.substTerm [] (.single d) = .pi A C →
+      MethodAt m Γ (.app (.app (.app g (.var n)) (.lam D (.lam E b))) d)
+
 /-- The two substitutions used at the return of a continued call.
 Keep the open family and its specialization checked independently. -/
 structure MotiveReduction (Γ : List Expr) (D E b : Expr) (n : Nat) (p : Expr)
@@ -397,12 +407,14 @@ of continuing a call under the outer declaration lambdas. -/
 inductive BodyChecks (m : Profile) : List Expr → Expr → Expr → Prop where
   | checked {Γ t A} : Checks m Γ t A → BodyChecks m Γ t A
   | continued {Γ t A} : m = .paths → Continued m Γ t A → BodyChecks m Γ t A
-  | returned {Γ g D E b d n p j k l A x y} : m = .paths →
-      Continued m Γ (.app (.app (.app (.app g (.lam D (.lam E b))) d) (.var n)) p)
+  | returned {Γ g a D E b d n p j k l A x y} : m = .paths →
+      MethodAt m Γ (.app (.app (.app g (.var a)) (.lam D (.lam E b))) d) →
+      E = D.pathBinder (.var a) →
+      Continued m Γ (.app (.app (.app (.app (.app g (.var a)) (.lam D (.lam E b))) d) (.var n)) p)
         (.app (.app (.lam D (.lam E b)) (.var n)) p) →
       MotiveReduction Γ D E b n p j k l →
       (b.substTerm [] (TermSubst.single (.var n)).lift).substTerm [] (.single p) = .id A x y →
-      BodyChecks m Γ (.app (.app (.app (.app g (.lam D (.lam E b))) d) (.var n)) p) (.id A x y)
+      BodyChecks m Γ (.app (.app (.app (.app (.app g (.var a)) (.lam D (.lam E b))) d) (.var n)) p) (.id A x y)
   | lam {Γ A t B} : BodyChecks m (A :: Γ) t B → BodyChecks m Γ (.lam A t) (.pi A B)
 
 theorem BodyChecks.functions {Γ t T} (h : BodyChecks .functions Γ t T) : Has Γ t T := by
