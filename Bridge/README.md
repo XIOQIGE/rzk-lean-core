@@ -853,3 +853,35 @@ concrete validity and proof transfer remain open.
 Run `lake env lean -DwarningAsError=true tests/OrdinalFunctions.lean`
 from `Bridge` to compare a body returning its argument with a constant
 false body before and after substitution along the true vertex.
+
+## The two-point restriction at level zero
+
+[SelectedBool](RzkBridge/SelectedBool.lean) names the small Reedy projection
+with constant discrete Boolean fiber. The pullback square for `read`
+identifies the decoded display with the product over the base. Its name is
+stable under substitution. Two points fit in every infinite level.
+
+[HorizontalEnds](RzkBridge/HorizontalEnds.lean) presents the union of the
+vertices of the horizontal 1-simplex as a pushout over the empty intersection.
+[DecodedInterval](RzkBridge/DecodedInterval.lean) glues the two prescribed
+sections there. At index zero in any height-three ordinal hierarchy,
+`section_iff` characterizes sections of the **decoded restriction** by equality
+of the two colors. Forgetting gives a section agreeing on the union.
+Reading its color on the identity edge forces both vertex values to agree.
+Conversely a constant section gives the extension for equal colors.
+See [Riehl–Shulman v5, Definition 7.1](https://arxiv.org/pdf/1705.07442v5#page=34)
+and [Lemma A.6](https://arxiv.org/pdf/1705.07442v5#page=68) for the geometric context.
+
+For [#703](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/703),
+`after_substitution` requires a map from sections of the substituted type to
+agreeing ambient sections. An equality of substituted codes suffices by
+`compare_of_subst`. The first missing comparison is to instantiate the
+interpreted telescope of [#1402](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1402)
+with this Boolean code and its two sections, compute both variable lookups
+and identify the resulting boundary. The theorem supplies neither this
+interpretation nor naturality of arbitrary traces. Evaluation coherence and
+validity of the full model remain open.
+
+Run `lake env lean -DwarningAsError=true tests/DecodedInterval.lean` in
+`Bridge` for the standard height-three hierarchy, both constant sections,
+both incompatible prescriptions and a substitution check.
