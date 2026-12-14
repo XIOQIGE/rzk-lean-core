@@ -104,4 +104,96 @@ example : ¬ (Terms.model (L := L) K hμ wrong base).Valid (.hasType Γ applied 
   rw [err] at den
   cases den
 
+
+-- Substitution for a universe variable passes through a lambda.
+example (hi : (K.size 0).IsInaccessible) :
+    Derivable L (.convTerm Γ specialized (.lam A (.var 0)) (.pi A (.var 3))) ∧
+      (I).Valid (.convTerm Γ specialized (.lam A (.var 0)) (.pi A (.var 3))) := by
+  have fam : Formed ((.id, U) :: Γ.types) family low :=
+    .pi (code K 0 rfl) (code K 1 rfl) ⟨⟨trivial, trivial⟩, by decide⟩ hi
+  have d : Typed ((.id, U) :: Γ.types) (.lam (.var 0) (.var 0)) family :=
+    .lam (code K 0 rfl) (code K 1 rfl) (.var (A := .var 0) (i := 0) rfl)
+  have a : Typed Γ.types A U := .var (A := U) (i := 2) rfl
+  exact piBeta (ctx := Γ) (tel K) rfl (univ_form K _) fam d a rfl
+    (by intro l e; cases e; exact ⟨2, rfl, rfl⟩)
+    (by simp [hints, specialized, poly, A])
+    (by intro Δ ρ _; trivial) (by simp [Aligned])
+
+-- The substituted argument is itself a function.
+private def arr := Expr.pi A (.var 3)
+private def ident := Expr.lam A (.var 0)
+private def higher := Expr.app (.lam arr (.var 0)) ident
+private def highHints : Hints := fun _ _ => some (arr, .pi (.var 3) (.var 4))
+
+example (hi : (K.size 0).IsInaccessible) :
+    Derivable L (.convTerm Γ higher ident arr) ∧
+      (Terms.model (L := L) K hμ highHints base).Valid (.convTerm Γ higher ident arr) := by
+  have u : Formed Γ.types arr low :=
+    .pi (code K 2 rfl) (code K 3 rfl) ⟨⟨trivial, trivial⟩, by decide⟩ hi
+  have w : Formed ((.id, arr) :: Γ.types) (.pi (.var 3) (.var 4)) low :=
+    .pi (code K 3 rfl) (code K 4 rfl) ⟨⟨trivial, trivial⟩, by decide⟩ hi
+  have d : Typing (L := L) K highHints Γ.cubes Γ.types ident arr :=
+    .lam (code K 2 rfl) (code K 3 rfl) (.var (A := A) (i := 0) rfl)
+  exact piBeta (ctx := Γ) (tel K) rfl u w (.var (A := arr) (i := 0) rfl) d rfl
+    (by intro l e; cases e) rfl (by intro Δ ρ _; simp [Aligned, ident]) (by trivial)
+
+
+private def inner := Expr.pair (.var 0) (.var 2)
+private def redex := Expr.app (.lam A inner) y
+private def result := Expr.pair y x
+private def weakenSum := Expr.sigma (.var 3) (.var 4)
+private def sumHints : Hints := fun _ e =>
+  if e = redex then some (A, weakenSum)
+  else if e = inner then some (.var 3, .var 4)
+  else some (A, .var 3)
+
+-- Both labels of the body have to shift. The two old element slots differ.
+example (hi : (K.size 0).IsRegular) :
+    Derivable L (.convTerm Γ redex result (.sigma A (.var 3))) ∧
+      (Terms.model (L := L) K hμ sumHints base).Valid
+        (.convTerm Γ redex result (.sigma A (.var 3))) := by
+  have w : Formed ((.id, A) :: Γ.types) weakenSum low :=
+    .sigma (code K 3 rfl) (code K 4 rfl) ⟨⟨trivial, trivial⟩, by decide⟩ hi
+  have d : Typing (L := L) K sumHints Γ.cubes ((.id, A) :: Γ.types) inner weakenSum :=
+    .pair (code K 3 rfl) (code K 4 rfl) (.var (A := A) (i := 0) rfl)
+      (.var (A := .var 0) (i := 2) rfl) (by intro l e; cases e)
+      (by simp [sumHints, redex, inner])
+  have coh : Aligned sumHints sumHints Γ.cubes ((.id, A) :: Γ.types)
+      Γ.types (.single y) inner := by
+    refine ⟨?_, by trivial, by trivial⟩
+    intro X Y h
+    simp [sumHints, redex, inner] at h
+    obtain ⟨rfl, rfl⟩ := h
+    change sumHints Γ.types result = some (A, .var 3)
+    simp [sumHints, redex, result, inner, y, x]
+  exact piBeta (ctx := Γ) (tel K) rfl (code K 2 rfl) w d
+    (.var (A := .var 1) (i := 0) rfl) rfl (by intro l e; cases e)
+    (by simp [sumHints, redex, y, A]) (by intro Δ ρ _; trivial) coh
+
+private def misaligned : Hints := fun Δ e =>
+  if e = result then some (.var 3, .var 3) else sumHints Δ e
+
+example : ¬ Aligned misaligned misaligned Γ.cubes ((.id, A) :: Γ.types)
+    Γ.types (.single y) inner := by
+  intro h
+  have bad := h.1 (A := .var 3) (B := .var 4)
+    (by simp [misaligned, sumHints, redex, result, inner, y, x])
+  change misaligned Γ.types result = some (A, .var 3) at bad
+  simp [misaligned, A] at bad
+
+example : ¬ (Terms.model (L := L) K hμ misaligned base).Valid
+    (.convTerm Γ redex result (.sigma A (.var 3))) := by
+  rintro ⟨G, _, X, _, v, _, den⟩
+  have bad : binder (L := L) K hμ misaligned Γ.types G result = none := by
+    have m : evaluate (L := L) K hμ Γ.types G (.var 3) = none := rfl
+    simp only [binder, misaligned, ↓reduceIte, Option.bind_some, m, Option.bind_none]
+  have err : run (L := L) K hμ misaligned Γ.types G result = none := by
+    unfold result at *
+    simp only [run, bad, Option.bind_eq_bind, Option.bind_none]
+  change (match run (L := L) K hμ misaligned Γ.types G result with
+    | some z => check X z
+    | none => (Formation.model (L := L) K hμ base).interpOtherTerm Γ G X result) = some v at den
+  rw [err] at den
+  cases den
+
 end

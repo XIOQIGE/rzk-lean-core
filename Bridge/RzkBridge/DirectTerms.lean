@@ -325,14 +325,6 @@ variable {σ : F.1 ⟶ G.1}
 
 private abbrev P := ordinalComprehension μ
 
-private theorem same (m : Moves H Γ Γ G F Expr.var σ)
-    {X : RealizedTable μ μ G.1} (u : Form H Γ A l)
-    (e : evaluate H hμ Γ G A = some X) :
-    evaluate H hμ Γ F A = some (X.reindex σ) := by
-  have a := u.natural (Ξ := []) m e
-  rw [Expr.substTerm_id] at a
-  exact a
-
 theorem pull_lam {X : RealizedTable μ μ G.1} {Y : RealizedTable μ μ X.display.total}
     (σ : F.1 ⟶ G.1) (v : Section (ordinalSplit μ) Y) :
     pull σ (μ := μ) ⟨(prodOp hμ).form X Y, (prodOp hμ).intro v⟩ =
@@ -392,20 +384,91 @@ private theorem align {D : BisimplicialSet.{u}} {X Y : RealizedTable μ μ D}
     (a : Section (ordinalSplit μ) X) (e : X = Y) :
     (⟨X, a⟩ : Entry μ D) = ⟨Y, a.transport e⟩ := pack e rfl
 
-private theorem fix_zero (r : Renames G F id σ) (X : RealizedTable μ μ G.1) :
-    Renames (push G X) (push F (X.reindex σ)) id (P.square σ X).map := by
-  have e : TermRenaming.lift id = id := by funext i; cases i <;> rfl
-  exact e ▸ r.lift X
+variable {keys : Hints}
 
-/-- Evaluate the very same raw term in a second telescope over a
-generalized test. Both the table and the section must agree. -/
-theorem Typing.natural (d : Typing H hints Ξ Γ a A)
+def labels (hints keys : Hints) (Ξ : CubeCtx) (Γ Δ : TyCtx) (t : TermSubst) (e : Expr) : Prop :=
+  ∀ ⦃A B : Expr⦄, hints Γ e = some (A, B) →
+    keys Δ (e.substTerm Ξ t) = some (A.substTerm Ξ t, B.substTerm Ξ t.lift)
+
+/-- Hint coherence is a syntactic condition on just the nodes used. -/
+def Aligned (hints keys : Hints) (Ξ : CubeCtx) (Γ Δ : TyCtx) (t : TermSubst) : Expr → Prop
+  | .lam A b => Aligned hints keys Ξ ((.id, A) :: Γ) ((.id, A.substTerm Ξ t) :: Δ) t.lift b
+  | .app f a => labels hints keys Ξ Γ Δ t (.app f a) ∧
+      Aligned hints keys Ξ Γ Δ t f ∧ Aligned hints keys Ξ Γ Δ t a
+  | .pair a b => labels hints keys Ξ Γ Δ t (.pair a b) ∧
+      Aligned hints keys Ξ Γ Δ t a ∧ Aligned hints keys Ξ Γ Δ t b
+  | .fst p => labels hints keys Ξ Γ Δ t (.fst p) ∧ Aligned hints keys Ξ Γ Δ t p
+  | .snd p => labels hints keys Ξ Γ Δ t (.snd p) ∧ Aligned hints keys Ξ Γ Δ t p
+  | _ => True
+
+/-- Only ordinary code annotations are queried by the formation algorithm. -/
+def MapsCodes (Γ Δ : TyCtx) (ρ : TermRenaming) : Prop :=
+  ∀ ⦃i : ℕ⦄ ⦃l : Level⦄, Γ[i]? = some (.id, .univ l) → Δ[ρ i]? = some (.id, .univ l)
+
+theorem MapsCodes.comp {Θ : TyCtx} {ρ η : TermRenaming} (r : MapsCodes Γ Δ ρ)
+    (s : MapsCodes Δ Θ η) : MapsCodes Γ Θ (η ∘ ρ) := by
+  intro i l e
+  exact s (r e)
+
+/-- Each replacement computes the pulled entry in every further
+compatible renaming. Only the original slots are tested here. -/
+def Images (H : OrdinalHierarchy μ L.height) (hμ : μ.IsInaccessible) (keys : Hints)
+    (G F : Tel μ) (Δ : TyCtx) (t : TermSubst) (σ : F.1 ⟶ G.1) : Prop :=
+  ∀ ⦃i : ℕ⦄ ⦃z : Entry μ G.1⦄, slot G i = some z →
+    ∀ ⦃W : Tel μ⦄ ⦃Θ : TyCtx⦄ ⦃ρ : TermRenaming⦄ ⦃τ : W.1 ⟶ F.1⦄,
+      Slots L H Θ W → Renames F W ρ τ → MapsCodes Δ Θ ρ →
+        run H hμ keys Θ W ((t i).renameTerm ρ) = some (pull τ (pull σ z))
+
+variable {ρ : TermRenaming} {t : TermSubst}
+
+theorem Images.renaming (r : Renames G F ρ σ) :
+    Images H hμ keys G F Δ (fun i => .var (ρ i)) σ := by
+  intro i z e W Θ η τ _ s _
+  exact s (r e)
+
+theorem Images.here (u : Images H hμ keys G F Δ t σ) (s : Slots L H Δ F)
+    {i : ℕ} {z : Entry μ G.1} (e : slot G i = some z) :
+    run H hμ keys Δ F (t i) = some (pull σ z) := by
+  have q := u e s (Renames.refl F) (by intro i l h; exact h)
+  have rid (a : Expr) : a.renameTerm id = a := by
+    have h : TermRenaming.lift id = id := by funext i; cases i <;> rfl
+    induction a <;> simp [Expr.renameTerm, *]
+  rw [rid, pull_id] at q
+  exact q
+
+theorem Images.lift (u : Images H hμ keys G F Δ t σ)
+    (X : RealizedTable μ μ G.1) (A : Expr) :
+    Images H hμ keys (push G X) (push F (X.reindex σ)) ((.id, A) :: Δ) t.lift
+      (P.square σ X).map := by
+  intro i b e W Θ η τ slots r codes
+  cases i with
+  | zero =>
+    have eq : top X = b := Option.some.inj e
+    erw [← eq, top_square]
+    exact r (i := 0) (b := top (X.reindex σ)) rfl
+  | succ i =>
+    erw [slot_succ, Option.map_eq_some_iff] at e
+    obtain ⟨z, hit, rfl⟩ := e
+    have eq : pull (P.square σ X).map (pull X.display.proj z) =
+        pull (X.reindex σ).display.proj (pull σ z) := by
+      erw [← pull_comp, ← pull_comp]
+      exact congrArg (fun f => pull f z) (P.square σ X).commutes
+    have ann : MapsCodes Δ ((.id, A) :: Δ) Nat.succ := by intro i l h; exact h
+    have k := u hit slots ((Renames.drop F (X.reindex σ)).comp r) (ann.comp codes)
+    erw [TermSubst.lift, Expr.renameTerm_comp, eq, ← pull_comp]
+    exact k
+
+/-- Re-evaluating a substituted term recovers the pullback of its full
+entry. Code variables use `Moves` in families, ordinary term occurrences
+use `Images`, and the two hint functions agree along the substitution. -/
+theorem Typing.action (d : Typing H hints Ξ Γ a A)
     (vars : Declarations H hμ Γ G)
-    (m : Moves H Γ Γ G F Expr.var σ) (ρ : Renames G F id σ)
+    (m : Moves H Γ Δ G F t σ) (ρ : Images H hμ keys G F Δ t σ)
+    (compat : Aligned hints keys Ξ Γ Δ t a)
     {z : Entry μ G.1} (e : run H hμ hints Γ G a = some z) :
-    run H hμ hints Γ F a = some (pull σ z) := by
-  induction d generalizing G F z with
-  | var _ => exact ρ e
+    run H hμ keys Δ F (a.substTerm Ξ t) = some (pull σ z) := by
+  induction d generalizing Δ t G F z with
+  | var _ => exact ρ.here m.dst e
   | lam u w d i =>
     obtain ⟨_, X, x, _⟩ := u.compute (hμ := hμ) m.src
     have s : Slots L H _ _ := extend_slots m.src x
@@ -415,10 +478,14 @@ theorem Typing.natural (d : Typing H hints Ξ Γ a A)
     obtain ⟨v, b⟩ := c.atType y
     have eq := Option.some.inj (e.symm.trans (run_lam x b))
     subst z
-    have arg := i next (m.lift_id u x) (fix_zero ρ X) b
-    exact (run_lam (same m u x) arg).trans
+    have wx := u.natural (Ξ := Ξ) m x
+    rw [Aligned] at compat
+    have arg := i next (m.lift u x wx) (ρ.lift X _) compat b
+    rw [Expr.substTerm]
+    exact (run_lam wx arg).trans
       (congrArg some (pull_lam (hμ := hμ) (G := G) (F := F) (X := X) (Y := Y) σ v).symm)
   | app u w df da h key i j =>
+    rw [Aligned] at compat
     obtain ⟨_, X, x, _⟩ := u.compute (hμ := hμ) m.src
     obtain ⟨_, Y, y, _⟩ := w.compute (hμ := hμ) (extend_slots m.src x)
     obtain ⟨_, cf⟩ := df.compute m.src vars
@@ -427,15 +494,18 @@ theorem Typing.natural (d : Typing H hints Ξ Γ a A)
     obtain ⟨v, a⟩ := ca.atType x
     have eq := Option.some.inj (e.symm.trans (run_app (binding key x y) f a))
     subst z
-    have r := i vars m ρ f
-    have arg := j vars m ρ a
-    have k := binding key (same m u x) (same (m.lift_id u x) w y)
+    have r := i vars m ρ compat.2.1 f
+    have arg := j vars m ρ compat.2.2 a
+    have wx := u.natural (Ξ := Ξ) m x
+    have wy := w.natural (Ξ := Ξ) (m.lift u x wx) y
+    have k := binding (compat.1 key) wx wy
+    rw [Expr.substTerm] at k ⊢
     have rf := r.trans (congrArg some (func_input (G := G) (F := F) (X := X) (Y := Y)
       (hμ := hμ) σ g))
     exact (run_app k rf arg).trans (congrArg some
       (pull_app (G := G) (F := F) (X := X) (Y := Y) (hμ := hμ) σ g v).symm)
-
   | pair u w da db h key i j =>
+    rw [Aligned] at compat
     obtain ⟨_, X, x, _⟩ := u.compute (hμ := hμ) m.src
     obtain ⟨_, Y, y, _⟩ := w.compute (hμ := hμ) (extend_slots m.src x)
     obtain ⟨_, ca⟩ := da.compute m.src vars
@@ -445,36 +515,111 @@ theorem Typing.natural (d : Typing H hints Ξ Γ a A)
     obtain ⟨q, b⟩ := cb.atType (w.natural n y)
     have eq := Option.some.inj (e.symm.trans (run_pair (binding key x y) a b))
     subst z
-    have av := i vars m ρ a
-    have bv := j vars m ρ b
-    have k := binding key (same m u x) (same (m.lift_id u x) w y)
+    have av := i vars m ρ compat.2.1 a
+    have bv := j vars m ρ compat.2.2 b
+    have wx := u.natural (Ξ := Ξ) m x
+    have wy := w.natural (Ξ := Ξ) (m.lift u x wx) y
+    have k := binding (compat.1 key) wx wy
+    rw [Expr.substTerm] at k ⊢
     have aq := bv.trans (congrArg some (align (P.reindex σ q) (P.instantiate_reindex σ Y v)))
     exact (run_pair k av aq).trans (congrArg some
       (pull_pair (G := G) (F := F) (X := X) (Y := Y) (hμ := hμ) σ v q).symm)
   | fst u w dp key i =>
+    rw [Aligned] at compat
     obtain ⟨_, X, x, _⟩ := u.compute (hμ := hμ) m.src
     obtain ⟨_, Y, y, _⟩ := w.compute (hμ := hμ) (extend_slots m.src x)
     obtain ⟨_, cp⟩ := dp.compute m.src vars
     obtain ⟨v, p⟩ := cp.atType (sigma_eval x y)
     have eq := Option.some.inj (e.symm.trans (run_fst (binding key x y) p))
     subst z
-    have k := binding key (same m u x) (same (m.lift_id u x) w y)
-    have pv := (i vars m ρ p).trans (congrArg some
+    have wx := u.natural (Ξ := Ξ) m x
+    have wy := w.natural (Ξ := Ξ) (m.lift u x wx) y
+    have k := binding (compat.1 key) wx wy
+    rw [Expr.substTerm] at k ⊢
+    have pv := (i vars m ρ compat.2 p).trans (congrArg some
       (sum_input (G := G) (F := F) (X := X) (Y := Y) (hμ := hμ) σ v))
     exact (run_fst k pv).trans (congrArg some
       (pull_fst (G := G) (F := F) (X := X) (Y := Y) (hμ := hμ) σ v).symm)
   | snd u w dp _ key i =>
+    rw [Aligned] at compat
     obtain ⟨_, X, x, _⟩ := u.compute (hμ := hμ) m.src
     obtain ⟨_, Y, y, _⟩ := w.compute (hμ := hμ) (extend_slots m.src x)
     obtain ⟨_, cp⟩ := dp.compute m.src vars
     obtain ⟨v, p⟩ := cp.atType (sigma_eval x y)
     have eq := Option.some.inj (e.symm.trans (run_snd (binding key x y) p))
     subst z
-    have k := binding key (same m u x) (same (m.lift_id u x) w y)
-    have pv := (i vars m ρ p).trans (congrArg some
+    have wx := u.natural (Ξ := Ξ) m x
+    have wy := w.natural (Ξ := Ξ) (m.lift u x wx) y
+    have k := binding (compat.1 key) wx wy
+    rw [Expr.substTerm] at k ⊢
+    have pv := (i vars m ρ compat.2 p).trans (congrArg some
       (sum_input (G := G) (F := F) (X := X) (Y := Y) (hμ := hμ) σ v))
     exact (run_snd k pv).trans (congrArg some
       (pull_snd (G := G) (F := F) (X := X) (Y := Y) (hμ := hμ) σ v).symm)
+
+private theorem liftId : TermSubst.lift Expr.var = Expr.var := by funext i; cases i <;> rfl
+
+private theorem labels_id (hints : Hints) (Γ : TyCtx) (Ξ : CubeCtx) (a : Expr) :
+    labels hints hints Ξ Γ Γ Expr.var a := by
+  intro A B e
+  rw [liftId, Expr.substTerm_id, Expr.substTerm_id, Expr.substTerm_id]
+  exact e
+
+theorem Aligned.refl (hints : Hints) (Γ : TyCtx) (Ξ : CubeCtx) (a : Expr) :
+    Aligned hints hints Ξ Γ Γ Expr.var a := by
+  induction a generalizing Γ <;> simp only [Aligned, labels_id, liftId, Expr.substTerm_id, *,
+    and_self]
+
+private theorem asSubst (a : Expr) (Ξ : CubeCtx) (ρ : TermRenaming) :
+    a.substTerm Ξ (fun i => .var (ρ i)) = a.renameTerm ρ := by
+  rw [← Expr.substTerm_id (a.renameTerm ρ) Ξ, Expr.substTerm_renameTerm]
+
+theorem Typing.rename (d : Typing H hints Ξ Γ a A)
+    (vars : Declarations H hμ Γ G) (src : Slots L H Γ G) (dst : Slots L H Δ F)
+    (r : Renames G F ρ σ) (ann : MapsCodes Γ Δ ρ)
+    (compat : Aligned hints keys Ξ Γ Δ (fun i => .var (ρ i)) a)
+    {z : Entry μ G.1} (e : run H hμ hints Γ G a = some z) :
+    run H hμ keys Δ F (a.renameTerm ρ) = some (pull σ z) := by
+  rw [← asSubst a Ξ]
+  exact d.action vars (Moves.renaming r src dst ann) (Images.renaming r) compat e
+
+/-- Hints for an inserted subterm must still identify its original
+binders after weakening. This imposes no condition on denotations. -/
+def Portable (hints keys : Hints) (Ξ : CubeCtx) (Γ : TyCtx) (a : Expr) : Prop :=
+  ∀ ⦃Δ : TyCtx⦄ ⦃ρ : TermRenaming⦄, MapsCodes Γ Δ ρ →
+    Aligned hints keys Ξ Γ Δ (fun i => .var (ρ i)) a
+
+theorem Images.single (d : Typing H hints Ξ Γ a A)
+    (vars : Declarations H hμ Γ G) (s : Slots L H Γ G)
+    (coh : Portable hints keys Ξ Γ a)
+    {X : RealizedTable μ μ G.1} {v : Section (ordinalSplit μ) X}
+    (ev : run H hμ hints Γ G a = some ⟨X, v⟩) :
+    Images H hμ keys (push G X) G Γ (.single a) v.val := by
+  intro i c e W Θ η τ dst r ann
+  cases i with
+  | zero =>
+    have hc : top X = c := Option.some.inj e
+    erw [← hc, top_section]
+    exact d.rename vars s dst r ann (coh ann) ev
+  | succ i =>
+    erw [slot_succ, Option.map_eq_some_iff] at e
+    obtain ⟨b, hb, rfl⟩ := e
+    have eq : pull v.val (pull X.display.proj b) = b := by
+      erw [← pull_comp]
+      exact (congrArg (fun f => pull f b) v.property).trans (pull_id b)
+    erw [eq]
+    exact r hb
+
+/-- Evaluate the very same raw term in a second telescope over a
+generalized test. Both the table and the section must agree. -/
+theorem Typing.natural (d : Typing H hints Ξ Γ a A)
+    (vars : Declarations H hμ Γ G)
+    (m : Moves H Γ Γ G F Expr.var σ) (ρ : Renames G F id σ)
+    {z : Entry μ G.1} (e : run H hμ hints Γ G a = some z) :
+    run H hμ hints Γ F a = some (pull σ z) := by
+  have k := d.action vars m (Images.renaming ρ) (Aligned.refl hints Γ Ξ a) e
+  rw [Expr.substTerm_id] at k
+  exact k
 
 /-- For every map into the chosen horizontal base the evaluated term
 at the changed telescope computes the pulled-back section. -/
@@ -516,6 +661,51 @@ theorem formation (d : Form H ctx.types A l)
     (model H hμ hints base).Valid (.hasType ctx A (.univ l)) := by
   obtain ⟨⟨_, t⟩, _, G, ok, X, e, v, den⟩ := d.sound (hμ := hμ) (base := base) c faces
   exact ⟨t, G, ok, X, e, v, code_agrees d rfl den⟩
+
+theorem conversion (ok : (Formation.model H hμ base).ContextReady ctx G)
+    {X : RealizedTable μ μ G.1} {v : Section (ordinalSplit μ) X}
+    (x : evaluate H hμ ctx.types G A = some X)
+    (r : run H hμ hints ctx.types G a = some ⟨X, v⟩)
+    (s : run H hμ hints ctx.types G b = some ⟨X, v⟩) :
+    (model H hμ hints base).Valid (.convTerm ctx a b A) := by
+  have ca : Computes H hμ hints ctx.types G a A ⟨X, v⟩ := ⟨x, r⟩
+  have cb : Computes H hμ hints ctx.types G b A ⟨X, v⟩ := ⟨x, s⟩
+  exact ⟨G, ok, X, x, v, ca.denotes, cb.denotes⟩
+
+/-- Ordinary β, including interpretation of the raw contractum. The
+single-substitution image condition follows from the argument typing and
+syntactic portability. The level and code restrictions of formation remain. -/
+theorem piBeta (tel : Telescope H ctx.types)
+    (faces : ctx.topes.all (Tope.checkScope ctx.cubes) = true)
+    (u : Form H ctx.types A l) (w : Form H ((.id, A) :: ctx.types) B k)
+    (db : Typing H hints ctx.cubes ((.id, A) :: ctx.types) b B)
+    (da : Typing H hints ctx.cubes ctx.types a A)
+    (scope : a.checkScope ctx.cubes ctx.types.length = true)
+    (adm : Admissible ctx.types A a)
+    (key : hints ctx.types (.app (.lam A b) a) = some (A, B))
+    (coh : Portable hints hints ctx.cubes ctx.types a)
+    (aligned : Aligned hints hints ctx.cubes ((.id, A) :: ctx.types) ctx.types (.single a) b) :
+    let j := Judgment.convTerm ctx (.app (.lam A b) a)
+      (b.substTerm ctx.cubes (.single a)) (B.substTerm ctx.cubes (.single a))
+    Derivable L j ∧ (model H hμ hints base).Valid j := by
+  obtain ⟨G, ok, s, vars⟩ := tel.ready (hμ := hμ) (base := base) faces
+  have aTy := u.erase ok.2.1 rfl
+  have c : CheckedContext L (ctx.withTerm A) := .extendContext ok.2.1 aTy (u.scope _)
+  refine ⟨.piBeta aTy (w.erase c rfl) (db.erase c rfl rfl) (da.erase ok.2.1 rfl rfl) scope, ?_⟩
+  obtain ⟨_, X, x, _⟩ := u.compute (hμ := hμ) s
+  have ext : Slots L H _ _ := extend_slots s x
+  obtain ⟨_, Y, y, _⟩ := w.compute (hμ := hμ) ext
+  have next := vars.extend s u x
+  obtain ⟨_, cb⟩ := db.compute ext next
+  obtain ⟨d, eb⟩ := cb.atType y
+  obtain ⟨_, ca⟩ := da.compute s vars
+  obtain ⟨v, ea⟩ := ca.atType x
+  have m := instantiate s x v adm (by intro i eq; rw [eq] at ea; exact ea)
+  have beta := run_app (binding key x y) (run_lam x eb) ea
+  have law := (ordinalDependentProducts hμ).beta d v
+  erw [law] at beta
+  exact conversion ok (w.natural m y) beta
+    (db.action next m (Images.single da vars s coh ea) aligned eb)
 
 end
 end RzkBridge.Direct.Terms
