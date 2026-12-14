@@ -249,7 +249,8 @@ def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
     applyTo fn u.span.start v.span.start (fun _ => inferLocal s ds v x)
   | _, _ => throw ⟨tm.span.start, "expected a resolved local term"⟩
 
-private def form (s : Scope) (ds : Allowed m s.context) (ty : Ty) (e : Expr) :
+/-- Form a resolved type and record the levels and direct certificate. -/
+def form (s : Scope) (ds : Allowed m s.context) (ty : Ty) (e : Expr) :
     Except Diagnostic (Domain m s.types e) :=
   match ty, e with
   | .app left fn arg right, .app f x => do

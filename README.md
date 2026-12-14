@@ -685,10 +685,35 @@ type depending on the binder, a changed earlier judgment at the same
 key, and a valid proof in the wrong child slot. At level zero and
 height three the `concat` and `ap` results match the historical terms
 and identity returns in the six-variable context, using a local key
-for `indPath`. This API checks the selected substitution. The installed
-project reader still needs to resolve the import and check the full
-enclosing declarations and their histories. Finality with explicit
-FunExt, concrete validity and Lean transfer remain open.
+for `indPath`.
+
+## Check the enclosing declaration
+
+[`Enclosing.prepare`](RzkSource/Functions/EnclosingInput.lean) takes a
+checked local paths file, a proposed earlier definition and a caller-supplied
+identifier. It removes the last parameter and synthesizes a new formation
+proof for the substituted return in the smaller context.
+
+[`Enclosing.run`](RzkSource/Functions/Enclosing.lean) verifies an ordered
+prefix of ordinary certificates with no external assumptions. It checks
+the new declaration against that prefix at the earlier key's assignment
+and height. The remaining domains determine the local context, the outer
+lambdas and the matching products. The entire type must form without
+references. The typing proof uses the earlier definition once. The local
+β comparison uses it once in conversion. Checking the typing leaf again
+in isolation adds no third use.
+
+`run_sound` derives the earlier judgment, both local judgments and the
+closed formation and typing from a successful run. `Checked.ledger_exact`
+relates the recorded dependencies to both kernel replays. The controls
+above exercise both six-parameter declarations, including a reversed
+identity return that forms independently and fails under the original
+claim. At level zero and height three the complete closed judgments match
+the historical `concat` and `ap` entries using a local dependency key.
+
+The caller still chooses the dependency and source identifiers. The
+installed project reader does not yet resolve these imports. Finality
+with explicit FunExt, concrete validity and Lean transfer remain open.
 
 ## Read one annotated declaration
 
