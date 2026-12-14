@@ -265,7 +265,7 @@ type ::= … | "[" "Id" type term term "]"
 The first argument is the carrier. Both endpoints are ordinary local
 terms in the same scope. No binder is introduced. Brackets belong to the
 span of the whole type. The word `Id` remains an ordinary name outside
-this production. The [fixture](tests/source/endpoints.rzk) uses
+bracketed type and term constructors. The [fixture](tests/source/endpoints.rzk) uses
 `[Id A a x]` where a and x have type A. Changing x to y of type B in
 both telescopes passes syntax and resolution but fails at byte 116.
 The checker first compares resolved annotations, then forms each
@@ -396,6 +396,46 @@ This checks an isolated, explicitly annotated declaration. The
 historical bytes, ordered imports through the root with FunExt,
 general motives, conversion by the computation rule, guarded families
 and concrete model validity remain separate obligations.
+
+## Return an identity type as a universe term
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/concat-motive.rzk
+.lake/build/bin/rzk-check --level 0 --height 3 --paths tests/source/finality/ap-motive.rzk
+lake env lean -DwarningAsError=true --run tests/source/IdentityCode.lean
+```
+
+G0.7 adds one term production to `--paths`. The type production
+from G0.3 still allows a general carrier type.
+
+```text
+term ::= … | "[" "Id" name term term "]"
+```
+
+In term position `[Id A x y]` requires a local A declared in `U i`
+and two terms of type A. The inferred type is exactly `U i`.
+[`Has.idCode_iff`](RzkSource/Functions/Judgment.lean) recovers all
+three premises. The kernel's `encode` node takes a single formation
+proof for the same identity at the same level. The checker replays both
+closed trees. [`checkProfile_sound`](RzkSource/Functions/Check.lean)
+recovers the judgment on the original input, assuming faithful file
+reads and Lean execution.
+
+The examples retain the six outer binders of
+[`concat`](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/01-paths.rzk.md#L68-L72)
+and [`ap`](https://github.com/rzk-lang/sHoTT/blob/f3176d918c293faa42efbdda729963aba05bbf7e/src/hott/01-paths.rzk.md#L450-L456).
+Their final two binders and body give the motive supplied as the third
+argument to `ind-path`. The first returns `[Id A x z1]`. Substituting
+q1 for z1 in the body fails at byte 203 because q1 is a proof of
+`[Id A y z1]`. The second returns `[Id B (f x) (f y1)]`, so both
+applications must typecheck at B.
+
+These diagnostics stop at the motive. The complete declarations still
+need local abstraction in argument position, conversion and the ordered
+`ind-path` dependency in both proof and conversion ledgers. Five
+individual BR-1 declarations are covered. Ordered finality with FunExt,
+model validity and transfer remain open.
 
 ## Read one annotated declaration
 

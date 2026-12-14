@@ -1,0 +1,4 @@
+def apMotive [i] :
+  Π (A:U i)(B:U i)(x:A)(y:A)(f:Π(t:A),B)(p:[Id A x y])(y1:A)(p1:[Id A x y1]), U i
+  := λ (A:U i)(B:U i)(x:A)(y:A)(f:Π(t:A),B)(p:[Id A x y])(y1:A)(p1:[Id A x y1]),
+       [Id B (f x) (f y1)]

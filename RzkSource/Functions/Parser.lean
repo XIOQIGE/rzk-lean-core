@@ -19,6 +19,10 @@ inductive TermExpr (profile : Profile) : Rule Term where
       TermExpr profile s₃ a s₄ → Name s₄ C s₅ → TermExpr profile s₅ d s₆ →
       TermExpr profile s₆ y s₇ → TermExpr profile s₇ p s₈ → Mark "]" s₈ r rest →
       TermExpr profile ts (.based l k A a C d y p r) rest
+  | idCode {ts l s₁ k s₂ A s₃ x s₄ y s₅ r rest} :
+      profile = .paths → Mark "[" ts l s₁ → Mark "Id" s₁ k s₂ → Name s₂ A s₃ →
+      TermExpr profile s₃ x s₄ → TermExpr profile s₄ y s₅ → Mark "]" s₅ r rest →
+      TermExpr profile ts (.idCode l k A x y r) rest
   | refl {ts l s₁ k s₂ x s₃ r rest} :
       profile = .paths → Mark "[" ts l s₁ → Mark "refl" s₁ k s₂ →
       TermExpr profile s₂ x s₃ → Mark "]" s₃ r rest → TermExpr profile ts (.refl l k x r) rest
@@ -99,6 +103,14 @@ private def readTerm (profile : Profile) (eof : Nat) : Nat → Reader (TermExpr 
         let r ← readMark eof "]" p.rest
         return ⟨.based l.value k.value A.value a.value C.value d.value y.value p.value r.value,
           r.rest, .based enabled.1 l.valid k.valid A.valid a.valid C.valid d.valid y.valid p.valid r.valid⟩
+      else if l.rest.head?.map Token.text == some "Id" then
+        let k ← readMark eof "Id" l.rest
+        let A ← readName eof k.rest
+        let x ← readTerm profile eof fuel A.rest
+        let y ← readTerm profile eof fuel x.rest
+        let r ← readMark eof "]" y.rest
+        return ⟨.idCode l.value k.value A.value x.value y.value r.value, r.rest,
+          .idCode enabled.1 l.valid k.valid A.valid x.valid y.valid r.valid⟩
       else
         let k ← readMark eof "refl" l.rest
         let x ← readTerm profile eof fuel k.rest

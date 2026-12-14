@@ -27,6 +27,8 @@ inductive Allowed (m : Profile) : Proof → Prop where
       Allowed m t → Allowed m u → Allowed m v → Allowed m w →
       Allowed m x → Allowed m z → Allowed m r →
       Allowed m (core (.idElim A a B d y p l k) [t, u, v, w, x, z, r])
+  | idCode {n x y l p q r} : m = .paths → Allowed m p → Allowed m q → Allowed m r →
+      Allowed m (core (.encode (.id (.var n) x y) l) [core (.id (.var n) x y l) [p, q, r]])
   | refl {A x l p q} : m = .paths → Allowed m p → Allowed m q →
       Allowed m (core (.refl A x l) [p, q])
   | id {A x y l p q r} : m = .paths → Allowed m p → Allowed m q → Allowed m r →
@@ -162,6 +164,21 @@ def inferLocal (s : Scope) (ds : Allowed m s.context) (tm : Term) (e : Expr) :
           .based enabled A.direct base.direct P.direct B.direct md.direct target.direct proof.direct⟩
       | _ => throw ⟨carrier.span.start, "J: expected a local type variable"⟩
     else throw ⟨left.span.start, "J requires the paths profile"⟩
+  | .idCode left _ carrier x y _, .id (.var n) X Y => do
+    if enabled : m = .paths then
+      match found : s.types[n]? with
+      | some (.univ l) =>
+        let A := localCarrier s ds n l found
+        let a ← inferLocal s ds x X
+        let hx ← a.expect (.var n) ⟨x.span.start, "identity code: left endpoint type mismatch"⟩
+        let b ← inferLocal s ds y Y
+        let hy ← b.expect (.var n) ⟨y.span.start, "identity code: right endpoint type mismatch"⟩
+        let formation := core (.id (.var n) X Y l) [A.proof, a.proof, b.proof]
+        return ⟨.univ l, core (.encode (.id (.var n) X Y) l) [formation],
+          .idCode found (hx.down ▸ a.typed) (hy.down ▸ b.typed),
+          .idCode enabled A.direct a.direct b.direct⟩
+      | _ => throw ⟨carrier.span.start, "identity code: expected a local type variable"⟩
+    else throw ⟨left.span.start, "identity code requires the paths profile"⟩
   | .refl left _ point _, .refl x => do
     if enabled : m = .paths then
       let a ← inferLocal s ds point x

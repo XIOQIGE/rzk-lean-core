@@ -1,0 +1,4 @@
+def concatMotive [i] :
+  Π (A:U i)(x:A)(y:A)(z:A)(p:[Id A x y])(q:[Id A y z])(z1:A)(q1:[Id A y z1]), U i
+  := λ (A:U i)(x:A)(y:A)(z:A)(p:[Id A x y])(q:[Id A y z])(z1:A)(q1:[Id A y z1]),
+       [Id A x z1]

@@ -24,6 +24,11 @@ private def resolveTerm (names : List String) (term : Term) :
     let p ← resolveTerm names path
     return ⟨.idElim (.var n.val) a.val (openMotive c.val) d.val y.val p.val,
       .based n.property a.property c.property d.property y.property p.property⟩
+  | .idCode _ _ carrier x y _ => do
+    let n ← lookup names carrier
+    let X ← resolveTerm names x
+    let Y ← resolveTerm names y
+    return ⟨.id (.var n.val) X.val Y.val, .idCode n.property X.property Y.property⟩
   | .refl _ _ point _ => do
     let x ← resolveTerm names point
     return ⟨.refl x.val, .refl x.property⟩
@@ -88,6 +93,7 @@ def resolve (d : Definition) : Except Diagnostic {c // Resolved d c} := do
 private theorem noClosedTerm {t e} (h : TermAt [] t e) : False := by
   induction h with
   | based found _ _ _ _ _ _ _ _ _ => cases found
+  | idCode found _ _ _ _ => cases found
   | refl _ ih => exact ih
   | var found => cases found
   | app _ _ ih _ => exact ih
