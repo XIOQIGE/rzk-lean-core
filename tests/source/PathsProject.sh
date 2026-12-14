@@ -94,6 +94,24 @@ expect 0 'checked ap \(G0[.]13,' "${bounds[@]}" --paths unused.rzk
 expect 1 "$ap_location .*expected application of final parameter" "${ap[@]}"
 cp "$fixtures/Ap.rzk.md" "$other"
 
+# Duplicate the entire dependent type in both telescopes. The locally
+# well-typed proxy and the imported parameter have different indices.
+sed '/^    (ind:/ {
+  h
+  s/(ind:/(proxy:/
+  s/,$//
+  p
+  g
+}' "$fixtures/Ap.rzk.md" >"$other"
+grep -q '(proxy:' "$other"
+expect 0 "checked ap $using" "${ap[@]}"
+sed 's/((ind A)/((proxy A)/' "$other" >proxy.rzk.md
+mv proxy.rzk.md "$other"
+sed -n '/^def /,/^~~~/ { /^~~~/!p; }' "$other" >proxy.rzk
+expect 0 'checked ap \(G0[.]13,' "${bounds[@]}" --paths proxy.rzk
+expect 1 "$ap_location .*expected application of final parameter" "${ap[@]}"
+cp "$fixtures/Ap.rzk.md" "$other"
+
 # The result offset counts all the original prose, fence, import and UTF-8 bytes.
 sed 's/\[Id A x z\]/[Id A z x]/' "$fixture" >"$client"
 expect 1 'Concat[.]rzk[.]md: byte 291: application result differs from the declared type' "${concat[@]}"
