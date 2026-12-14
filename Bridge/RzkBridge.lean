@@ -47,3 +47,6 @@ import RzkBridge.ReedyProduct
 import RzkBridge.ProductBaseChange
 import RzkBridge.OrdinalProduct
 import RzkBridge.OrdinalFunctions
+import RzkBridge.HorizontalEnds
+import RzkBridge.SelectedBool
+import RzkBridge.DecodedInterval
