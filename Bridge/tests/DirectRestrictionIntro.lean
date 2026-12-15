@@ -16,7 +16,6 @@ noncomputable section
 
 variable {μ : Cardinal.{0}} (K : OrdinalHierarchy μ 3) (hμ : μ.IsInaccessible)
 
-local notation "P" => ordinalComprehension μ
 private abbrev G : Tel μ := ⟨context K, IntervalObstruction.telescope K⟩
 private abbrev X := lookupTy K
 private abbrev sx := older K
@@ -78,11 +77,11 @@ private theorem typeRead :
 private theorem runTop {j : Nat} {s : Section (ordinalSplit μ) (X K)}
     (lookup : slot (G K) j = some ⟨X K, s⟩) :
     run (L := L) K hμ hints Γ.types (c K).F (.var j) =
-      some ⟨(X K).reindex (c K).i, P.reindex (c K).i s⟩ :=
+      some ⟨(X K).reindex (c K).i, (ordinalComprehension μ).reindex (c K).i s⟩ :=
   Cut.var_on_face (c := c K) lookup
 
 private abbrev topRead (s : Section (ordinalSplit μ) (X K)) :=
-  P.reindex (c K).i s
+  (ordinalComprehension μ).reindex (c K).i s
 
 private theorem boundaryTop {j : Nat} {s : Section (ordinalSplit μ) (X K)}
     (lookup : slot (G K) j = some ⟨X K, s⟩) :
@@ -111,7 +110,7 @@ example : Derivable Verify.limits (.hasType Γ y (.restrict A .top y)) := (secon
 
 private theorem trace_eq (s : Section (ordinalSplit μ) (X K)) :
     (c K).trace (X K) (topRead K s) = TotalGuardObstruction.prescription s := by
-  have h := (P.pair_reindex (c K).i s).trans
+  have h := ((ordinalComprehension μ).pair_reindex (c K).i s).trans
     (Category.id_comp _)
   suffices ∀ (a b : TypedBoundary (𝟙 (G K).1) (X K).display.proj), a.val = b.val → a = b
     from this _ _ h
@@ -156,8 +155,8 @@ private theorem mixed :
     let oy := d.output ((X K).reindex (σ K)) ((c K).value (v := topRead K (sy K)) face)
     let zx := (c K).reindexLeaf face (first K hμ).leaf
     let zy := (c K).reindexLeaf face (second K hμ).leaf
-    (pulledValue K (P.mapSection ox.forget zx.val),
-      pulledValue K (P.mapSection oy.forget zy.val)) =
+    (pulledValue K ((ordinalComprehension μ).mapSection ox.forget zx.val),
+      pulledValue K ((ordinalComprehension μ).mapSection oy.forget zy.val)) =
       (false, true) := by
   refine (congrArg₂ (fun u v => (pulledValue K u, pulledValue K v))
     ((c K).reindexLeaf (square K) (first K hμ).leaf).property
@@ -175,12 +174,12 @@ private theorem wrongLeaf :
   refine ⟨(second K hμ).buildRead, IntervalObstruction.lookup_x K, ⟨(second K hμ).leaf.val⟩, ⟨?_⟩⟩
   intro z
   have e := Cut.leaf_boundary z
-  change P.reindex (𝟙 _) (sx K) =
-    P.reindex (𝟙 _) (sy K) at e
-  have hx : P.reindex (𝟙 _) (sx K) = sx K := P.reindex_id (sx K)
-  have hy : P.reindex (𝟙 _) (sy K) = sy K := P.reindex_id (sy K)
+  change (ordinalComprehension μ).reindex (𝟙 _) (sx K) =
+    (ordinalComprehension μ).reindex (𝟙 _) (sy K) at e
+  have hx : (ordinalComprehension μ).reindex (𝟙 _) (sx K) = sx K := (ordinalComprehension μ).reindex_id (sx K)
+  have hy : (ordinalComprehension μ).reindex (𝟙 _) (sy K) = sy K := (ordinalComprehension μ).reindex_id (sy K)
   rw [hx, hy] at e
-  have colors := congrArg (fun s => pulledValue K (P.reindex (σ K) s)) e
+  have colors := congrArg (fun s => pulledValue K ((ordinalComprehension μ).reindex (σ K) s)) e
   simp only [pulledValue, older_assign, newest_assign, SelectedBool.value_read] at colors
   exact Bool.false_ne_true colors
 
