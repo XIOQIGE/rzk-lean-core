@@ -11,8 +11,8 @@ within a single block. Its extension types can use ordinary dependent
 variables in the body, ordered patches and observer.
 
 The fragment includes unit, the directed signature, universe formation,
-level-zero decoding formation and directed extensions. Congruence is provided
-for the line term and family type.
+level-zero quotation and decoding with their computation, and directed
+extensions. Congruence is provided for the line term and family type.
 Hub #1666 supplies this first closed set of rules for explicit replay in
 #1667. A `Checked` judgment pairs an open derivation with validity of its
 ambient block. Executable verification and model interpretation are separate
@@ -21,8 +21,8 @@ obligations under #705 and #710.
 The wider rule set tracked under #1590 still needs extension, abstraction
 and evaluation congruence (including entailed equal tuples), product formation
 and abstraction/application, sum formation and pairing/projections, identity
-formation and reflexivity/J, modal formation and box/open, universe quotation,
-higher-level decoding, lifts with up/down, and the equations for these constructors.
+formation and reflexivity/J, modal formation and box/open, higher-level quotation
+and decoding, lifts with up/down, and the equations for these constructors.
 Flat and locked contexts and block maps, comparison of equal substitutions,
 context conversion and specified coercions (structural §§6–7) are further work.
 -/
@@ -146,6 +146,8 @@ inductive HasType : {k n level : Nat} → Block k n → Term k n → TypeAt k n 
       Form Γ (Γ.lookup i).type → HasType Γ (.var i) (Γ.lookup i).type
   | star : Form Γ .unit → HasType Γ .star .unit
   | line : Form Γ .marked → HasType Γ (.line r) .marked
+  | quote {A : TypeAt k n 0} : Form Γ A → Form Γ (.universe 0) →
+      HasType Γ (.quote A) (.universe 0)
   | abs {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} {body} :
       Form Γ (.extension (.mk arity ψ B patches tag)) →
@@ -171,6 +173,8 @@ inductive TypeEq : {k n level : Nat} → Block k n → TypeAt k n level → Type
   | trans : Form Γ A → Form Γ C → TypeEq Γ A B → TypeEq Γ B C → TypeEq Γ A C
   | family : Form Γ (.family t) → Form Γ (.family u) → TermEq Γ t u .marked →
       TypeEq Γ (.family t) (.family u)
+  | elQuote {A : TypeAt k n 0} : Form Γ (.el 0 (.quote A)) → Form Γ A →
+      TypeEq Γ (.el 0 (.quote A)) A
   | falseGuard : Form Γ A → Form Γ B → Γ.guard.Entails .bot → TypeEq Γ A B
 
 /-- Both terms are typed at the displayed common type, including on empty faces. -/
@@ -600,6 +604,7 @@ private theorem transportTyping (T : Transport) {k n level : Nat} {Γ : Block k 
   | .var i hA => T.varImage i hs (transportForm T hA hs)
   | .star hA => .star (transportForm T hA hs)
   | .line hA => .line (transportForm T hA hs)
+  | .quote hA hU => .quote (transportForm T hA hs) (transportForm T hU hs)
   | .abs hE hv hP hM => by
     refine HasType.abs (transportForm T hE hs) (transportTyping T hv (T.domain _ hs))
       ?_ (transportMarkIntro T hM hs)
@@ -630,6 +635,7 @@ private theorem transportTypeEq (T : Transport) {k n level : Nat} {Γ : Block k 
       (transportTypeEq T hAB hs) (transportTypeEq T hBC hs)
   | .family hA hB htu => by
     exact .family (transportForm T hA hs) (transportForm T hB hs) (transportTermEq T htu hs)
+  | .elQuote hEl hA => .elQuote (transportForm T hEl hs) (transportForm T hA hs)
   | .falseGuard hA hB empty => by
     exact .falseGuard (transportForm T hA hs) (transportForm T hB hs) ((T.guarded hs).entails empty)
 termination_by structural h
