@@ -1,3 +1,4 @@
+import RzkCore.CheckedSubstitutionInterchange
 import RzkBridge.DirectSoundness
 
 /-!
@@ -896,6 +897,174 @@ theorem conversion_subst {Δ : TyCtx} {q : Points (γ.retype Δ) F.1}
   have l := subst_section g r γ.cubes h
   have s := subst_section g r γ.cubes k
   exact ⟨d.raw.substTerm typed, ⟨F, ctx, _, ty, _, denotes cmp points fx l, denotes cmp points fy s⟩, v, h, k, l, s⟩
+
+end
+end RzkBridge.Direct.LocalBranches
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.LocalBranches
+
+open Horizontal Substitution
+universe u
+noncomputable section
+variable {μ : Cardinal.{u}} {γ : Context} {δ : Context} {θ : CubeSubst δ.cubes γ.cubes}
+    {B C : BisimplicialSet.{u}} {p : Points γ B} {q : Points δ B}
+
+/-- The target point assignment, evaluated along the syntactic cube map,
+recovers the old one in every degree. -/
+def CubeRows (θ : CubeSubst δ.cubes γ.cubes) (p : Points γ B)
+    (q : Points δ B) : Prop :=
+  ∀ ⦃m n : Degree⦄ (w : (B.obj m).obj n),
+    ShapeContexts.reindex horizontalInterval θ (q.row w) = p.row w
+
+theorem CubeRows.find_eq (h : CubeRows θ p q) (ζ : C ⟶ B)
+    {φ ψ : Tope} (a : φ.checkScope γ.cubes = true) (b : ψ.checkScope γ.cubes = true) :
+    find q ζ (φ.subst θ) (ψ.subst θ) = find p ζ φ ψ := by
+  have same : ∀ {U : BisimplicialSet.{u}} (i : U ⟶ C) {χ : Tope},
+      χ.checkScope γ.cubes = true →
+      (Names (q.pull ζ) (χ.subst θ) i ↔ Names (p.pull ζ) χ i) := by
+    intro U i χ sc
+    have ok := fun {m n : Degree} (z : (C.obj m).obj n) =>
+      (ShapeContexts.holds_subst horizontalInterval θ (q.row (((ζ.app m).app n) z)) sc).trans
+        (by rw [h]; rfl : ShapeContexts.holds horizontalInterval _ χ ↔
+          ShapeContexts.holds horizontalInterval ((p.pull ζ).row z).val χ)
+    exact ⟨fun f _ _ z => (f z).trans (ok z), fun f _ _ z => (f z).trans (ok z).symm⟩
+  exact congrArg pick (funext fun c => propext (and_congr (same c.i a) (same c.j b)))
+
+theorem CubeRows.read_eq {G : Tel μ} {T : RealizedTable μ μ G.1}
+    {p : Points γ G.1} {q : Points δ G.1}
+    (h : CubeRows θ p q) {e : Expr} {n : Nat} (sc : e.checkScope γ.cubes n = true)
+    (ζ : C ⟶ G.1) : read G T q ζ (e.substCube θ) = read G T p ζ e := by
+  induction e generalizing C with
+  | recOr φ x ψ y ix iy =>
+    simp only [Expr.checkScope, Bool.and_eq_true] at sc
+    simp only [Expr.substCube, read, h.find_eq ζ sc.1.1.1 sc.1.2, ix sc.1.1.2, iy sc.2]
+  | _ => rfl
+
+variable {G F : Tel μ} {p : Points γ G.1} {q : Points δ F.1}
+    {T : RealizedTable μ μ G.1} {τ : F.1 ⟶ G.1}
+
+theorem cube_section (h : CubeRows θ (p.pull τ) q)
+    (slots : Renames G F id τ) {e : Expr} {n : Nat} (sc : e.checkScope γ.cubes n = true)
+    {v : Section (ordinalSplit μ) T} (r : read G T p (𝟙 G.1) e = some v) :
+    read F (T.reindex τ) q (𝟙 F.1) (e.substCube θ) =
+      some ((ordinalComprehension μ).reindex τ v) := by
+  have same : Tracks (G := G) (F := F) p (p.pull τ) τ := by intro m n w φ; rfl
+  have s := subst_section same (sends_rename slots) γ.cubes r
+  rw [h.read_eq sc]
+  simpa only [id_eq, Expr.substTerm_id] using s
+
+theorem slot_isSome (G : Tel μ) (i : Nat) :
+    (slot G i).isSome = decide (i < G.2.depth) := by
+  obtain ⟨B, tel⟩ := G
+  induction tel generalizing i with
+  | base => simp [slot, InterpretedTelescope.lookup, InterpretedTelescope.depth]
+  | extend tel X ih =>
+    cases i with
+    | zero => rfl
+    | succ i =>
+      simp only [slot, InterpretedTelescope.lookup, Option.isSome_map, InterpretedTelescope.depth,
+        Nat.succ_lt_succ_iff]
+      exact ih i
+
+variable {ρ : TermSubst} {n : Nat}
+
+/-- Term images are read in the actual target after cube substitution.
+Recover their source-guard reads on the same test. -/
+theorem Sends.beforeCube (h : CubeRows θ (p.pull τ) q)
+    (r : Sends G F T q (ρ.reindexCube θ) τ)
+    (sc : ρ.Scoped γ.cubes G.2.depth n) :
+    Sends G F T (p.pull τ) ρ τ := by
+  intro i v e
+  have hi : i < G.2.depth := by
+    apply of_decide_eq_true
+    rw [← slot_isSome, e]
+    rfl
+  rw [← h.read_eq (sc hi)]
+  exact r e
+
+theorem mixed_section (h : CubeRows θ (p.pull τ) q)
+    (r : Sends G F T q (ρ.reindexCube θ) τ)
+    (s : ρ.Scoped γ.cubes G.2.depth n) {e : Expr} (sc : e.checkScope γ.cubes G.2.depth = true)
+    {v : Section (ordinalSplit μ) T} (a : read G T p (𝟙 G.1) e = some v) :
+    read F (T.reindex τ) q (𝟙 F.1) ((e.substTerm γ.cubes ρ).substCube θ) =
+      some ((ordinalComprehension μ).reindex τ v) ∧
+    read F (T.reindex τ) q (𝟙 F.1) ((e.substCube θ).substTerm δ.cubes (ρ.reindexCube θ)) =
+      some ((ordinalComprehension μ).reindex τ v) := by
+  have same : Tracks (G := G) (F := F) p (p.pull τ) τ := by intro m k w φ; rfl
+  have b := subst_section same (r.beforeCube h s) γ.cubes a
+  rw [← Expr.substTerm_substCube, h.read_eq (Expr.checkScope_substTerm s sc)]
+  exact ⟨b, b⟩
+
+/-- Couple the semantic calculation to checked substitution of the same
+raw judgment. Both substitution orders use the very same reindexed lift. -/
+theorem Rule.mixed {L : UniverseLimits} {e A : Expr} {Δ : TyCtx} {Ξ : CubeCtx}
+    {θ : CubeSubst Ξ γ.cubes} {q : Points ((γ.retype Δ).substCube θ) F.1}
+    (d : Rule G T p L A (𝟙 G.1) γ e)
+    (s : CheckedTermSubst L γ Δ ρ)
+    (depth : G.2.depth = γ.types.length)
+    (sc : e.checkScope γ.cubes γ.types.length = true)
+    (rows : CubeRows θ (p.pull τ) q)
+    (r : Sends G F T q (ρ.reindexCube θ) τ) :
+    let target := (γ.retype Δ).substCube θ
+    Derivable L (.hasType target ((e.substTerm γ.cubes ρ).substCube θ)
+      ((A.substTerm γ.cubes ρ).substCube θ)) ∧
+    Derivable L (.hasType target ((e.substCube θ).substTerm Ξ (ρ.reindexCube θ))
+      ((A.substCube θ).substTerm Ξ (ρ.reindexCube θ))) ∧
+    ∃ v : Section (ordinalSplit μ) T, read G T p (𝟙 G.1) e = some v ∧
+      read F (T.reindex τ) q (𝟙 F.1) ((e.substTerm γ.cubes ρ).substCube θ) =
+        some ((ordinalComprehension μ).reindex τ v) ∧
+      read F (T.reindex τ) q (𝟙 F.1) ((e.substCube θ).substTerm Ξ (ρ.reindexCube θ)) =
+        some ((ordinalComprehension μ).reindex τ v) := by
+  obtain ⟨a, v, f⟩ := d.sound
+  have raw := a.substTerm_substCube s θ
+  have scope := s.scopeProof
+  rw [← depth] at scope sc
+  exact ⟨raw.1, raw.2, v, f, mixed_section rows r scope sc f⟩
+
+/-- Conditional validity in one interpretation at the source and the common
+final key. Both orders require the same target chart and prior-read compatibility. -/
+theorem Rule.mixed_valid {L : UniverseLimits} {e A : Expr} {Δ : TyCtx} {Ξ : CubeCtx}
+    {θ : CubeSubst Ξ γ.cubes} {q : Points ((γ.retype Δ).substCube θ) F.1}
+    {I : PartialInterpretation (ordinary μ) L} {atlas : Atlas μ}
+    (d : Rule G T p L A (𝟙 G.1) γ e)
+    (s : CheckedTermSubst L γ Δ ρ)
+    (sc : e.checkScope γ.cubes γ.types.length = true)
+    (rows : CubeRows θ (p.pull τ) q)
+    (r : Sends G F T q (ρ.reindexCube θ) τ)
+    (cmp : I.comprehension = ordinalComprehension μ)
+    (src : I.ContextReady γ G)
+    (ty : I.interpType γ G A = some T)
+    (points : atlas.points γ G = some p)
+    (fit : Compatible I G p T e)
+    (dst : I.ContextReady ((γ.retype Δ).substCube θ) F)
+    (ty' : I.interpType ((γ.retype Δ).substCube θ) F ((A.substTerm γ.cubes ρ).substCube θ) =
+      some (T.reindex τ))
+    (points' : atlas.points ((γ.retype Δ).substCube θ) F = some q)
+    (fit' : Compatible I F q (T.reindex τ) ((e.substTerm γ.cubes ρ).substCube θ)) :
+    let target := (γ.retype Δ).substCube θ
+    let J := model I atlas
+    J.Valid (.hasType γ e A) ∧
+    J.Valid (.hasType target ((e.substTerm γ.cubes ρ).substCube θ)
+      ((A.substTerm γ.cubes ρ).substCube θ)) ∧
+    J.Valid (.hasType target ((e.substCube θ).substTerm Ξ (ρ.reindexCube θ))
+      ((A.substCube θ).substTerm Ξ (ρ.reindexCube θ))) ∧
+    ∃ v : Section (ordinalSplit μ) T, J.TermDenotes γ G T e v ∧
+      J.TermDenotes target F (T.reindex τ) ((e.substTerm γ.cubes ρ).substCube θ)
+        ((ordinalComprehension μ).reindex τ v) ∧
+      J.TermDenotes target F (T.reindex τ) ((e.substCube θ).substTerm Ξ (ρ.reindexCube θ))
+        ((ordinalComprehension μ).reindex τ v) := by
+  obtain ⟨_, _, v, a, b, c⟩ := d.mixed s src.2.2 sc rows r
+  have e₀ := denotes cmp points fit a
+  have e₁ := denotes cmp points' fit' b
+  rw [Expr.substTerm_substCube] at fit'
+  have e₂ := denotes cmp points' fit' c
+  refine ⟨⟨G, src, T, ty, v, e₀⟩, ⟨F, dst, _, ty', _, e₁⟩, ?_, v, e₀, e₁, e₂⟩
+  rw [Expr.substTerm_substCube] at ty'
+  exact ⟨F, dst, _, ty', _, e₂⟩
 
 end
 end RzkBridge.Direct.LocalBranches
