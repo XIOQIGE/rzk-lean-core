@@ -6,6 +6,8 @@ import RzkBridge.DirectRestriction
 For a selected ordinal restriction, the section and its forgetting map
 retain the variable's actual telescope value. The face conversion or
 typed equality is interpreted at the selected face with its actual reads.
+Single replacement of a restricted binder uses that leaf for the newest
+slot and ordinary lookup for the preceding slots.
 -/
 
 open CategoryTheory RzkCore
@@ -165,6 +167,98 @@ theorem Cut.reindexLeaf_boundary (face : IsPullback k d.i c.i τ)
     (z : (c.output X v).Leaf s) :
     P.reindex d.i (P.reindex τ s) = c.value (X := X) (v := v) face :=
   d.leaf_boundary (c.reindexLeaf face z)
+
+namespace Introduction
+
+variable (intro : Introduction H hμ hints faces base c A a i X v s)
+
+/-- The assignment replaces the newest restricted binder and retains the ambient telescope. -/
+def singleMap : G.1 ⟶ (push G (c.output X v).restricted).1 :=
+  intro.leaf.val.val
+
+theorem singleMap_over :
+    intro.singleMap ≫ (c.output X v).restricted.display.proj = 𝟙 G.1 :=
+  intro.leaf.val.property
+
+/-- Read the components of `TermSubst.single (.var i)` at their source slot types.
+The newest component uses the restricted interpretation of the checked variable.
+Each predecessor is an ordinary variable on the ambient telescope. -/
+def singleRead : ℕ → Option (Entry μ G.1)
+  | 0 => some ⟨(c.output X v).restricted, intro.leaf.val⟩
+  | j + 1 =>
+    run H hμ hints ctx.types G (TermSubst.single (.var i) (j + 1))
+
+/-- Check the single replacement and compute its typed images after every generalized test. -/
+theorem single
+    (sc : (Expr.var i).checkScope ctx.cubes ctx.types.length = true) :
+    CheckedTermSubst L (ctx.withTerm (.restrict A φ a)) ctx.types
+      (TermSubst.single (.var i)) ∧
+    ∀ {D : BisimplicialSet.{u}} (g : D ⟶ G.1) (j : ℕ),
+      (slot (push G (c.output X v).restricted) j).map (pull (g ≫ intro.singleMap)) =
+        (intro.singleRead j).map (pull g) := by
+  refine ⟨CheckedTermSubst.single intro.raw sc, ?_⟩
+  intro D g j
+  cases j with
+  | zero =>
+    change some (pull (g ≫ intro.singleMap) (top (c.output X v).restricted)) =
+      some (pull g ⟨(c.output X v).restricted, intro.leaf.val⟩)
+    rw [pull_comp, singleMap, top_section]
+  | succ j =>
+    rw [slot_succ]
+    change ((slot G j).map (pull (c.output X v).restricted.display.proj)).map
+      (pull (g ≫ intro.singleMap)) = (slot G j).map (pull g)
+    rw [Option.map_map]
+    congr 1
+    funext b
+    change pull (g ≫ intro.singleMap) (pull (c.output X v).restricted.display.proj b) =
+      pull g b
+    rw [← pull_comp, Category.assoc, intro.singleMap_over, Category.comp_id]
+
+/-- Explicit forgetting on every test computes the actual ambient variable entry. -/
+theorem single_forget {D : BisimplicialSet.{u}} (g : D ⟶ G.1) :
+    P.mapSection ((c.output X v).forget.reindex g) (P.reindex g intro.leaf.val) =
+      P.reindex g s :=
+  ((c.output X v).forget.mapSection_reindex g intro.leaf.val).symm.trans
+    (congrArg (P.reindex g) intro.leaf.property)
+
+/-- Testing the forgotten entry on the named face computes the selected boundary. -/
+theorem single_boundary {D : BisimplicialSet.{u}} (g : D ⟶ c.F.1) :
+    pull (g ≫ c.i) (⟨X, P.mapSection (c.output X v).forget intro.leaf.val⟩ : Entry μ G.1) =
+      pull g ⟨X.reindex c.i, v⟩ := by
+  rw [pull_comp]
+  exact congrArg (pull g) (pack rfl (c.boundary X v intro.leaf.val))
+
+/-- Any target leaf of the pulled ambient entry gives the same assignment
+into the original extended telescope through its display pullback. -/
+theorem singleMap_change (face : IsPullback k d.i c.i τ)
+    (w : (d.output (X.reindex τ) (c.value (X := X) (v := v) face)).Leaf (P.reindex τ s)) :
+    let e : (c.output X v).restricted.reindex τ = _ :=
+      congrArg Output.restricted (c.output_reindex (d := d) (X := X) (v := v) face)
+    (w.val.transport e.symm).val ≫ (P.square τ (c.output X v).restricted).map =
+      τ ≫ intro.singleMap := by
+  have h := d.leaf_unique w (c.reindexLeaf face intro.leaf)
+  subst w
+  let R := (c.output X v).restricted
+  let e : R.reindex τ = _ :=
+    congrArg Output.restricted (c.output_reindex (d := d) (X := X) (v := v) face)
+  let z := P.reindex τ intro.leaf.val
+  have h : (z.transport e).transport e.symm = z := Section.transport_trans e e.symm z
+  exact (congrArg (fun b : Section (ordinalSplit μ) (R.reindex τ) =>
+    b.val ≫ (P.square τ R).map) h).trans
+    (P.pair_reindex τ intro.leaf.val)
+
+/-- An ordinary image read for the same assignment would identify the
+ambient table with the restricted table, even at the newest slot. -/
+theorem single_images_table (slots : Slots L H ctx.types G)
+    (images : Images H hμ hints (push G (c.output X v).restricted) G ctx.types
+      (TermSubst.single (.var i)) intro.singleMap) :
+    X = (c.output X v).restricted := by
+  have e := images.here slots (i := 0) (z := top (c.output X v).restricted) rfl
+  change slot G i = some (pull intro.leaf.val.val (top (c.output X v).restricted)) at e
+  rw [intro.lookup, top_section] at e
+  exact congrArg Sigma.fst (Option.some.inj e)
+
+end Introduction
 
 variable {Δ : TyCtx} {t : TermSubst} {keys : Hints}
     {faces' : Faces atlas'} {base' : CubeCtx → TopeCtx → BisimplicialSet.{u}}

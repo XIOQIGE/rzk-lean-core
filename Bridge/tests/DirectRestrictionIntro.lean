@@ -183,6 +183,75 @@ private theorem wrongLeaf :
   simp only [pulledValue, older_assign, newest_assign, SelectedBool.value_read] at colors
   exact Bool.false_ne_true colors
 
+private abbrev ox := (c K).output (X K) (topRead K (sx K))
+private abbrev oy := (c K).output (X K) (topRead K (sy K))
+
+/-- Replace the restricted binder with x, retaining y at the first predecessor.
+Both reads compute at their declared tables over the mixed test. -/
+private theorem singleMixed :
+    CheckedTermSubst L (Γ.withTerm (.restrict A .top x)) Γ.types (.single x) ∧
+    (slot (push (G K) (ox K).restricted) 0).map (pull (σ K ≫ (first K hμ).singleMap)) =
+      some (pull (σ K) ⟨(ox K).restricted, (first K hμ).leaf.val⟩) ∧
+    (slot (push (G K) (ox K).restricted) 1).map (pull (σ K ≫ (first K hμ).singleMap)) =
+      some (pull (σ K) ⟨X K, sy K⟩) := by
+  obtain ⟨checked, reads⟩ := (first K hμ).single rfl
+  exact ⟨checked, reads (σ K) 0, (reads (σ K) 1).trans
+    (congrArg (Option.map (pull (σ K))) (IntervalObstruction.lookup_y K))⟩
+
+/-- The two checked single replacements preserve their different colors on forgetting. -/
+private theorem singleColors :
+    CheckedTermSubst L (Γ.withTerm (.restrict A .top y)) Γ.types (.single y) ∧
+    (pulledValue K ((ordinalComprehension μ).mapSection ((ox K).forget.reindex (σ K))
+      ((ordinalComprehension μ).reindex (σ K) (first K hμ).leaf.val)),
+      pulledValue K ((ordinalComprehension μ).mapSection ((oy K).forget.reindex (σ K))
+        ((ordinalComprehension μ).reindex (σ K) (second K hμ).leaf.val))) = (false, true) := by
+  refine ⟨((second K hμ).single rfl).1, (congrArg₂
+    (fun u v => (pulledValue K u, pulledValue K v))
+    ((first K hμ).single_forget (σ K)) ((second K hμ).single_forget (σ K))).trans ?_⟩
+  simp only [pulledValue, older_assign, newest_assign, SelectedBool.value_read]
+  rfl
+
+/-- Rebuilding the target leaf from its pulled boundary gives the same assignment. -/
+private theorem singleChange :
+    let d := whole (target (μ := μ))
+    let v := (c K).value (v := topRead K (sx K)) (square K)
+    let z := d.introduce (X := (X K).reindex (σ K)) (v := v)
+      ((c K).reindexLeaf_boundary (square K) (first K hμ).leaf)
+    let e := congrArg Output.restricted ((c K).output_reindex
+      (d := d) (v := topRead K (sx K)) (square K))
+    (z.val.transport e.symm).val ≫
+      ((ordinalComprehension μ).square (σ K) (ox K).restricted).map =
+      σ K ≫ (first K hμ).singleMap :=
+  (first K hμ).singleMap_change (square K) _
+
+private theorem ambientSlots (large : μ.IsInaccessible) : Slots L K Γ.types (G K) := by
+  cases Mounted.oldForm K large HorizontalEnds.H with
+  | form ready _ =>
+    cases ready with
+    | context t _ _ =>
+      obtain ⟨G, read, _, slots, _⟩ := t.compute (hμ := large) HorizontalEnds.H
+      exact Option.some.inj (read.symm.trans (env K large)) ▸ slots
+
+/-- A whole-face restriction has a unique section, while the original slots have two colors. -/
+private theorem separated (s : Section (ordinalSplit μ) (X K)) :
+    X K ≠ (c K).table (X K) (topRead K s) := by
+  intro e
+  have h := e.trans (table_eq K s)
+  apply TotalGuardObstruction.older_ne_newest K
+  have same := TotalGuardObstruction.section_unique s ((sx K).transport h) ((sy K).transport h)
+  exact (Section.transport_trans h h.symm (sx K)).symm.trans
+    ((congrArg (Section.transport h.symm) same).trans (Section.transport_trans h h.symm (sy K)))
+
+/-- The raw variable evaluator reads the ambient entry and cannot provide the
+restricted image reads for the very same checked replacement and assignment. -/
+private theorem singleControl :
+    run (L := L) K hμ hints Γ.types (G K) x = some ⟨X K, sx K⟩ ∧
+    ¬ Images (L := L) K hμ hints (push (G K) (ox K).restricted) (G K) Γ.types
+      (.single x) (first K hμ).singleMap := by
+  refine ⟨(first K hμ).lookup, ?_⟩
+  intro images
+  exact separated K (sx K) ((first K hμ).single_images_table (ambientSlots K hμ) images)
+
 #print axioms Cut.var_on_face
 #print axioms Cut.introduce
 #print axioms Cut.leaf_unique
@@ -191,10 +260,24 @@ private theorem wrongLeaf :
 #print axioms Cut.reindexLeaf
 #print axioms Cut.reindexLeaf_boundary
 #print axioms Introduction.action
+#print axioms Introduction.singleMap
+#print axioms Introduction.singleMap_over
+#print axioms Introduction.singleRead
+#print axioms Introduction.single
+#print axioms Introduction.single_forget
+#print axioms Introduction.single_boundary
+#print axioms Introduction.singleMap_change
+#print axioms Introduction.single_images_table
 #print axioms first
 #print axioms second
 #print axioms mixed
 #print axioms wrongLeaf
+#print axioms singleMixed
+#print axioms singleColors
+#print axioms singleChange
+#print axioms ambientSlots
+#print axioms separated
+#print axioms singleControl
 
 end
 
