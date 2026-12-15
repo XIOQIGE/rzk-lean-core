@@ -142,6 +142,25 @@ def scan (app : Application Γ arity) : Nat → (patches : PatchList (k + arity)
   | fuel + 1, .cons face value tail =>
     (scan app fuel tail).map (fun rest => rest.cons face value)
 
+/-- Fuel for a complete scan counts written positions, including duplicates. -/
+def patchCount : PatchList k n → Nat
+  | .nil => 0
+  | .cons _ _ rest => patchCount rest + 1
+
+/-- The scanner exhausts its budget exactly below the number of patches.
+This bound concerns the scan alone, independent of domain admissibility
+and without any claim of completeness for the subsequent comparison. -/
+theorem scan_isSome_iff (app : Application Γ arity) (fuel : Nat)
+    (patches : PatchList (k + arity) n) :
+    (scan app fuel patches).isSome = true ↔ patchCount patches ≤ fuel := by
+  induction fuel generalizing patches with
+  | zero => cases patches <;> simp [scan, patchCount]
+  | succ fuel ih =>
+    cases patches with
+    | nil => simp [scan, patchCount]
+    | cons face value tail =>
+      simp only [scan, Option.isSome_map, ih tail, patchCount, Nat.succ_le_succ_iff]
+
 private theorem sameValue {patches : PatchList k n} {index : Nat} {face other : Tope k}
     {value right : Term k n}
     (first : PatchAt patches index face value) (second : PatchAt patches index other right) :
@@ -296,6 +315,27 @@ def compare (fuel : Nat) (premises : Premises app) (result : LiteralTerm k n)
     (hit.replay premises result type).map (fun proof => ⟨hit.index, proof⟩))
     | throw .noCertificate
   return proof
+
+/-- For an admitted tuple, failure by exhaustion is independent of the
+requested literal. With enough fuel the search can still miss a certificate. -/
+theorem compare_exhausted_iff (fuel : Nat) (premises : Premises app)
+    (result : LiteralTerm k n) (type : LiteralType k n) (admitted : app.Admitted) :
+    compare fuel premises result type = .error .exhausted ↔
+      fuel < patchCount app.patches := by
+  have h := (Tope.checkEntails_eq_true_iff ..).mpr admitted
+  have enough := scan_isSome_iff app fuel app.patches
+  unfold compare prepare
+  rw [dite_eq_left h]
+  cases eq : scan app fuel app.patches with
+  | none =>
+    rw [eq] at enough
+    have small := Nat.lt_of_not_ge (fun he => by cases enough.mpr he)
+    exact iff_of_true rfl small
+  | some found =>
+    rw [eq] at enough
+    refine iff_of_false ?_ (Nat.not_lt_of_ge (enough.mp rfl))
+    simp only [Bind.bind, Except.bind]
+    split <;> intro bad <;> cases bad
 
 theorem compare_sound {fuel : Nat} {premises : Premises app} {result : LiteralTerm k n}
     {type : LiteralType k n} {proof : (index : Nat) × Replay app index result type}
