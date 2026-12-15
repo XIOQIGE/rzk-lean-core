@@ -288,6 +288,7 @@ variable {μ : Cardinal.{u}} {L : UniverseLimits} {H : OrdinalHierarchy μ L.hei
     {τ : F.1 ⟶ G.1} {k : d.F.1 ⟶ c.F.1} {t : TermSubst} {keys : Terms.Hints}
 
 theorem Cut.moves (large : μ.IsInaccessible)
+    {δ : Context} {ψ : Tope} {d : Cut other δ F ψ} {k : d.F.1 ⟶ c.F.1}
     (face : IsPullback k d.i c.i τ) (m : Moves H γ.types Δ G F t τ)
     (s : Slots L H γ.types c.F) (r : Slots L H Δ d.F) :
     Moves H γ.types Δ c.F d.F t k where
@@ -308,7 +309,8 @@ theorem Cut.moves (large : μ.IsInaccessible)
     rw [eq, ← RealizedTable.reindex_comp, face.w, RealizedTable.reindex_comp]
     exact e
 
-theorem Cut.images (face : IsPullback k d.i c.i τ)
+theorem Cut.images {δ : Context} {ψ : Tope} {d : Cut other δ F ψ}
+    {k : d.F.1 ⟶ c.F.1} (face : IsPullback k d.i c.i τ)
     (depth : c.F.2.depth = G.2.depth)
     (u : Terms.Images H large keys G F Δ t τ) :
     Terms.Images H large keys c.F d.F Δ t k := by
