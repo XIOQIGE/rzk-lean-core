@@ -616,3 +616,180 @@ theorem onPrefix (p : Points PrefixFace.key HorizontalEnds.Bit)
 
 end
 end RzkBridge.Direct.LocalBranches
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.LocalBranches
+
+open Horizontal Substitution
+universe u
+noncomputable section
+
+variable {μ : Cardinal.{u}} {C D : BisimplicialSet.{u}}
+    {γ δ : Context} {G F : Tel μ} {ρ : TermSubst} {τ : F.1 ⟶ G.1}
+    {T : RealizedTable μ μ G.1} {p : Points γ G.1} {q : Points δ F.1}
+
+/-- Change of telescope preserves truth of the guards used for descent. -/
+def Tracks (p : Points γ G.1) (q : Points δ F.1) (τ : F.1 ⟶ G.1) : Prop :=
+  ∀ ⦃m n : Degree⦄ (z : (F.1.obj m).obj n) (φ : Tope),
+    ShapeContexts.holds horizontalInterval ((p.pull τ).row z).val φ ↔
+    ShapeContexts.holds horizontalInterval (q.row z).val φ
+
+private def pick (P : Cover C → Prop) : Option (Cover C) := by
+  classical
+  exact if h : ∃ c, P c then some h.choose else none
+
+theorem Tracks.find_eq (g : Tracks (G := G) (F := F) p q τ)
+    {σ : C ⟶ G.1} {ζ : C ⟶ F.1} (h : ζ ≫ τ = σ) (φ ψ : Tope) :
+    find p σ φ ψ = find q ζ φ ψ := by
+  subst σ
+  have same : ∀ {U : BisimplicialSet.{u}} (i : U ⟶ C) (θ : Tope),
+      Names (p.pull (ζ ≫ τ)) θ i ↔ Names (q.pull ζ) θ i := by
+    intro U i θ
+    constructor
+    · intro a m n z
+      exact (a z).trans (g (((ζ.app m).app n) z) θ)
+    · intro a m n z
+      exact (a z).trans (g (((ζ.app m).app n) z) θ).symm
+  exact congrArg pick (funext fun c => propext (and_congr (same c.i φ) (same c.j ψ)))
+
+local notation "P" => ordinalComprehension μ
+
+private theorem cart {B E : BisimplicialSet.{u}} (f : E ⟶ B) (X : RealizedTable μ μ B)
+    {a b : C ⟶ (X.reindex f).display.total}
+    (l : a ≫ (X.reindex f).display.proj = b ≫ (X.reindex f).display.proj)
+    (r : a ≫ ((P).square f X).map = b ≫ ((P).square f X).map) : a = b := by
+  let s := (P).square f X
+  have e : (a ≫ s.map) ≫ X.display.proj = (a ≫ (X.reindex f).display.proj) ≫ f := by
+    have u : s.map ≫ X.display.proj = (X.reindex f).display.proj ≫ f := s.commutes
+    rw [Category.assoc, u, Category.assoc]
+  exact (s.lift_unique _ _ e a rfl rfl).trans (s.lift_unique _ _ e b l.symm r.symm).symm
+
+def Sends (G F : Tel μ) (T : RealizedTable μ μ G.1) (q : Points δ F.1)
+    (ρ : TermSubst) (τ : F.1 ⟶ G.1) : Prop :=
+  ∀ ⦃i : Nat⦄ ⦃v : Section (ordinalSplit μ) T⦄, slot G i = some ⟨T, v⟩ →
+    read F (T.reindex τ) q (𝟙 F.1) (ρ i) = some ((P).reindex τ v)
+
+theorem sends_rename {ι : TermRenaming} (r : Renames G F ι τ) :
+    Sends G F T q (fun i => .var (ι i)) τ := by
+  intro i v e
+  have s : slot F (ι i) = some ⟨T.reindex τ, (P).reindex τ v⟩ := r e
+  rw [read, s, Option.bind_some, check_ok]
+  erw [Option.map_some]
+  apply congrArg some
+  apply Subtype.ext
+  exact Category.id_comp _
+
+theorem checkedSlot {i : Nat} {v : Section (ordinalSplit μ) T}
+    (h : (slot G i).bind (check T) = some v) : slot G i = some ⟨T, v⟩ := by
+  obtain ⟨⟨Y,a⟩, e, f⟩ := Option.bind_eq_some_iff.mp h
+  by_cases same : Y = T
+  · subst Y
+    rw [check_ok] at f
+    cases f
+    exact e
+  · simp [check, same] at f
+
+variable {σ : C ⟶ G.1} {ζ : C ⟶ F.1}
+
+theorem matchOfPull (c : Cover C)
+    {a : Value T (c.i ≫ σ)} {b : Value T (c.j ≫ σ)}
+    {u : Value (T.reindex τ) (c.i ≫ ζ)} {v : Value (T.reindex τ) (c.j ≫ ζ)}
+    (h : Match c a b) (l : u.val ≫ ((P).square τ T).map = a.val)
+    (r : v.val ≫ ((P).square τ T).map = b.val) :
+    Match c u v := by
+  apply cart τ T
+  · rw [Category.assoc, Category.assoc, over, over, ← Category.assoc, c.meet.w, Category.assoc]
+  · rw [Category.assoc, Category.assoc, l, r]
+    exact h
+
+theorem subst_read (g : Tracks (G := G) (F := F) p q τ)
+    (r : Sends G F T q ρ τ) (Ξ : CubeCtx) (h : ζ ≫ τ = σ) {e : Expr}
+    {z : Value T σ} (e₀ : read G T p σ e = some z) :
+    ∃ w, read F (T.reindex τ) q ζ (e.substTerm Ξ ρ) = some w ∧
+      w.val ≫ ((P).square τ T).map = z.val := by
+  induction e generalizing C with
+  | var i =>
+    subst σ
+    rw [read] at e₀
+    obtain ⟨v, eq, rfl⟩ := Option.map_eq_some_iff.mp e₀
+    obtain ⟨u, f, a⟩ := map_read (r (checkedSlot eq)) ζ (Category.comp_id ζ)
+    refine ⟨_, f, ?_⟩
+    have b : ((P).reindex τ v).val ≫ ((P).square τ T).map = τ ≫ v.val :=
+      (P).pair_reindex τ v
+    rw [a, Category.assoc, b]
+    exact (Category.assoc _ _ _).symm
+  | recOr φ x ψ y ix iy =>
+    rw [read] at e₀
+    obtain ⟨c, pick, rest⟩ := Option.bind_eq_some_iff.mp e₀
+    obtain ⟨a, ha, rest⟩ := Option.bind_eq_some_iff.mp rest
+    obtain ⟨b, hb, eq⟩ := Option.bind_eq_some_iff.mp rest
+    by_cases k : Match c a b
+    · rw [accept c a b k] at eq
+      cases eq
+      obtain ⟨u, hu, l⟩ := ix (ζ := c.i ≫ ζ) (by rw [Category.assoc, h]) ha
+      obtain ⟨v, hv, t⟩ := iy (ζ := c.j ≫ ζ) (by rw [Category.assoc, h]) hb
+      rw [Expr.substTerm, read, ← g.find_eq h, pick, Option.bind_some,
+        hu, Option.bind_some, hv, Option.bind_some]
+      refine ⟨_, accept c u v (matchOfPull c k l t), ?_⟩
+      let := c.left
+      let := c.right
+      apply (c.covers.isPushout c.meet).hom_ext
+      · rw [← Category.assoc, left, left, l]
+      · rw [← Category.assoc, right, right, t]
+    · rw [reject c a b k] at eq
+      cases eq
+  | _ => simp only [read, reduceCtorEq] at e₀
+
+theorem subst_section (g : Tracks (G := G) (F := F) p q τ)
+    (r : Sends G F T q ρ τ) (Ξ : CubeCtx) {e : Expr}
+    {z : Section (ordinalSplit μ) T} (h : read G T p (𝟙 G.1) e = some z) :
+    read F (T.reindex τ) q (𝟙 F.1) (e.substTerm Ξ ρ) = some ((P).reindex τ z) := by
+  obtain ⟨u, hu, l⟩ := map_read h τ (Category.comp_id τ)
+  obtain ⟨v, hv, k⟩ := subst_read g r Ξ (Category.id_comp τ) hu
+  rw [hv]
+  apply congrArg some
+  apply Subtype.ext
+  apply cart τ T
+  · exact v.property.trans ((P).reindex τ z).property.symm
+  · exact k.trans (l.trans ((P).pair_reindex τ z).symm)
+
+/-- A variable image may itself be a covered expression. Duplicating
+any successful read over a named cover gives back the same value. -/
+theorem repeat_read {φ ψ : Tope} {c : Cover C} {e : Expr} {z : Value T σ}
+    (g : Geometry p σ φ ψ c) (h : read G T p σ e = some z) :
+    read G T p σ (.recOr φ e ψ e) = some z := by
+  obtain ⟨d, ok⟩ := choose g
+  obtain ⟨a, u, l⟩ := map_read h d.i rfl
+  obtain ⟨b, v, r⟩ := map_read h d.j rfl
+  have m : Match d a b := compatible u v (.refl _)
+  rw [read, ok, Option.bind_some, u, Option.bind_some, v, Option.bind_some, accept d a b m,
+    ← unique d a b m z l.symm r.symm]
+
+theorem Sends.covered {φ ψ : Tope} {c : Cover F.1}
+    (r : Sends G F T q ρ τ) (h : Geometry q (𝟙 F.1) φ ψ c) :
+    Sends G F T q (fun i => .recOr φ (ρ i) ψ (ρ i)) τ :=
+  fun _ _ e => repeat_read h (r e)
+
+/-- The extended context keeps the guard assignment on the old slots. -/
+def weakenPoints (p : Points γ G.1) (A : Expr) (X : RealizedTable μ μ G.1) :
+    Points (γ.withTerm A) (push G X).1 where
+  row := (p.pull X.display.proj).row
+  ok := (p.pull X.display.proj).ok
+
+theorem weaken {A : Expr} {X : RealizedTable μ μ G.1}
+    {e : Expr} {z : Section (ordinalSplit μ) T}
+    (h : read G T p (𝟙 G.1) e = some z) :
+    read (push G X) (T.reindex X.display.proj) (weakenPoints (G := G) p A X)
+      (𝟙 (push G X).1) (e.renameTerm Nat.succ) =
+      some ((P).reindex X.display.proj z) := by
+  have g : Tracks (G := G) (F := push G X) p (weakenPoints (G := G) p A X)
+      X.display.proj := by intro m n z φ; rfl
+  have m := subst_section g (sends_rename (Renames.drop G X)) γ.cubes h
+  rw [← Expr.substTerm_id (e.renameTerm Nat.succ) γ.cubes, Expr.substTerm_renameTerm]
+  exact m
+
+end
+end RzkBridge.Direct.LocalBranches
