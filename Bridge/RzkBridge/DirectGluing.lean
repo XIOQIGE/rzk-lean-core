@@ -312,6 +312,39 @@ theorem Rule.sound (d : Rule H hints ctx φ ψ x y A l)
     G, ok, X, t, glue cover v z h, (evaluate_or hit ex ey).trans (combine_ok v z h)⟩
 
 
+/-- Re-evaluate a paste in a target context with its own named guards.
+Each target piece is identified with the pullback of its source piece. -/
+theorem Rule.actionOn (d : Rule H hints ctx φ ψ x y A l)
+    (p : Placed H hμ hints atlas (base ctx.cubes ctx.topes) ctx φ ψ x y A)
+    (e : telescope H hμ (base ctx.cubes ctx.topes) ctx.types = some G)
+    {δ : Context} {φ' ψ' : Tope} {keys : Hints} {atlas' : Atlas μ}
+    {τ : F.1 ⟶ G.1} {t : TermSubst} {cover' : Cover F.1}
+    (m : Moves H ctx.types δ.types G F t τ) (images : Images H hμ keys G F δ.types t τ)
+    (ax : Aligned hints keys ctx.cubes ctx.types δ.types t x)
+    (ay : Aligned hints keys ctx.cubes ctx.types δ.types t y)
+    (hit : select atlas ctx G φ ψ = some cover) (next : select atlas' δ F φ' ψ' = some cover')
+    (w : Change cover cover' τ) :
+    ∃ (X : RealizedTable μ μ G.1) (s : Section (ordinalSplit μ) X),
+      evaluate H hμ ctx.types G A = some X ∧
+      evaluateOr H hμ hints atlas ctx G X φ x ψ y = some s ∧
+      evaluate H hμ δ.types F (A.substTerm ctx.cubes t) = some (X.reindex τ) ∧
+      evaluateOr H hμ keys atlas' δ F (X.reindex τ)
+        φ' (x.substTerm ctx.cubes t) ψ' (y.substTerm ctx.cubes t) = some (P.reindex τ s) := by
+  obtain ⟨G', ok, _, vars⟩ := d.tel.ready (base := base) (hμ := hμ) d.faces
+  have eq := Option.some.inj (ok.1.symm.trans e)
+  subst G'
+  obtain ⟨c, found, o⟩ := p e
+  have eq := Option.some.inj (found.symm.trans hit)
+  subst c
+  obtain ⟨X, v, z, r, ex, ey⟩ := d.branches e
+  have h := agreement o d.tel ok r ex ey
+  have f := d.left.action vars m images ax ex
+  have g := d.right.action vars m images ay ey
+  refine ⟨X, glue cover v z h, r, (evaluate_or hit ex ey).trans (combine_ok v z h),
+    d.form.natural m r, ?_⟩
+  exact (evaluate_or next f g).trans ((combine_ok _ _ (change v z h w)).trans
+    (congrArg some (glue_reindex v z h w).symm))
+
 /-- Re-evaluate the pasted term after a substitution. The only new
 geometric input is a pullback square on each of the two pieces. -/
 theorem Rule.action (d : Rule H hints ctx φ ψ x y A l)
@@ -329,22 +362,8 @@ theorem Rule.action (d : Rule H hints ctx φ ψ x y A l)
       evaluateOr H hμ hints atlas ctx G X φ x ψ y = some s ∧
       evaluate H hμ Δ F (A.substTerm ctx.cubes t) = some (X.reindex τ) ∧
       evaluateOr H hμ keys atlas' (ctx.retype Δ) F (X.reindex τ)
-        φ (x.substTerm ctx.cubes t) ψ (y.substTerm ctx.cubes t) = some (P.reindex τ s) := by
-  obtain ⟨G', ok, _, vars⟩ := d.tel.ready (base := base) (hμ := hμ) d.faces
-  have eq := Option.some.inj (ok.1.symm.trans e)
-  subst G'
-  obtain ⟨c, found, o⟩ := p e
-  have eq := Option.some.inj (found.symm.trans hit)
-  subst c
-  obtain ⟨X, v, z, r, ex, ey⟩ := d.branches e
-  have h := agreement o d.tel ok r ex ey
-  have f := d.left.action vars m images ax ex
-  have g := d.right.action vars m images ay ey
-  refine ⟨X, glue cover v z h, r, (evaluate_or hit ex ey).trans (combine_ok v z h),
-    d.form.natural m r, ?_⟩
-  exact (evaluate_or next f g).trans ((combine_ok _ _ (change v z h w)).trans
-    (congrArg some (glue_reindex v z h w).symm))
-
+        φ (x.substTerm ctx.cubes t) ψ (y.substTerm ctx.cubes t) = some (P.reindex τ s) :=
+  d.actionOn p e m images ax ay hit next w
 
 /-- The new cover is selected over the entire reindexed telescope,
 with the two pieces obtained by pullback. -/

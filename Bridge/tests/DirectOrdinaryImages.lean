@@ -217,6 +217,90 @@ private theorem mixedRestriction :
     change none = some _ at impossible
     cases impossible
 
+private def changedRight : Tope := .eq (.var 1) .one
+
+private def changedFace : Tope := .disj changedGuard changedRight
+
+-- The two different variables are pasted on the disjoint endpoints of the
+-- selected face. The new coordinate moves both endpoint names, and the
+-- ordinary image replaces only the left branch.
+private theorem mixedPaste :
+    let δ := Γ.substCube projectCube
+    let R := Expr.restrict A face b
+    let R' := Expr.restrict A changedFace (.recOr changedGuard redex changedRight y)
+    let target := (Modality.id, R') :: Γ.types
+    face.subst projectCube = changedFace ∧ changedFace ≠ face ∧
+    left.subst projectCube = changedGuard ∧ changedGuard ≠ left ∧
+    right.subst projectCube = changedRight ∧ changedRight ≠ right ∧
+    CheckedTermSubst L (δ.withTerm (R.substCube projectCube)) target
+      (replace.reindexCube projectCube).lift ∧
+    ∃ (G W : Tel μ) (τ : W.1 ⟶ G.1) (o : Restricted.Output G) (z : Entry μ G.1),
+      Restricted.build (L := L) K large hints (Shapes.faces (L := L) K large) Shapes.base Γ G A face b =
+        some o ∧
+      Restricted.build (L := L) K large hints (Shapes.faces (L := L) K large) Shapes.base δ W
+        ((A.substTerm Γ.cubes replace).substCube projectCube)
+        changedFace ((b.substTerm Γ.cubes replace).substCube projectCube) = some (o.reindex τ) ∧
+      Restricted.build (L := L) K large hints (Shapes.faces (L := L) K large) Shapes.base δ W
+        ((A.substCube projectCube).substTerm δ.cubes (replace.reindexCube projectCube)) changedFace
+        ((b.substCube projectCube).substTerm δ.cubes (replace.reindexCube projectCube)) = some (o.reindex τ) ∧
+      (∃ (c : Restricted.Cut (Shapes.atlas μ) Γ G face)
+          (d : Restricted.Cut (Shapes.atlas μ) δ W changedFace) (j : d.F.1 ⟶ c.F.1)
+          (u : Horizontal.Cover c.F.1) (v : Horizontal.Cover d.F.1),
+        Shapes.faces (L := L) K large Γ G face = some c ∧
+        Shapes.faces (L := L) K large δ W changedFace = some d ∧
+        IsPullback j d.i c.i τ ∧
+        Horizontal.select (Shapes.atlas μ) (Γ.withFace face) c.F left right = some u ∧
+        Horizontal.select (Shapes.atlas μ) (δ.withFace changedFace) d.F
+          changedGuard changedRight = some v ∧
+        Nonempty (Horizontal.Change u v j)) ∧
+      slot G 1 = some z ∧
+      let o' := o.reindex (F := W) τ
+      let k := ((ordinalComprehension μ).square τ o.restricted).map
+      IsPullback k o'.restricted.display.proj o.restricted.display.proj τ ∧
+      Terms.run (L := L) K large hints target (push W o'.restricted) (.var 0) =
+        some (pull k (top o.restricted)) ∧
+      Terms.run (L := L) K large hints target (push W o'.restricted) (redex.renameTerm Nat.succ) =
+        some (pull k (pull o.restricted.display.proj z)) ∧
+      (∃ rows : Horizontal.Points (δ.withTerm R') (push W o'.restricted).1,
+        LocalBranches.assign (push W o'.restricted) rows (push W o'.restricted).2
+          (LocalBranches.projection (push W o'.restricted).2) Expr.var = some (𝟙 _) ∧
+        LocalBranches.assign (push W o'.restricted) rows (push G o.restricted).2
+          (k ≫ LocalBranches.projection (push G o.restricted).2) (replace.reindexCube projectCube).lift = none) ∧
+      ∀ {D : BisimplicialSet.{0}} (g : D ⟶ (push W o'.restricted).1),
+        o'.testForget g ≫ ((ordinalComprehension μ).square τ o.ambient).map =
+          o.testForget (g ≫ k) := by
+  have rule : Horizontal.Rule (L := L) K hints (Γ.withFace face) left right x y A .zero :=
+    ⟨tel K, rfl, code K (i := 2) rfl, .var (i := 1) (A := .var 0) rfl,
+      .var (i := 0) (A := .var 1) rfl, rfl, rfl, .assume (.head _)⟩
+  have empty : TopeEntails Γ.cubes [right, left, face] .bot :=
+    verifyTopeCert_sound (c := .zeroNeOne (.eqTrans (.var 0) (.eqSymm (.assume 1)) (.assume 0))) rfl
+  obtain ⟨typed, G, _, W, τ, σ, o, e, _, w, _, _, _, covers, source, first, second,
+      square, slots, images, forget⟩ :=
+    CubePrescription.mixedPaste (large := large) (γ := Γ) (φ := face) projectCube
+      (tel K) (tel K) rfl rfl (code K (i := 2) rfl) rule (.inr empty) (fits K)
+      (by trivial) (by trivial)
+  obtain ⟨c, d, j, srcFace, dstFace, cut, u, v, leftRight, changed, change⟩ := covers
+  obtain ⟨G', hit, _, _, vars⟩ := (tel K).compute (hμ := large) (Shapes.base Γ.cubes Γ.topes)
+  have same := Option.some.inj (hit.symm.trans e)
+  subst G'
+  obtain ⟨_, z, _, _, lookup⟩ := vars (i := 1) (A := .var 0) rfl
+  have old := (Renames.drop G o.restricted) lookup
+  refine ⟨rfl, by decide, rfl, by decide, rfl, by decide, typed, G, W, σ ≫ τ, o, z, source, first,
+    second, ⟨c, d, j, u, v, srcFace, dstFace, cut, leftRight, changed, change⟩, lookup, square,
+    images.here slots (i := 0) (z := top o.restricted) rfl, images.here slots old, ?_, forget⟩
+  let p := (Shapes.points (Γ.substCube projectCube)).pull (Shapes.dropTo W (Shapes.root w).1)
+  let rows := LocalBranches.weakenPoints p (.restrict A changedFace (.recOr changedGuard redex changedRight y))
+    (o.reindex (σ ≫ τ)).restricted
+  let k := ((ordinalComprehension μ).square (σ ≫ τ) o.restricted).map
+  refine ⟨rows, LocalBranches.assign_id, ?_⟩
+  cases failed : LocalBranches.assign _ rows _ (k ≫ LocalBranches.projection (push G o.restricted).2)
+      (replace.reindexCube projectCube).lift with
+  | none => rfl
+  | some _ =>
+    have impossible := ((LocalBranches.assign_iff (G := push G o.restricted)).mp failed).2 old
+    change none = some _ at impossible
+    cases impossible
+
 private def localHint : Terms.Hints := fun _ e =>
   if e = redex then some (A, .var 3) else none
 
@@ -243,6 +327,7 @@ private theorem missingWeakenedHint :
 #print axioms movedRestriction
 #print axioms liftedRestriction
 #print axioms mixedRestriction
+#print axioms mixedPaste
 #print axioms missingWeakenedHint
 
 end
