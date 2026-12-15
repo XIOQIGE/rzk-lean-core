@@ -95,3 +95,5 @@ import RzkBridge.DirectOrdinaryImages
 import RzkBridge.DirectRestrictedLift
 import RzkBridge.DirectCubePrescription
 import RzkBridge.C1MovingGuard
+import RzkBridge.C1ReedyLift
+import RzkBridge.C1MarkedTest

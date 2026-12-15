@@ -1,7 +1,7 @@
 import RzkBridge.C1MovingGuard
 import RzkBridge.C1ReedyLift
 import LeanFormalizations.CompleteSegalSpaces.ReedyTerminalMaps
-import Mathlib.AlgebraicTopology.SimplicialSet.PiZero
+import RzkBridge.C1PiZero
 
 /-!
 # Free componentwise marks for C1 relative tests
