@@ -1,4 +1,4 @@
-import RzkBridge.DirectRestrictedLift
+import RzkBridge.DirectCubePrescription
 
 open CategoryTheory RzkCore RzkBridge
 open Semantics hiding BisimplicialSet
@@ -154,6 +154,69 @@ private theorem liftedRestriction :
     change none = some _ at impossible
     cases impossible
 
+-- The weakening map projects away a new interval coordinate. The guard
+-- selects the old coordinate, now at index one, on the changed shape base.
+private def projectCube : CubeSubst [.interval, .interval] Γ.cubes :=
+  CubeSubst.weaken .interval [.interval]
+
+private def changedGuard : Tope := .eq (.var 1) .zero
+
+private theorem mixedRestriction :
+    let δ := Γ.substCube projectCube
+    let R := Expr.restrict A left x
+    let R' := Expr.restrict A changedGuard redex
+    let target := (Modality.id, R') :: Γ.types
+    left.subst projectCube = changedGuard ∧ changedGuard ≠ left ∧
+    CheckedTermSubst L (δ.withTerm (R.substCube projectCube)) target
+      (replace.reindexCube projectCube).lift ∧
+    ∃ (G W : Tel μ) (τ : W.1 ⟶ G.1) (o : Restricted.Output G) (z : Entry μ G.1),
+      Restricted.build (L := L) K large hints (Shapes.faces (L := L) K large) Shapes.base Γ G A left x =
+        some o ∧
+      Restricted.build (L := L) K large hints (Shapes.faces (L := L) K large) Shapes.base δ W
+        ((A.substTerm Γ.cubes replace).substCube projectCube)
+        changedGuard ((x.substTerm Γ.cubes replace).substCube projectCube) = some (o.reindex τ) ∧
+      Restricted.build (L := L) K large hints (Shapes.faces (L := L) K large) Shapes.base δ W
+        ((A.substCube projectCube).substTerm δ.cubes (replace.reindexCube projectCube)) changedGuard
+        ((x.substCube projectCube).substTerm δ.cubes (replace.reindexCube projectCube)) = some (o.reindex τ) ∧
+      slot G 1 = some z ∧
+      let o' := o.reindex (F := W) τ
+      let k := ((ordinalComprehension μ).square τ o.restricted).map
+      IsPullback k o'.restricted.display.proj o.restricted.display.proj τ ∧
+      Terms.run (L := L) K large hints target (push W o'.restricted) (.var 0) =
+        some (pull k (top o.restricted)) ∧
+      Terms.run (L := L) K large hints target (push W o'.restricted) (redex.renameTerm Nat.succ) =
+        some (pull k (pull o.restricted.display.proj z)) ∧
+      (∃ rows : Horizontal.Points (δ.withTerm R') (push W o'.restricted).1,
+        LocalBranches.assign (push W o'.restricted) rows (push W o'.restricted).2
+          (LocalBranches.projection (push W o'.restricted).2) Expr.var = some (𝟙 _) ∧
+        LocalBranches.assign (push W o'.restricted) rows (push G o.restricted).2
+          (k ≫ LocalBranches.projection (push G o.restricted).2) (replace.reindexCube projectCube).lift = none) ∧
+      ∀ {D : BisimplicialSet.{0}} (g : D ⟶ (push W o'.restricted).1),
+        o'.testForget g ≫ ((ordinalComprehension μ).square τ o.ambient).map =
+          o.testForget (g ≫ k) := by
+  obtain ⟨typed, G, _, W, τ, σ, o, e, _, w, _, _, _, _, source, first, second, square, slots, images, forget⟩ :=
+    CubePrescription.mixed (large := large) (γ := Γ) (φ := left) projectCube
+      (tel K) (tel K) rfl rfl (code K (i := 2) rfl)
+      (.var (i := 1) (A := .var 0) rfl) (fits K) (by trivial)
+  obtain ⟨G', hit, _, _, vars⟩ := (tel K).compute (hμ := large) (Shapes.base Γ.cubes Γ.topes)
+  have same := Option.some.inj (hit.symm.trans e)
+  subst G'
+  obtain ⟨_, z, _, _, lookup⟩ := vars (i := 1) (A := .var 0) rfl
+  have old := (Renames.drop G o.restricted) lookup
+  refine ⟨rfl, by decide, typed, G, W, σ ≫ τ, o, z, source, first, second, lookup, square,
+    images.here slots (i := 0) (z := top o.restricted) rfl, images.here slots old, ?_, forget⟩
+  let p := (Shapes.points (Γ.substCube projectCube)).pull (Shapes.dropTo W (Shapes.root w).1)
+  let rows := LocalBranches.weakenPoints p (.restrict A changedGuard redex) (o.reindex (σ ≫ τ)).restricted
+  let k := ((ordinalComprehension μ).square (σ ≫ τ) o.restricted).map
+  refine ⟨rows, LocalBranches.assign_id, ?_⟩
+  cases failed : LocalBranches.assign _ rows _ (k ≫ LocalBranches.projection (push G o.restricted).2)
+      (replace.reindexCube projectCube).lift with
+  | none => rfl
+  | some _ =>
+    have impossible := ((LocalBranches.assign_iff (G := push G o.restricted)).mp failed).2 old
+    change none = some _ at impossible
+    cases impossible
+
 private def localHint : Terms.Hints := fun _ e =>
   if e = redex then some (A, .var 3) else none
 
@@ -179,6 +242,7 @@ private theorem missingWeakenedHint :
 #print axioms endpointImages
 #print axioms movedRestriction
 #print axioms liftedRestriction
+#print axioms mixedRestriction
 #print axioms missingWeakenedHint
 
 end
