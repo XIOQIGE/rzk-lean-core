@@ -418,17 +418,17 @@ theorem Moves.lift_id (m : Moves H Γ Γ G F Expr.var σ) {X : RealizedTable μ 
 
 /-- The chosen comparison over an arbitrary map between horizontal bases
 is obtained by retaining each dependent argument in turn. -/
-theorem Telescope.change (d : Telescope H Γ) {B D : BisimplicialSet.{u}} (f : D ⟶ B) :
+theorem Telescope.cartesian (d : Telescope H Γ) {B D : BisimplicialSet.{u}} (f : D ⟶ B) :
     ∃ (G F : Tel μ) (σ : F.1 ⟶ G.1) (p : G.1 ⟶ B) (q : F.1 ⟶ D),
       telescope H hμ B Γ = some G ∧ telescope H hμ D Γ = some F ∧
-      Projects B G p ∧ Projects D F q ∧ σ ≫ p = q ≫ f ∧
+      Projects B G p ∧ Projects D F q ∧ IsPullback σ q p f ∧
       Renames G F id σ ∧ Moves H Γ Γ G F Expr.var σ := by
   induction d with
   | nil =>
     let G : Tel μ := ⟨B, .base (M := ordinalSplit μ) B⟩
     let F : Tel μ := ⟨D, .base (M := ordinalSplit μ) D⟩
     have r : Renames G F id f := by intro i b e; cases e
-    refine ⟨G, F, f, 𝟙 _, 𝟙 _, rfl, rfl, .base, .base, by simp, r, ?_⟩
+    refine ⟨G, F, f, 𝟙 _, 𝟙 _, rfl, rfl, .base, .base, IsPullback.of_vert_isIso ⟨by simp⟩, r, ?_⟩
     exact Moves.renaming r (by intro i l e; cases e) (by intro i l e; cases e)
       (by intro i l e; exact e)
   | extend _ a ih =>
@@ -442,12 +442,19 @@ theorem Telescope.change (d : Telescope H Γ) {B D : BisimplicialSet.{u}} (f : D
       m.lift_id a e⟩
     · rw [telescope, g, Option.bind_some, e, Option.map_some]
     · rw [telescope, d, Option.bind_some, w, Option.map_some]
-    · have c : S.map ≫ X.display.proj = (X.reindex σ).display.proj ≫ σ := S.commutes
-      erw [← Category.assoc, c, Category.assoc, h, Category.assoc]
+    · exact (X.display_reindex σ).paste_vert h
     · have eq : TermRenaming.lift id = id := by funext i; cases i <;> rfl
       have next := r.lift X
       rw [eq] at next
       exact next
+
+theorem Telescope.change (d : Telescope H Γ) {B D : BisimplicialSet.{u}} (f : D ⟶ B) :
+    ∃ (G F : Tel μ) (σ : F.1 ⟶ G.1) (p : G.1 ⟶ B) (q : F.1 ⟶ D),
+      telescope H hμ B Γ = some G ∧ telescope H hμ D Γ = some F ∧
+      Projects B G p ∧ Projects D F q ∧ σ ≫ p = q ≫ f ∧
+      Renames G F id σ ∧ Moves H Γ Γ G F Expr.var σ := by
+  obtain ⟨G, F, σ, p, q, g, e, a, b, h, r, m⟩ := d.cartesian (hμ := hμ) f
+  exact ⟨G, F, σ, p, q, g, e, a, b, h.w, r, m⟩
 
 /-- The selected classifiers agree at the actual finite level in the two
 raw contexts, even when a cumulative lift raised that level. -/
