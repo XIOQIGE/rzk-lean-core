@@ -287,4 +287,82 @@ example : PatchAt (variedPatches.subst (shapeMap collapse 0)) 0
 example : PatchAt (variedPatches.subst (shapeMap collapse 0)) 1 (.le .zero .zero) (.line .zero) :=
   .next .first
 
+
+-- The left patch and the unrestricted right patch meet on a nonempty face.
+-- On their intersection the line at the fresh coordinate equals the zero line.
+private def consistentBase : Block 1 0 :=
+  .empty (.le (.coord (Fin.last 0)) .zero)
+
+private def consistentDomain : Block 2 0 := consistentBase.domain 1 .top
+
+private def consistentPatches : PatchList 2 0 :=
+  .cons face0 (.line i) (.cons .top (.line .zero) .nil)
+
+private def consistentLabel : Label 1 0 1 0 :=
+  .mk 1 .top .marked consistentPatches (.moving (.line i))
+
+private theorem consistentOverlap :
+    TermEq ((consistentDomain.restrict face0).restrict .top) (.line i) (.line .zero) .marked := by
+  refine .line (.line .marked) (.line .marked) ⟨?_, ?_⟩
+  all_goals exact (Tope.checkEntails_eq_true_iff _ _).mp (by decide)
+
+example : ¬ ((consistentDomain.restrict face0).restrict .top).guard.Entails .bot := by
+  intro h
+  have hh := (Tope.checkEntails_eq_true_iff _ _).mpr h
+  exact Bool.noConfusion (show false = true from hh)
+
+private theorem consistentForm : Form consistentBase (.extension consistentLabel) := by
+  refine Form.extension .marked ?_ ?_ (.moving .marked (.line .marked))
+  · intro j f v h
+    cases h with
+    | first => exact .line .marked
+    | next h =>
+      cases h with
+      | first => exact .line .marked
+      | next h => cases h
+  · intro j k left right u v lt hj hk
+    cases hj with
+    | first =>
+      cases hk with
+      | first => exact (Nat.lt_irrefl _ lt).elim
+      | next hk =>
+        cases hk with
+        | first => exact consistentOverlap
+        | next hk => cases hk
+    | next hj =>
+      cases hj with
+      | first =>
+        cases hk with
+        | first => exact (Nat.not_lt_zero _ lt).elim
+        | next hk =>
+          cases hk with
+          | first => exact (Nat.lt_irrefl _ lt).elim
+          | next hk => cases hk
+      | next hj => cases hj
+
+private def withOverlapSection : Block 1 1 := consistentBase.snoc (.extension consistentLabel)
+private def overlapSectionLabel : Label 1 1 1 0 :=
+  consistentLabel.subst (Substitution.weakenTerm (root 1 0))
+private def overlapNeutral : Term 1 1 := .var (Fin.last 0)
+
+example : ¬ withOverlapSection.guard.Entails .bot := by
+  intro h
+  have hh := (Tope.checkEntails_eq_true_iff _ _).mpr h
+  exact Bool.noConfusion (show false = true from hh)
+
+example : CheckedTermEq withOverlapSection (.line (.coord (Fin.last 0))) (.line .zero) .marked := by
+  have hv : Valid withOverlapSection := .snoc .empty consistentForm
+  have ht : HasType withOverlapSection overlapNeutral (.extension overlapSectionLabel) := by
+    have h := hv.variable (Fin.last 0)
+    rw [show withOverlapSection = consistentBase.snoc (.extension consistentLabel) from rfl,
+      Block.lookup_last] at h
+    exact h
+  have h0 := TermEq.forcePatch (i := 0) (tuple := genericTuple) ht hv
+    ((Tope.checkEntails_eq_true_iff _ _).mp (by decide)) .first
+    ((Tope.checkEntails_eq_true_iff _ _).mp (by decide))
+  have h1 := TermEq.forcePatch (i := 1) (tuple := genericTuple) ht hv
+    ((Tope.checkEntails_eq_true_iff _ _).mp (by decide)) (.next .first)
+    ((Tope.checkEntails_eq_true_iff _ _).mp (by decide))
+  exact ⟨hv, .trans h0.typings.2 h1.typings.2 (.symm h0.typings.2 h0.typings.1 h0) h1⟩
+
 end RzkCore.C1.Judgment.Tests
