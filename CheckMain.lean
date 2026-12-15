@@ -37,10 +37,15 @@ private def checkC1Project (path : System.FilePath) : IO UInt32 := do
     | .ok p =>
       let dep := p.client.result.dependency.source
       let footprint := p.client.result.evidence.report
-      IO.println s!"{path}: checked {p.client.name} using {dep.modulePath}.{dep.name} (C1v1)"
-      IO.println s!"  signature D P w, shape {p.signature.shape}, section {p.signature.parameter}"
-      IO.println s!"  {paths.length} files, {footprint.nodes.length} proof nodes, reserve {footprint.reserve}"
-      return 0
+      try
+        IO.println s!"{path}: checked {p.client.name} using {dep.modulePath}.{dep.name} (C1v1)"
+        IO.println s!"  signature D P w, shape {p.signature.shape}, section {p.signature.parameter}"
+        IO.println s!"  {paths.length} files, {footprint.nodes.length} proof nodes, reserve {footprint.reserve}"
+        (← IO.getStdout).flush
+        return 0
+      catch e =>
+        IO.eprintln s!"{path}: I/O error: {e}"
+        return 2
 
 private def checkProject (paths : Bool) (path : System.FilePath) (bytes : ByteArray) (value height : Nat) :
     IO UInt32 := do

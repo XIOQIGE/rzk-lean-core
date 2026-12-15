@@ -34,6 +34,13 @@ check 0 'checked transported using Value.rzk.atShape (C1v1)'
 grep -F 'signature D P w, shape i, section s' out
 grep -E '3 files, [1-9][0-9]* proof nodes, reserve 1$' out
 
+if [[ -c /dev/full && -w /dev/full ]]; then
+  status=0
+  env -i HOME="$scratch/home" PATH="$scratch/bin" rzk-check --c1-project "$project" >/dev/full 2>err || status=$?
+  test "$status" = 2
+  grep -Fq 'I/O error' err
+fi
+
 # A single changed argument violates j ≤ i. The requested type still forms.
 sed 's/s \[i\]/s [one]/' value.orig >"$value"
 check 1 'Value.rzk: byte 0: argument outside section domain'
