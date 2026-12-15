@@ -1,9 +1,13 @@
-import LeanFormalizations.CompleteSegalSpaces.CompleteSegalPullbacks
-import Mathlib.AlgebraicTopology.SimplexCategory.Rev
-import Mathlib.CategoryTheory.Elements
-import Mathlib.CategoryTheory.Whiskering
-import Mathlib.CategoryTheory.Limits.Shapes.Pullback.IsPullback.Basic
-import Mathlib.CategoryTheory.Limits.Types.Pullbacks
+module
+
+public import LeanFormalizations.CompleteSegalSpaces.CompleteSegalPullbacks
+public import Mathlib.AlgebraicTopology.SimplexCategory.Rev
+public import Mathlib.CategoryTheory.Elements
+public import Mathlib.CategoryTheory.Whiskering
+public import Mathlib.CategoryTheory.Limits.Shapes.Pullback.IsPullback.Basic
+public import Mathlib.CategoryTheory.Limits.Types.Pullbacks
+
+@[expose] public section
 
 /-!
 # C1 left actions in the spaces instance
@@ -115,7 +119,7 @@ theorem reindex_id (A : Table X) : A.reindex (𝟙 X) = A := rfl
 theorem reindex_comp (A : Table X) (g : Z ⟶ Y) (f : Y ⟶ X) :
     A.reindex (g ≫ f) = (A.reindex f).reindex g := rfl
 
-private def readElements (F : K ⥤ J) (X : J ⥤ Type u) :
+def readElements (F : K ⥤ J) (X : J ⥤ Type u) :
     (F ⋙ X).Elements ⥤ X.Elements where
   obj x := X.elementsMk (F.obj x.obj) x.val
   map f := ⟨F.map f.hom, f.map_val⟩
