@@ -100,7 +100,36 @@ private def checkAccepted (prose doc : String) (result : ProjectResult) : IO Uni
     report.nodes.any (fun node => node.address == [1, 2]))
     "the report is missing the earlier typing, family comparison or new formation premise"
 
+private def checkMixedLayout : IO Unit := do
+  let manifest := "Base.rzk\r\nMiddle.rzk.md\r\nClient.rzk\r\n"
+  let fence := "説明 π\r\n```text\r\nC1v2 import Bogus\r\n```\r\n```rzk\r\n"
+  let head := "C1v1\r\nimport Base\r\ndef atShape : P (w i) := "
+  let middle := fence ++ head ++ "s [i]\r\n```\r\n"
+  let client := "C1v1\nimport Base\nimport Middle\ndef result : P (w join i zero) := atShape\n"
+  let payloads (source : String) : List (String × ByteArray) :=
+    [("Base.rzk", base.toUTF8), ("Middle.rzk.md", source.toUTF8), ("Client.rzk", client.toUTF8)]
+  let .ok p := process manifest.toUTF8 (payloads middle)
+    | throw (IO.userError "expected an interior literate module and a plain client")
+  let [_, module, _] := p.files
+    | throw (IO.userError "manifest did not retain the three file entries")
+  require (module.path == "Middle.rzk.md" && module.key.digest == middle)
+    "the read did not retain the original interior literate source bytes"
+  require (module.tokens.head?.any (fun t => t.text == "C1v1" && t.span.start == fence.utf8ByteSize))
+    "inactive fences shifted the first active token from its raw UTF-8 offset"
+  require (p.client.result.dependency.source.modulePath == "Middle.rzk.md")
+    "the plain client did not use the checked interior literate definition"
+  let bad := fence ++ head ++ "@\r\n```\r\n"
+  match process manifest.toUTF8 (payloads bad) with
+  | .ok _ => throw (IO.userError "accepted an invalid token in the interior literate source")
+  | .error e =>
+    require (e.path == "Middle.rzk.md" && e.diagnostic.offset == (fence ++ head).utf8ByteSize)
+      s!"unexpected location for the interior invalid token: {e.path}: {repr e.diagnostic}"
+
+#print axioms manifest_sound
+#print axioms readFiles_sound
+
 def main : IO Unit := do
+  checkMixedLayout
   let prose := "Inactive π"
   let doc := document prose client
   let result ← run doc
