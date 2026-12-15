@@ -1,7 +1,8 @@
+import RzkSource.C1
 import RzkSource.Project
 import RzkSource.Functions.PathProject
 
-/-! Native driver for one closed definition or an ordered pair of local modules. -/
+/-! Native driver for closed definitions, ordered legacy pairs and C1v1 projects. -/
 
 private def badInput (path : System.FilePath) (e : RzkSource.Diagnostic) : IO UInt32 := do
   IO.eprintln s!"{path}: byte {e.offset}: {e.message}"
@@ -19,6 +20,27 @@ private def readModule (path : System.FilePath) : IO (Option ByteArray) := do
   catch e =>
     IO.eprintln s!"{path}: I/O error: {e}"
     return none
+
+private def checkC1Project (path : System.FilePath) : IO UInt32 := do
+  let some contents ← readModule path | return 2
+  match RzkSource.C1.manifest contents with
+  | .error e => badInput path e
+  | .ok paths =>
+    let dir := path.parent.getD "."
+    let mut files := #[]
+    for name in paths do
+      let some bytes ← readModule (dir / name) | return 2
+      files := files.push (name, bytes)
+    match RzkSource.C1.process contents files.toList with
+    | .error e =>
+      badInput (if e.path == "<manifest>" then path else dir / e.path) e.diagnostic
+    | .ok p =>
+      let dep := p.client.result.dependency.source
+      let footprint := p.client.result.evidence.report
+      IO.println s!"{path}: checked {p.client.name} using {dep.modulePath}.{dep.name} (C1v1)"
+      IO.println s!"  signature D P w, shape {p.signature.shape}, section {p.signature.parameter}"
+      IO.println s!"  {paths.length} files, {footprint.nodes.length} proof nodes, reserve {footprint.reserve}"
+      return 0
 
 private def checkProject (paths : Bool) (path : System.FilePath) (bytes : ByteArray) (value height : Nat) :
     IO UInt32 := do
@@ -70,6 +92,7 @@ private def checkPath (path : System.FilePath) (mode : Mode) (value height : Nat
 
 private def usage : IO UInt32 := do
   IO.eprintln "usage: rzk-check [--level N --height H] [--project | --functions | --paths | --paths-project] FILE"
+  IO.eprintln "       rzk-check --c1-project MANIFEST"
   IO.eprintln "N and H are natural numbers (defaults 0 and 2)."
   return 2
 
@@ -89,6 +112,8 @@ private def run (args : List String) (v h : Nat) : IO UInt32 :=
 
 def main (args : List String) : IO UInt32 := do
   match args with
+  | ["--c1-project", path] =>
+    if path.startsWith "-" then usage else checkC1Project path
   | "--level" :: n :: "--height" :: h :: rest =>
     let some value := n.toNat? | return ← usage
     let some height := h.toNat? | return ← usage
