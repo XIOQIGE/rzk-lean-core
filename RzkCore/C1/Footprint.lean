@@ -490,6 +490,11 @@ private def goalFields : Goal → List ScopedFields
   | .typeEq Γ A B => [inBlock Γ (typeFields A 0 ++ᶠ typeFields B 1)]
   | .termEq Γ t u A =>
     [inBlock Γ (termFields t 0 ++ᶠ termFields u 1 ++ᶠ typeFields A 2)]
+  | .safe Γ subject => [inBlock Γ (termFields subject 0)]
+  | .agreements Γ body B patches =>
+    [inBlock Γ (termFields body 0 ++ᶠ typeFields B 1 ++ᶠ patchFields patches 2)]
+  | .markIntro Γ arity ψ tag body =>
+    [inBlock (Γ.domain arity ψ) (inspectMark tag rootNames [0] ++ᶠ termFields body 1)]
   | .mark Γ A tag =>
     [inBlock Γ (typeFields A 0 ++ᶠ inspectMark tag rootNames [1])]
   | .patchTypes Γ A lst | .overlaps Γ A lst =>
