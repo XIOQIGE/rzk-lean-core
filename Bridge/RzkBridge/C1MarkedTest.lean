@@ -273,6 +273,20 @@ def UnionAnodyne (j : K ⟶ XN) (i : XL ⟶ XN) : Prop :=
   ColumnAnodyne (relativeInclusion
     (show TypedBoundary j (𝟙 XN) from ⟨j, Category.comp_id _⟩) i (𝟙 XN))
 
+/-- Pull back the two good maps of the original relative-union problem, then
+apply that union test to the identity presentation of the chosen new total. -/
+theorem unionAnodyne_of_good {K₀ : BisimplicialSet.{u}}
+    {j₀ : K₀ ⟶ X} {k : K ⟶ K₀}
+    (total : IsPullback x n p f) (probe : IsPullback l i h n)
+    (face : IsPullback k j j₀ x) (hp : Good p) (hk : Good (j₀ ≫ p))
+    (hh : ColumnAnodyne h) : UnionAnodyne j i := by
+  have hn : Good n := hp.of_isPullback total
+  have hjn : Good (j ≫ n) := hk.of_isPullback (face.paste_vert total)
+  unfold UnionAnodyne
+  exact C1MovingGuard.relativeInclusion_anodyne
+    (show TypedBoundary j (𝟙 XN) from ⟨j, Category.comp_id _⟩)
+    hn hjn (IsPullback.of_id_snd (f := n)).flip probe hh
+
 /-- Under the unmarked relative union test, the mark condition is
 exact for lifting all typed prescriptions and free value marks. -/
 theorem everyDisplayLifts_iff (hu : UnionAnodyne j i) :
