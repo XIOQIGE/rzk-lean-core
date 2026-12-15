@@ -87,6 +87,16 @@ local infixr:65 " ::ᶠ " => prepend
 
 /-- A forced occurrence carries both mathematical selection evidence and the
 position proof tree to use when producing a certificate. -/
+structure ScanHit (Γ : Block k n) (tuple : ShapeTuple k arity)
+    (patches : PatchList (k + arity) n) where
+  index : Nat
+  face : Tope (k + arity)
+  value : Term (k + arity) n
+  member : PatchAt patches index face value
+  path : Forest [.patchAt patches index face value]
+  forced : Γ.guard.Entails (face.subst tuple.insert)
+
+/-- A forced occurrence in a level-zero application. -/
 structure Hit (app : Application Γ arity) (patches : PatchList (k + arity) n) where
   index : Nat
   face : Tope (k + arity)
@@ -95,27 +105,37 @@ structure Hit (app : Application Γ arity) (patches : PatchList (k + arity) n) w
   path : Forest [.patchAt patches index face value]
   forced : Γ.guard.Entails (face.subst app.tuple.insert)
 
-private def Hit.next (hit : Hit app tail) (face : Tope (k + arity))
-    (value : Term (k + arity) n) : Hit app (.cons face value tail) :=
+private def ScanHit.next {tuple : ShapeTuple k arity} {tail : PatchList (k + arity) n}
+    (hit : ScanHit Γ tuple tail) (face : Tope (k + arity))
+    (value : Term (k + arity) n) : ScanHit Γ tuple (.cons face value tail) :=
   ⟨hit.index + 1, hit.face, hit.value, .next hit.member,
     .cons .patchNext hit.path .nil, hit.forced⟩
 
 /-- A successful scan retains every forced occurrence in the actual list,
 including distinct positions whose faces or values coincide. -/
+structure PatchScan (Γ : Block k n) (tuple : ShapeTuple k arity)
+    (patches : PatchList (k + arity) n) where
+  hits : List (ScanHit Γ tuple patches)
+  complete : ∀ {index face value}, PatchAt patches index face value →
+    Γ.guard.Entails (face.subst tuple.insert) →
+    ∃ hit ∈ hits, hit.index = index ∧ hit.face = face ∧ hit.value = value
+
+/-- A complete scan at a level-zero application. -/
 structure Scan (app : Application Γ arity) (patches : PatchList (k + arity) n) where
   hits : List (Hit app patches)
   complete : ∀ {index face value}, PatchAt patches index face value →
     Γ.guard.Entails (face.subst app.tuple.insert) →
     ∃ hit ∈ hits, hit.index = index ∧ hit.face = face ∧ hit.value = value
 
-private def Scan.nil : Scan app .nil :=
+private def PatchScan.nil {tuple : ShapeTuple k arity} : PatchScan Γ tuple .nil :=
   ⟨[], fun atNil => nomatch atNil⟩
 
-private def Scan.cons (rest : Scan app tail) (face : Tope (k + arity))
-    (value : Term (k + arity) n) : Scan app (.cons face value tail) :=
+private def PatchScan.cons {tuple : ShapeTuple k arity} {tail : PatchList (k + arity) n}
+    (rest : PatchScan Γ tuple tail) (face : Tope (k + arity))
+    (value : Term (k + arity) n) : PatchScan Γ tuple (.cons face value tail) :=
   let later := rest.hits.map (fun hit => hit.next face value)
-  if h : Γ.guard.checkEntails (face.subst app.tuple.insert) = true then
-    let first : Hit app (.cons face value tail) :=
+  if h : Γ.guard.checkEntails (face.subst tuple.insert) = true then
+    let first : ScanHit Γ tuple (.cons face value tail) :=
       ⟨0, face, value, .first, leaf .patchFirst, (Tope.checkEntails_eq_true_iff ..).mp h⟩
     ⟨first :: later, by
       intro _ _ _ member forced
@@ -135,12 +155,25 @@ private def Scan.cons (rest : Scan app tail) (face : Tope (k + arity))
         exact ⟨hit.next face value, List.mem_map_of_mem present, rfl, rfl, rfl⟩⟩
 
 /-- One unit of fuel per patch occurrence. A partial scan returns no hits. -/
-def scan (app : Application Γ arity) : Nat → (patches : PatchList (k + arity) n) →
-    Option (Scan app patches)
+def scanPatches (Γ : Block k n) (tuple : ShapeTuple k arity) :
+    Nat → (patches : PatchList (k + arity) n) → Option (PatchScan Γ tuple patches)
   | _, .nil => some .nil
   | 0, .cons .. => none
   | fuel + 1, .cons face value tail =>
-    (scan app fuel tail).map (fun rest => rest.cons face value)
+    (scanPatches Γ tuple fuel tail).map (fun rest => rest.cons face value)
+
+private def ScanHit.forApplication (hit : ScanHit Γ app.tuple patches) : Hit app patches :=
+  ⟨hit.index, hit.face, hit.value, hit.member, hit.path, hit.forced⟩
+
+private def PatchScan.forApplication (found : PatchScan Γ app.tuple patches) : Scan app patches :=
+  ⟨found.hits.map ScanHit.forApplication, by
+    intro _ _ _ member forced
+    obtain ⟨hit, present, rfl, rfl, rfl⟩ := found.complete member forced
+    exact ⟨hit.forApplication, List.mem_map_of_mem present, rfl, rfl, rfl⟩⟩
+
+def scan (app : Application Γ arity) (fuel : Nat) (patches : PatchList (k + arity) n) :
+    Option (Scan app patches) :=
+  (scanPatches Γ app.tuple fuel patches).map PatchScan.forApplication
 
 /-- Fuel for a complete scan counts written positions, including duplicates. -/
 def patchCount : PatchList k n → Nat
@@ -150,16 +183,21 @@ def patchCount : PatchList k n → Nat
 /-- The scanner exhausts its budget exactly below the number of patches.
 This bound concerns the scan alone, independent of domain admissibility
 and without any claim of completeness for the subsequent comparison. -/
+theorem scanPatches_isSome_iff (Γ : Block k n) (tuple : ShapeTuple k arity) (fuel : Nat)
+    (patches : PatchList (k + arity) n) :
+    (scanPatches Γ tuple fuel patches).isSome = true ↔ patchCount patches ≤ fuel := by
+  induction fuel generalizing patches with
+  | zero => cases patches <;> simp [scanPatches, patchCount]
+  | succ fuel ih =>
+    cases patches with
+    | nil => simp [scanPatches, patchCount]
+    | cons face value tail =>
+      simp only [scanPatches, Option.isSome_map, ih tail, patchCount, Nat.succ_le_succ_iff]
+
 theorem scan_isSome_iff (app : Application Γ arity) (fuel : Nat)
     (patches : PatchList (k + arity) n) :
     (scan app fuel patches).isSome = true ↔ patchCount patches ≤ fuel := by
-  induction fuel generalizing patches with
-  | zero => cases patches <;> simp [scan, patchCount]
-  | succ fuel ih =>
-    cases patches with
-    | nil => simp [scan, patchCount]
-    | cons face value tail =>
-      simp only [scan, Option.isSome_map, ih tail, patchCount, Nat.succ_le_succ_iff]
+  simpa only [scan, Option.isSome_map] using scanPatches_isSome_iff Γ app.tuple fuel patches
 
 private theorem sameValue {patches : PatchList k n} {index : Nat} {face other : Tope k}
     {value right : Term k n}
@@ -181,11 +219,9 @@ theorem Hit.reconcile (premises : Premises app) (admitted : app.Admitted)
       TermEq Γ (instanceTerm first.value app.tuple) (instanceTerm second.value app.tuple)
         app.type := by
     intro first second lt
-    cases head.formation with
-    | extension _ _ agreements _ =>
-      let cut := OpenMap.insertShapes valid admitted
-      exact (agreements lt first.member second.member).subst
-        ((cut.intoFace first.face first.forced).intoFace second.face second.forced)
+    let cut := OpenMap.insertShapes valid admitted
+    exact (head.formation.extensionOverlaps lt first.member second.member).subst
+      ((cut.intoFace first.face first.forced).intoFace second.face second.forced)
   refine ⟨valid, ?_⟩
   rcases Nat.lt_trichotomy left.index right.index with lt | eq | gt
   · exact ordered left right lt

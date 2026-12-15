@@ -1,3 +1,4 @@
+import RzkSource.Ordered
 import RzkSource.Functions.EnclosingInput
 import RzkSource.Functions.NamedComposition
 
@@ -94,7 +95,7 @@ def target (d : Definition) (c : RzkSource.Claim) (u : Uses) : Except Error Targ
 
 private def lookup (prior : List CheckedDeclaration) (u : DeclarationUse) :
     Option CheckedDeclaration :=
-  prior.find? (fun d => decide (d.key = u.key ∧ d.declaration.instanceData.judgment = u.expected))
+  Ordered.lookup prior (fun d => (d.key, d.declaration.instanceData.judgment)) (u.key, u.expected)
 
 private def useMatches (v h : Nat) (prior : List CheckedDeclaration) (u : DeclarationUse) : Bool :=
   decide (u.key.levelValues = [v] ∧ u.key.height = h) && (lookup prior u).isSome
@@ -102,7 +103,7 @@ private def useMatches (v h : Nat) (prior : List CheckedDeclaration) (u : Declar
 private theorem matches_iff {v h prior u} :
     useMatches v h prior u = true ↔ NamedComposition.Resolves [v] h prior u := by
   simp only [useMatches, NamedComposition.Resolves, Bool.and_eq_true, decide_eq_true_eq,
-    lookup, List.find?_isSome]
+    lookup, Ordered.lookup_iff, Prod.mk.injEq]
 
 private theorem earlier_sound {v h prior u inputs}
     (m : NamedComposition.Resolves [v] h prior u) (history : FullVerify.run [] inputs = some prior) :
