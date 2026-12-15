@@ -92,3 +92,4 @@ import RzkBridge.C1Anodyne
 import RzkBridge.C1Guard
 import RzkBridge.C1Actions
 import RzkBridge.DirectOrdinaryImages
+import RzkBridge.DirectRestrictedLift

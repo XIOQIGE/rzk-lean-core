@@ -45,7 +45,8 @@ private theorem Fits.tail (h : Fits H keys Ξ ((.id, A) :: Γ) Δ t) :
   rw [annotation, Expr.substTerm_renameTerm] at v ⊢
   exact v
 
-private theorem termScope {a T : Expr} (h : Terms.Typing H keys Ξ Δ a T) :
+/-- The supported ordinary term grammar checks scope in its typing context. -/
+theorem _root_.RzkBridge.Direct.Terms.Typing.scope {a T : Expr} (h : Terms.Typing H keys Ξ Δ a T) :
     a.checkScope Ξ Δ.length = true := by
   induction h with
   | var e => exact decide_eq_true (List.getElem?_eq_some_iff.mp e).choose
@@ -62,7 +63,7 @@ private theorem Fits.scoped (h : Fits H keys Ξ Γ Δ t) (src : Telescope H Γ) 
   | extend _ _ ih =>
     intro i e
     cases i with
-    | zero => exact termScope h.head
+    | zero => exact h.head.scope
     | succ i => exact ih h.tail (Nat.lt_of_succ_lt_succ e)
 
 /-- The ordinary component judgments give the existing checked substitution
