@@ -744,5 +744,94 @@ example :
   exact (onLeft (B := G₀) (Z := X₀)
     (v := (ordinalComprehension μ).reindex F.map (IntervalTelescope.older K)) h all).2
 
+-- The original chart has no fourth slot. Extend by one variable,
+-- then replace both old variables by joins on the two full pieces.
+private def images : TermSubst :=
+  fun i => .recOr .top (.var (i + 1)) .top (.var (i + 1))
+
+open Substitution
+private theorem nonvar {δ : Context} {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    {p : Points δ B.1} {v : Section (ordinalSplit μ) Z}
+    (e : LocalBranches.read B Z p (𝟙 B.1) outer = some v) (a : Expr) :
+    let D := push B Z
+    let Y := Z.reindex Z.display.proj
+    let q := LocalBranches.weakenPoints (G := B) p a Z
+    LocalBranches.read D Y q (𝟙 D.1) (outer.renameTerm Nat.succ) =
+      some ((ordinalComprehension μ).reindex Z.display.proj v) ∧
+    LocalBranches.read D Y q (𝟙 D.1) (outer.substTerm δ.cubes images) =
+      some ((ordinalComprehension μ).reindex Z.display.proj v) := by
+  intro D Y q
+  have t : LocalBranches.Tracks (G := B) (F := D) p q Z.display.proj := by
+    intro m n z φ
+    rfl
+  have all : Names (q.pull (𝟙 D.1)) .top (𝟙 D.1) := by
+    intro m n z
+    exact ⟨fun _ => trivial, fun _ => ⟨⟨z, rfl⟩⟩⟩
+  have c : Geometry q (𝟙 D.1) .top .top (total D.1) := ⟨all, all⟩
+  have r : LocalBranches.Sends B D Z q images Z.display.proj :=
+    (LocalBranches.sends_rename (T := Z) (Renames.drop B Z)).covered c
+  exact ⟨LocalBranches.weaken (A := a) (X := Z) e, LocalBranches.subst_section t r δ.cubes e⟩
+
+example :
+    let D := push (G₀) (X₀)
+    let Y := (X₀).reindex (X₀).display.proj
+    let q := LocalBranches.weakenPoints (G := G₀) (p₀) A (X₀)
+    ∃ v : Section (ordinalSplit μ) (X₀),
+      LocalBranches.read (G₀) (X₀) (p₀) (𝟙 (G₀).1) outer = some v ∧
+      LocalBranches.read D Y q (𝟙 D.1) (outer.renameTerm Nat.succ) =
+        some ((ordinalComprehension μ).reindex (X₀).display.proj v) ∧
+      LocalBranches.read D Y q (𝟙 D.1) (outer.substTerm bothEnds.cubes images) =
+        some ((ordinalComprehension μ).reindex (X₀).display.proj v) := by
+  obtain ⟨v, e⟩ := (concrete K F).sound.2
+  exact ⟨v, e, nonvar e A⟩
+
+-- Neither the map alone nor a well-sorted point assignment is enough.
+private def fixedLeft (B : BisimplicialSet.{0}) : Points bothEnds B where
+  row {m n} _ := bitRow m n false
+  ok := by
+    intro m n z θ h
+    change θ ∈ [face] at h
+    simp at h
+    subst θ
+    exact Or.inl rfl
+
+private theorem missesRight {B : Tel μ} (q : B.1 ⟶ HorizontalEnds.Bit)
+    (s : HorizontalEnds.Bit ⟶ B.1) (h : s ≫ q = 𝟙 _) :
+    ¬ LocalBranches.Tracks (G := B) (F := B) (endPoints.pull q) (fixedLeft B.1) (𝟙 B.1) := by
+  intro track
+  let z := ((s.app zeroDegree).app zeroDegree) true
+  have same : ((q.app zeroDegree).app zeroDegree) z = true :=
+    ConcreteCategory.congr_hom (NatTrans.congr_app (NatTrans.congr_app h zeroDegree) zeroDegree) true
+  have bad := (track (m := zeroDegree) (n := zeroDegree) z left).mpr rfl
+  obtain ⟨u⟩ := (namesLeft (m := zeroDegree) (n := zeroDegree) _).mpr bad
+  exact Bool.false_ne_true (u.property.trans same)
+
+example :
+    LocalBranches.Tracks (G := G₀) (F := G₀) (p₀) (p₀) (𝟙 (G₀).1) ∧
+    ¬ LocalBranches.Tracks (G := G₀) (F := G₀) (p₀) (fixedLeft (G₀).1) (𝟙 (G₀).1) := by
+  refine ⟨fun _ _ _ _ => Iff.rfl, missesRight (B := G₀) F.toBase
+    (IntervalBoundary.onFace K false true ≫ PrefixFace.lift K F) ?_⟩
+  rw [← PrefixFace.overFace_vertex, Category.assoc, ← Category.assoc (PrefixFace.lift _ _),
+    PrefixFace.lift_overFace, Category.id_comp, IntervalBoundary.onFace_vertex]
+
+private theorem absentImage {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    (p : Points bothEnds B.1) {v : Section (ordinalSplit μ) Z}
+    (i : slot B 1 = some ⟨Z, v⟩) (bad : slot B 3 = none) :
+    ¬ LocalBranches.Sends B B Z p (fun _ => .var 3) (𝟙 B.1) := by
+  intro r
+  have e := r i
+  rw [LocalBranches.read, bad] at e
+  cases e
+
+example :
+    LocalBranches.Sends (G₀) (G₀) (X₀) (p₀) Expr.var (𝟙 (G₀).1) ∧
+    ¬ LocalBranches.Sends (G₀) (G₀) (X₀) (p₀) (fun _ => .var 3) (𝟙 (G₀).1) := by
+  have h := F.lookup 1
+  rw [lookup_x] at h
+  exact ⟨LocalBranches.sends_rename (Renames.refl _),
+    absentImage (B := G₀) (Z := X₀) (p₀)
+      (v := (ordinalComprehension μ).reindex F.map (IntervalTelescope.older K)) h
+      ((F.lookup 3).trans rfl)⟩
+
 end
 end LocalControls
