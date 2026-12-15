@@ -1,4 +1,5 @@
 import RzkBridge.TotalGuardObstruction
+import RzkBridge.LocalInterpretation
 
 open CategoryTheory RzkCore RzkBridge Semantics
 open LeanFormalizations.CompleteSegalSpaces
@@ -63,6 +64,34 @@ example (I : PartialInterpretation (Direct.ordinary _) L)
     ¬ (I.Valid (.hasType Γ x Tx) ∧ I.Valid (.hasType Γ y Ty)) :=
   incompatible K I cmp hc hx hy
 
+private def localOps : Direct.LocalOps (selectedContext K) where
+  ty
+    | .restrict (.var 2) .top (.var 1) => some (restriction sx)
+    | .restrict (.var 2) .top (.var 0) => some (restriction sy)
+    | _ => none
+  term _ _ := none
+  hom _ _ _ := none
+
+private def program : Direct.Program (OrdinalHierarchy.bound.{0} 3) := by
+  classical
+  exact fun ctx => if ctx = Γ then some ⟨selectedContext K, localOps⟩ else none
+
+private abbrev interpretation := Direct.interpret L K program
+
+/-- The obstruction applies to a concrete interpreter with both selected type reads. -/
+private theorem concrete_obstruction :
+    interpretation.comprehension = P ∧
+    interpretation.interpCtx Γ = some (selectedContext K) ∧
+    interpretation.interpType Γ (selectedContext K) Tx = some (restriction sx) ∧
+    interpretation.interpType Γ (selectedContext K) Ty = some (restriction sy) ∧
+    ¬ (interpretation.Valid (.hasType Γ x Tx) ∧ interpretation.Valid (.hasType Γ y Ty)) := by
+  have selected : Direct.Selected L program Γ localOps :=
+    ⟨by simp [program], IntervalObstruction.ctx, IntervalObstruction.depth K⟩
+  have hc := (selected.ready (H := K)).1
+  have hx := (selected.type (H := K) Tx).trans (show localOps.ty Tx = _ from rfl)
+  have hy := (selected.type (H := K) Ty).trans (show localOps.ty Ty = _ from rfl)
+  exact ⟨rfl, hc, hx, hy, incompatible K interpretation rfl hc hx hy⟩
+
 #print axioms TotalGuardObstruction.first
 #print axioms TotalGuardObstruction.second
 #print axioms TotalGuardObstruction.prescription_reedy
@@ -72,3 +101,4 @@ example (I : PartialInterpretation (Direct.ordinary _) L)
 #print axioms TotalGuardObstruction.section_unique
 #print axioms TotalGuardObstruction.older_ne_newest
 #print axioms TotalGuardObstruction.incompatible
+#print axioms concrete_obstruction
