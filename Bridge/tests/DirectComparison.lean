@@ -375,7 +375,6 @@ example :
     Derivable L j ∧ (Horizontal.model (L := L) K hμ labelsAt topAtlas base).Valid j :=
   (topRule K).sound (onTop K hμ)
 
-
 private theorem totalChange : Respects (μ := μ) topAtlas topAtlas Γ .top .top := by
   intro G F τ c _ e
   have eq := Option.some.inj (topHit.symm.trans e)
@@ -451,7 +450,6 @@ example (atlas : Atlas μ) (c : Horizontal.Cover (concrete K).1)
   simp [evaluateOr, miss] at den
 
 
-
 -- Evaluate both endpoints of η on the same changed telescope.
 example {D : BisimplicialSet.{0}} (g : D ⟶ HorizontalEnds.H) :
     ∃ (G F : Tel μ) (σ : F.1 ⟶ G.1) (v : Entry μ G.1),
@@ -502,7 +500,6 @@ example :
     ⟨by intro _ _ _; trivial, by trivial⟩
   obtain ⟨v, _, _, a, b⟩ := law.2.2 left right e m images fit fit'
   exact ⟨F, pull z.2.val v, f, a, b⟩
-
 
 -- Keeping the old labels after removing a binder breaks alignment.
 example : ¬ Aligned labelsAt (fun _ _ => some (.var 3, .var 4))
@@ -674,7 +671,7 @@ private theorem sameSection :
     rw [lookup_y] at u
     exact u
 
-example :
+private theorem installedAgreement :
     (I₀).interpOtherTerm bothEnds (G₀) (X₀) b =
       LocalBranches.read (G₀) (X₀) (p₀) (𝟙 (G₀).1) b := by
   rw [sameSection K F]
@@ -832,6 +829,131 @@ example :
     absentImage (B := G₀) (Z := X₀) (p₀)
       (v := (ordinalComprehension μ).reindex F.map (IntervalTelescope.older K)) h
       ((F.lookup 3).trans rfl)⟩
+
+private def duplicate := Expr.recOr .top x .top x
+
+-- Replace only the older element by a covered term. The universe code
+-- and the other element retain their original positions.
+private def expand : TermSubst := fun i => if i = 1 then duplicate else .var i
+private def nestedCopy := Expr.recOr .top duplicate .top duplicate
+
+private theorem typedExpand : CheckedTermSubst L bothEnds bothEnds.types expand where
+  target := (first.assumeFace (φ := face) rfl).checkedContext
+  scopeProof := by
+    intro i h
+    change i < 3 at h
+    match i with
+    | 0 | 1 | 2 => rfl
+    | n + 3 => omega
+  imageTyping := by
+    intro i T h
+    have v := first.assumeFace (φ := face) rfl
+    have w := v.assumeFace (φ := .top) rfl
+    match i with
+    | 0 =>
+      cases h
+      exact second.assumeFace (φ := face) rfl
+    | 1 =>
+      cases h
+      exact .recOr (form.assumeFace (φ := face) rfl) w w
+        (.termRefl (w.assumeFace (φ := .top) rfl)) (.disjIntroL .topIntro)
+    | 2 =>
+      cases h
+      exact .var (A := U) (i := 2) v.checkedContext rfl
+    | n + 3 => cases h
+
+private theorem expandReads {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    (p : Points bothEnds B.1) (top : Names (p.pull (𝟙 B.1)) .top (𝟙 B.1)) :
+    LocalBranches.Sends B B Z p expand (𝟙 B.1) := by
+  have base := LocalBranches.sends_rename (q := p) (T := Z) (Renames.refl B)
+  have c : Geometry p (𝟙 B.1) .top .top (total B.1) := ⟨top, top⟩
+  intro i v e
+  by_cases h : i = 1
+  · subst i
+    exact LocalBranches.repeat_read c (base e)
+  · rw [expand, ite_eq_right h]
+    exact base e
+
+private def Compared (J : PartialInterpretation (ordinary μ) L) (a : Atlas μ) : Prop :=
+  (Derivable L (.convTerm bothEnds duplicate x A) ∧
+    (LocalBranches.model J a).Valid (.convTerm bothEnds duplicate x A)) ∧
+  (Derivable L (.convTerm bothEnds nestedCopy duplicate A) ∧
+    (LocalBranches.model J a).Valid (.convTerm bothEnds nestedCopy duplicate A))
+
+private theorem computes {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    {p : Points bothEnds B.1} {v : Section (ordinalSplit μ) Z}
+    {J : PartialInterpretation (ordinary μ) L} {a : Atlas μ}
+    (cmp : J.comprehension = ordinalComprehension μ)
+    (ready : J.ContextReady bothEnds B)
+    (ty : J.interpType bothEnds B A = some Z)
+    (points : a.points bothEnds B = some p)
+    (slot : Substitution.slot B 1 = some ⟨Z, v⟩)
+    (miss : J.interpOtherTerm bothEnds B Z duplicate = none)
+    (miss₂ : J.interpOtherTerm bothEnds B Z nestedCopy = none) : Compared J a := by
+  have top : Names (p.pull (𝟙 B.1)) .top (𝟙 B.1) := by
+    intro m n t
+    exact ⟨fun _ => trivial, fun _ => ⟨⟨t, rfl⟩⟩⟩
+  obtain ⟨c, hit⟩ := LocalBranches.choose
+    (show Geometry p (𝟙 B.1) .top .top (total B.1) from ⟨top, top⟩)
+  have h := first.assumeFace (φ := face) rfl
+  have t := h.assumeFace (φ := .top) rfl
+  have d : LocalBranches.Rule B Z p L A (𝟙 B.1) bothEnds duplicate :=
+    .ofConversion (form.assumeFace (φ := face) rfl) rfl (fun _ _ w => p.ok w) hit
+      (.var (v := v) (i := 1) t slot) (.var (v := v) (i := 1) t slot)
+      (.refl (t.assumeFace (φ := .top) rfl)) (.disjIntroL .topIntro)
+  have r := LocalBranches.conversion cmp ready ty points d (.var (v := v) (i := 1) h slot)
+    (.left d.sound.1 t .topIntro) (.inl miss) trivial
+
+  have g : LocalBranches.Tracks (G := B) (F := B) p p (𝟙 B.1) := by
+    intro m n w φ
+    rfl
+  have table : J.interpType bothEnds B A = some (Z.reindex (𝟙 B.1)) := by
+    rw [RealizedTable.reindex_id, ty]
+  have m : LocalBranches.Compatible J B p (Z.reindex (𝟙 B.1)) nestedCopy := by
+    rw [RealizedTable.reindex_id]
+    exact .inl miss₂
+  have n : LocalBranches.Compatible J B p (Z.reindex (𝟙 B.1)) duplicate := by
+    rw [RealizedTable.reindex_id]
+    exact .inl miss
+  have s := LocalBranches.conversion_subst typedExpand g (expandReads (B := B) (Z := Z) p top)
+    d (.var (v := v) (i := 1) h slot) (.left d.sound.1 t .topIntro)
+    cmp ready table points m n
+  exact ⟨⟨r.1, r.2.1⟩, s.1, s.2.1⟩
+
+private theorem computesAt {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    (p : Points bothEnds B.1) (c : Horizontal.Cover B.1)
+    (H : OrdinalHierarchy μ L.height) {Q : Program μ} {ops : LocalOps B}
+    (s : Selected L Q bothEnds ops) (ty : ops.ty A = some Z)
+    (miss : ops.term Z duplicate = none) (miss₂ : ops.term Z nestedCopy = none)
+    (v : Section (ordinalSplit μ) Z) (slot : Substitution.slot B 1 = some ⟨Z, v⟩) :
+    Compared (interpret L H Q) (atCover bothEnds left right B p c) :=
+  computes (B := B) (Z := Z) (p := p) (J := interpret L H Q)
+    (a := atCover bothEnds left right B p c) (v := v)
+    rfl (s.ready (H := H)) ((s.type (H := H) A).trans ty)
+    (atPoints (B := B) p left right c) slot ((s.term (H := H) Z duplicate).trans miss)
+    ((s.term (H := H) Z nestedCopy).trans miss₂)
+
+example : Compared (I₀) (atlas₀) := by
+  have i := F.lookup 1
+  rw [lookup_x] at i
+  exact computesAt (B := G₀) (Z := X₀) (p₀) (endpoints.pullbackCover F.toBase)
+    K (PrefixFace.select K F large) (PrefixFace.ambient_type K F) rfl rfl
+    ((ordinalComprehension μ).reindex F.map (IntervalTelescope.older K)) i
+
+-- An installed value cannot be silently displaced by another result.
+example {B : Tel μ} {Z : RealizedTable μ μ B.1} {p : Points bothEnds B.1}
+    {J : PartialInterpretation (ordinary μ) L} {v w : Section (ordinalSplit μ) Z}
+    (prior : J.interpOtherTerm bothEnds B Z duplicate = some v)
+    (now : LocalBranches.read B Z p (𝟙 B.1) duplicate = some w) (different : v ≠ w) :
+    ¬ LocalBranches.Compatible J B p Z duplicate := by
+  intro fit
+  rcases fit with miss | eq
+  · cases prior.symm.trans miss
+  · exact different (Option.some.inj (prior.symm.trans (eq.trans now)))
+
+-- The already occupied original disjunction computes the expected section.
+example : LocalBranches.Compatible (I₀) (G₀) (p₀) (X₀) b := by
+  exact .inr (installedAgreement K F large)
 
 end
 end LocalControls

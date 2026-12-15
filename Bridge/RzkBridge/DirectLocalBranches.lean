@@ -793,3 +793,109 @@ theorem weaken {A : Expr} {X : RealizedTable μ μ G.1}
 
 end
 end RzkBridge.Direct.LocalBranches
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.LocalBranches
+
+open Horizontal Substitution
+
+universe u
+noncomputable section
+variable {μ : Cardinal.{u}} {L : UniverseLimits} {γ : Context}
+    {G : Tel μ} {p : Points γ G.1} {T : RealizedTable μ μ G.1}
+    {I : PartialInterpretation (ordinary μ) L} {atlas : Atlas μ}
+    {x y A : Expr} {v : Section (ordinalSplit μ) T}
+
+/-- Preserve existing reads. An old value at the queried key must
+coincide with the locally computed one. Variables use telescope lookup. -/
+def Compatible (I : PartialInterpretation (ordinary μ) L)
+    (G : Tel μ) (p : Points γ G.1) (T : RealizedTable μ μ G.1) (e : Expr) : Prop :=
+  match e with
+  | .recOr _ _ _ _ => I.interpOtherTerm γ G T e = none ∨
+      I.interpOtherTerm γ G T e = read G T p (𝟙 G.1) e
+  | _ => True
+
+theorem denotes (cmp : I.comprehension = ordinalComprehension μ)
+    (points : atlas.points γ G = some p)
+    (fit : Compatible I G p T x)
+    (r : read G T p (𝟙 G.1) x = some v) :
+    (model I atlas).TermDenotes γ G T x v := by
+  cases x with
+  | var i =>
+    rw [read] at r
+    obtain ⟨u, h, e⟩ := Option.map_eq_some_iff.mp r
+    have hu : u = v := by
+      apply Subtype.ext
+      exact (Category.id_comp u.val).symm.trans (congrArg Subtype.val e)
+    subst v
+    apply retains
+    exact reads_var (I := I) (F := G) (b := ⟨T, u⟩) (i := i) γ (checkedSlot h) cmp
+  | recOr φ a ψ b =>
+    change later I atlas γ G T (.recOr φ a ψ b) = some v
+    rcases fit with miss | old
+    · rw [later, miss]
+      exact (show (atlas.points γ G).bind _ = _ by rw [points, Option.bind_some]; exact r)
+    · rw [later, old, r]
+  | _ => simp only [read, reduceCtorEq] at r
+
+theorem LocalConversion.common (d : LocalConversion L γ A x y)
+    (a : Rule G T p L A (𝟙 G.1) γ x) (b : Rule G T p L A (𝟙 G.1) γ y) :
+    ∃ v : Section (ordinalSplit μ) T,
+      read G T p (𝟙 G.1) x = some v ∧ read G T p (𝟙 G.1) y = some v := by
+  obtain ⟨v, h⟩ := a.sound.2
+  obtain ⟨w, k⟩ := b.sound.2
+  have ok := d.agree (p := p.pull (𝟙 G.1)) rfl (fun _ _ t => (p.pull (𝟙 G.1)).ok t)
+  exact ⟨v, h, k.trans (congrArg some (ok.equal h k).symm)⟩
+
+theorem conversion
+    (cmp : I.comprehension = ordinalComprehension μ)
+    (ctx : I.ContextReady γ G) (ty : I.interpType γ G A = some T)
+    (points : atlas.points γ G = some p)
+    (a : Rule G T p L A (𝟙 G.1) γ x) (b : Rule G T p L A (𝟙 G.1) γ y)
+    (d : LocalConversion L γ A x y)
+    (fx : Compatible I G p T x) (fy : Compatible I G p T y) :
+    Derivable L (.convTerm γ x y A) ∧ (model I atlas).Valid (.convTerm γ x y A) ∧
+    ∃ v : Section (ordinalSplit μ) T, ∀ {C : BisimplicialSet.{u}} (σ : C ⟶ G.1),
+      ∃ w, read G T p σ x = some w ∧ read G T p σ y = some w ∧ w.val = σ ≫ v.val := by
+  obtain ⟨v, h, k⟩ := d.common a b
+  exact ⟨d.raw, ⟨G, ctx, T, ty, v, denotes cmp points fx h, denotes cmp points fy k⟩,
+    v, fun σ => by
+      obtain ⟨u, r, t⟩ := map_read h σ (Category.comp_id σ)
+      obtain ⟨w, s, j⟩ := map_read k σ (Category.comp_id σ)
+      exact ⟨u, r, s.trans (congrArg some (Subtype.ext (j.trans t.symm))), t⟩⟩
+
+variable {F : Tel μ} {τ : F.1 ⟶ G.1}
+    {ρ : TermSubst}
+
+/-- The substituted pair uses the same pulled section in the new chart.
+The target telescope, type and variable images must compute there. -/
+theorem conversion_subst {Δ : TyCtx} {q : Points (γ.retype Δ) F.1}
+    (typed : CheckedTermSubst L γ Δ ρ)
+    (g : Tracks (G := G) (F := F) p q τ) (r : Sends G F T q ρ τ)
+    (a : Rule G T p L A (𝟙 G.1) γ x) (b : Rule G T p L A (𝟙 G.1) γ y)
+    (d : LocalConversion L γ A x y)
+    (cmp : I.comprehension = ordinalComprehension μ)
+    (ctx : I.ContextReady (γ.retype Δ) F)
+    (ty : I.interpType (γ.retype Δ) F (A.substTerm γ.cubes ρ) = some (T.reindex τ))
+    (points : atlas.points (γ.retype Δ) F = some q)
+    (fx : Compatible I F q (T.reindex τ) (x.substTerm γ.cubes ρ))
+    (fy : Compatible I F q (T.reindex τ) (y.substTerm γ.cubes ρ)) :
+    Derivable L ((Judgment.convTerm γ x y A).substTerm Δ ρ) ∧
+    (model I atlas).Valid (.convTerm (γ.retype Δ) (x.substTerm γ.cubes ρ) (y.substTerm γ.cubes ρ)
+        (A.substTerm γ.cubes ρ)) ∧
+    ∃ v : Section (ordinalSplit μ) T, read G T p (𝟙 G.1) x = some v ∧
+      read G T p (𝟙 G.1) y = some v ∧
+      read F (T.reindex τ) q (𝟙 F.1) (x.substTerm γ.cubes ρ) =
+        some ((ordinalComprehension μ).reindex τ v) ∧
+      read F (T.reindex τ) q (𝟙 F.1) (y.substTerm γ.cubes ρ) =
+        some ((ordinalComprehension μ).reindex τ v) := by
+  obtain ⟨v, h, k⟩ := d.common a b
+  have l := subst_section g r γ.cubes h
+  have s := subst_section g r γ.cubes k
+  exact ⟨d.raw.substTerm typed, ⟨F, ctx, _, ty, _, denotes cmp points fx l, denotes cmp points fy s⟩, v, h, k, l, s⟩
+
+end
+end RzkBridge.Direct.LocalBranches
