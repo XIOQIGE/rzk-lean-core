@@ -58,6 +58,7 @@ import RzkBridge.IntervalBoundary
 import RzkBridge.IntervalRestriction
 import RzkBridge.IntervalObstruction
 import RzkBridge.TotalGuardObstruction
+import RzkBridge.DirectRestrictionIntro
 import RzkBridge.IntervalRecOr
 import RzkBridge.EvaluateRestriction
 import RzkBridge.IntervalCoercion
