@@ -1,4 +1,4 @@
-import RzkCore.C1.Judgment
+import RzkCore.C1.DependentSum
 
 /-!
 # Explicit C1 replay in a directed root block
@@ -30,6 +30,12 @@ Abstraction retains the ordered patch agreements and a separate mark
 introduction. A moving observer needs safety throughout the domain. A fixed
 observer can also use equality there to a weakened ambient term. A forced
 equation may be reused only through the full forcing request.
+Sum replay checks the common annotation, the prefix of the bound family and
+the second component at the instantiated type. The second projection and its
+beta rule use explicit ambient validity to form their result. The beta node
+uses only the original pair premises to derive both endpoints via first beta
+and fixed-family insertion. A standalone insertion comparison retains the
+written family formation, index equality and both instance formations.
 This replay has no proof search, normalization or parser.
 -/
 
@@ -193,6 +199,20 @@ inductive Rule : List Goal → Goal → Type
         .overlaps (Γ.domain arity ψ) fiber patches,
         .mark (Γ.domain arity ψ) fiber tag]
         (.form Γ (.extension (.mk arity ψ fiber patches tag)))
+  | sigma {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel} :
+      Rule [.form Γ A, .form (Γ.snoc A) B] (.form Γ (.sigma (.mk A B)))
+  | pair {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {a v : Term k n} :
+      Rule [.form Γ (.sigma (.mk A B)), .typing Γ a A,
+        .typing Γ v (B.subst (Substitution.single a))]
+        (.typing Γ (.pair (.mk A B) a v) (.sigma (.mk A B)))
+  | fst {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {p : Term k n} :
+      Rule [.typing Γ p (.sigma (.mk A B))] (.typing Γ (.fst (.mk A B) p) A)
+  | snd {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {p : Term k n} :
+      Rule [.valid Γ, .typing Γ p (.sigma (.mk A B))]
+        (.typing Γ (.snd (.mk A B) p) (B.subst (Substitution.single (.fst (.mk A B) p))))
   | lookup {Γ : Block k n} (i : Fin n) : Rule [.valid Γ] (.typing Γ (.var i) (Γ.lookup i).type)
   | star {Γ : Block k n} : Rule [.form Γ .unit] (.typing Γ .star .unit)
   | line {Γ : Block k n} : Rule [.form Γ .marked] (.typing Γ (.line r) .marked)
@@ -221,6 +241,22 @@ inductive Rule : List Goal → Goal → Type
         .entails Γ.guard (.le r s), .entails Γ.guard (.le s r)]
         (.termEq Γ (.line r) (.line s) .marked)
   | falseTermEq {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} {u : Term k n} : Rule [.typing Γ t A, .typing Γ u A, .entails Γ.guard .bot] (.termEq Γ t u A)
+  | singleInsertion {Γ : Block k n} {A : TypeAt k n domainLevel}
+      {B : TypeAt k (n + 1) bodyLevel} {a b : Term k n} :
+      Rule [.form Γ A, .form (Γ.snoc A) B, .termEq Γ a b A,
+        .form Γ (B.subst (Substitution.single a)), .form Γ (B.subst (Substitution.single b))]
+        (.typeEq Γ (B.subst (Substitution.single a)) (B.subst (Substitution.single b)))
+  | fstBeta {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {a v : Term k n} :
+      Rule [.form Γ (.sigma (.mk A B)), .typing Γ a A,
+        .typing Γ v (B.subst (Substitution.single a))]
+        (.termEq Γ (.fst (.mk A B) (.pair (.mk A B) a v)) a A)
+  | sndBeta {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {a v : Term k n} :
+      Rule [.valid Γ, .form Γ (.sigma (.mk A B)), .typing Γ a A,
+        .typing Γ v (B.subst (Substitution.single a))]
+        (.termEq Γ (.snd (.mk A B) (.pair (.mk A B) a v)) v
+          (B.subst (Substitution.single (.fst (.mk A B) (.pair (.mk A B) a v)))))
   | plain {Γ : Block k n} {A : TypeAt k n level} : Rule [] (.mark Γ A .plain)
   | fixed {Γ : Block k n} {A : TypeAt k n level} {observer : Term k (n + 1)} :
       Rule [.form Γ A, .typing (Γ.snoc A) observer .marked] (.mark Γ A (.fixed observer))
@@ -354,6 +390,12 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | extension =>
     obtain ⟨hB, hTypes, hOverlaps, hMark, _⟩ := children
     exact Form.extension hB hTypes hOverlaps hMark
+  | sigma => exact Form.sigma children.1 children.2.1
+  | pair =>
+    obtain ⟨hS, ha, hv, _⟩ := children
+    exact HasType.pair hS ha hv
+  | fst => exact HasType.projectFirst children.1
+  | snd => exact HasType.projectSecond children.2.1 children.1
   | lookup i =>
     exact Valid.variable children.1 i
   | star =>
@@ -387,6 +429,15 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | falseTermEq =>
     obtain ⟨h, h', hf, _⟩ := children
     exact TermEq.falseGuard h h' hf
+  | singleInsertion =>
+    obtain ⟨hA, hB, hab, hLeft, hRight, _⟩ := children
+    exact TypeEq.singleInsertion hA hB hab hLeft hRight
+  | fstBeta =>
+    obtain ⟨hS, ha, hv, _⟩ := children
+    exact TermEq.computeFst hS ha hv
+  | sndBeta =>
+    obtain ⟨hΓ, hS, ha, hv, _⟩ := children
+    exact TermEq.computeSnd hΓ hS ha hv
   | plain => exact MarkForm.plain
   | fixed =>
     obtain ⟨hB, ho, _⟩ := children
