@@ -11,9 +11,9 @@ Those fields are intrinsic indices of the input grammar. At runtime replay check
 the guard, selected index and literal result comparisons at their occurrences.
 
 This fragment covers formation of marked extensions with arbitrary ordered
-patch lists, the displayed atomic rules, level-zero decoding, family
-conversion, evaluation typing on admitted tuples, and forced evaluation at level
-zero with a variable, line or star result at an atomic type. The lookup and
+patch lists, the displayed atomic rules, level-zero quotation and decoding,
+family conversion, evaluation typing on admitted tuples, and forced evaluation
+at level zero with a variable, line or star result at an atomic type. The lookup and
 forcing nodes expand to `Valid.variable` and `TermEq.forcePatch`. The latter
 builds both endpoint typings by insertion from the checked section, patch and
 entailment premises.
@@ -22,8 +22,10 @@ derived rules. The occurrence forest retains the written premises of these
 macros. The theorem `verify_iff_decorated` characterizes success by a decoration
 of the exact supplied tree, retaining occurrences for later traversal.
 Decoding retains the exact code typing at `U₀` and `verifyDecoding` checks the
-ambient prefix. The evaluation typing node retains formation of the written
-label, section typing, the domain test and formation of the instantiated fiber.
+ambient prefix. The decode-quote rule retains both endpoint formations and
+`verifyTypeEq` checks the ambient prefix. The evaluation typing node retains
+formation of the written label, section typing, the domain test and formation
+of the instantiated fiber.
 This replay has no proof search, normalization, abstraction,
 safety replay or parser.
 -/
@@ -167,6 +169,8 @@ inductive Rule : List Goal → Goal → Type
   | lookup {Γ : Block k n} (i : Fin n) : Rule [.valid Γ] (.typing Γ (.var i) (Γ.lookup i).type)
   | star {Γ : Block k n} : Rule [.form Γ .unit] (.typing Γ .star .unit)
   | line {Γ : Block k n} : Rule [.form Γ .marked] (.typing Γ (.line r) .marked)
+  | quote {Γ : Block k n} {A : TypeAt k n 0} :
+      Rule [.form Γ A, .form Γ (.universe 0)] (.typing Γ (.quote A) (.universe 0))
   | eval {Γ : Block k n} {ψ : Tope (k + arity)} {fiber : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n}
       {s : Term k n} {tuple : ShapeTuple k arity} :
@@ -176,6 +180,8 @@ inductive Rule : List Goal → Goal → Type
         (.typing Γ (.eval (.mk arity ψ fiber patches tag) s tuple) (instanceType fiber tuple))
   | convert {Γ : Block k n} {A : TypeAt k n level} {B : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A, .typeEq Γ A B, .form Γ B] (.typing Γ t B)
   | reflType {Γ : Block k n} {A : TypeAt k n level} : Rule [.form Γ A] (.typeEq Γ A A)
+  | elQuote {Γ : Block k n} {A : TypeAt k n 0} :
+      Rule [.form Γ (.el 0 (.quote A)), .form Γ A] (.typeEq Γ (.el 0 (.quote A)) A)
   | familyEq {Γ : Block k n} {t : Term k n} {u : Term k n} : Rule [.form Γ (.family t), .form Γ (.family u), .termEq Γ t u .marked]
       (.typeEq Γ (.family t) (.family u))
   | reflTerm {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A] (.termEq Γ t t A)
@@ -263,6 +269,7 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact HasType.star children.1
   | line =>
     exact HasType.line children.1
+  | quote => exact HasType.quote children.1 children.2.1
   | eval =>
     obtain ⟨hE, hs, hDomain, hFiber, _⟩ := children
     exact HasType.eval hE hs hDomain hFiber
@@ -271,6 +278,7 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact HasType.convert h he hB
   | reflType =>
     exact TypeEq.refl children.1
+  | elQuote => exact TypeEq.elQuote children.1 children.2.1
   | familyEq =>
     obtain ⟨hA, hB, he, _⟩ := children
     exact TypeEq.family hA hB he
@@ -395,6 +403,16 @@ theorem verifyDecoding_sound {Γ : Block k n} {code : Term k n}
     (accepted : (verifyDecoding proof).isSome = true) : CheckedForm Γ (.el 0 code) :=
   ((verifyDecoding proof).get (by simpa using accepted)).down
 
+/-- Replay the ambient validity and both exact endpoints of a type equality. -/
+def verifyTypeEq {Γ : Block k n} {A B : TypeAt k n level}
+    (proof : Forest [.valid Γ, .typeEq Γ A B]) : Option (PLift (CheckedTypeEq Γ A B)) :=
+  proof.replay.map (fun evidence => ⟨⟨evidence.down.1, evidence.down.2.1⟩⟩)
+
+theorem verifyTypeEq_sound {Γ : Block k n} {A B : TypeAt k n level}
+    {proof : Forest [.valid Γ, .typeEq Γ A B]}
+    (accepted : (verifyTypeEq proof).isSome = true) : CheckedTypeEq Γ A B :=
+  ((verifyTypeEq proof).get (by simpa using accepted)).down
+
 /-- A separate mathematical decoration. Side evidence here states entailment or
 literal agreement, with no reference to executable acceptance. -/
 inductive Decorated : List Goal → Type where
@@ -436,6 +454,11 @@ theorem verifyDecoding_complete {Γ : Block k n} {code : Term k n}
     (proof : Decorated [.valid Γ, .form Γ (.el 0 code)]) :
     (verifyDecoding proof.erase).isSome = true := by
   simpa [verifyDecoding] using proof.replays
+
+theorem verifyTypeEq_complete {Γ : Block k n} {A B : TypeAt k n level}
+    (proof : Decorated [.valid Γ, .typeEq Γ A B]) :
+    (verifyTypeEq proof.erase).isSome = true := by
+  simpa [verifyTypeEq] using proof.replays
 
 /-- Successful traversal certifies the very same occurrences, including
 the ordered children of every conversion and overlap node. -/
@@ -491,5 +514,16 @@ theorem verifyDecoding_iff_decorated {Γ : Block k n} {code : Term k n}
     exact proof.decorates (by simpa [verifyDecoding] using h)
   · rintro ⟨d, rfl⟩
     exact verifyDecoding_complete d
+
+/-- Acceptance of a type equality certifies the exact supplied forest. -/
+theorem verifyTypeEq_iff_decorated {Γ : Block k n} {A B : TypeAt k n level}
+    (proof : Forest [.valid Γ, .typeEq Γ A B]) :
+    (verifyTypeEq proof).isSome = true ↔
+      ∃ d : Decorated [.valid Γ, .typeEq Γ A B], d.erase = proof := by
+  constructor
+  · intro h
+    exact proof.decorates (by simpa [verifyTypeEq] using h)
+  · rintro ⟨d, rfl⟩
+    exact verifyTypeEq_complete d
 
 end RzkCore.C1.Verify
