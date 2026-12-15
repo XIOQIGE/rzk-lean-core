@@ -273,6 +273,25 @@ theorem freshBlockComparison_hom_snd :
     (freshBlockComparison L f A B).hom ≫ pullback.snd _ _ = freshProj L f A B :=
   (freshBlock_isPullback L f A B).isoPullback_hom_snd
 
+/-- The comparison is natural for a further change of the parent.
+The map between the chosen pullbacks is induced by the acted parent
+map on the base and the identity on the original child. -/
+theorem freshBlockComparison_naturality {Z : Context.{u} m} (g : Z ⟶ Y) :
+    freshLift L g (A.reindex (L.act.map f)) (B.reindex (A.lift (L.act.map f))) ≫
+        (freshBlockComparison L f A B).hom =
+      (freshBlockComparison L (g ≫ f) A B).hom ≫
+        pullback.map (B.proj ≫ A.proj) (L.act.map (g ≫ f))
+          (B.proj ≫ A.proj) (L.act.map f) (𝟙 _) (L.act.map g) (𝟙 _)
+          (by simp) (by simp) := by
+  apply pullback.hom_ext
+  · refine Eq.trans ?_ (Category.assoc _ _ _).symm
+    simp only [Category.assoc, freshBlockComparison_hom_fst, pullback.map, pullback.lift_fst,
+      Category.comp_id]
+    exact (freshBlockComparison_hom_fst L (g ≫ f) A B).symm
+  · refine Eq.trans ?_ (Category.assoc _ _ _).symm
+    simp only [Category.assoc, freshBlockComparison_hom_snd, pullback.map, pullback.lift_snd]
+    exact (freshBlockComparison_hom_snd_assoc L (g ≫ f) A B (L.act.map g)).symm
+
 end FreshBlock
 
 end RzkBridge.C1Actions
