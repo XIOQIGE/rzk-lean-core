@@ -187,6 +187,14 @@ inductive Rule : List Goal → Goal → Type
   | elForm {Γ : Block k n} {code : Term k n} :
       Rule [.typing Γ code (.universe 0)] (.form Γ (.el 0 code))
   | family {Γ : Block k n} {t : Term k n} : Rule [.typing Γ t .marked] (.form Γ (.family t))
+  | pi {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel} :
+      Rule [.form Γ A, .form (Γ.snoc A) B] (.form Γ (.pi (.mk A B)))
+  /-- The typing of the written function supplies product formation. Validity and
+  argument typing supply formation of the substituted codomain by typed insertion. -/
+  | app {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {f a : Term k n} :
+      Rule [.valid Γ, .typing Γ f (.pi (.mk A B)), .typing Γ a A]
+        (.typing Γ (.app (.mk A B) f a) (B.subst (Substitution.single a)))
   | extension {Γ : Block k n} {ψ : Tope (k + arity)} {fiber : TypeAt (k + arity) n level} {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} :
       Rule [.form (Γ.domain arity ψ) fiber,
         .patchTypes (Γ.domain arity ψ) fiber patches,
@@ -351,6 +359,12 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | elForm => exact Form.el children.1
   | family =>
     exact Form.family children.1
+  | pi =>
+    obtain ⟨hA, hB, _⟩ := children
+    exact Form.pi hA hB
+  | app =>
+    obtain ⟨hΓ, hf, ha, _⟩ := children
+    exact HasType.apply hf hΓ ha
   | extension =>
     obtain ⟨hB, hTypes, hOverlaps, hMark, _⟩ := children
     exact Form.extension hB hTypes hOverlaps hMark
