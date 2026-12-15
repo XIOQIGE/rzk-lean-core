@@ -36,9 +36,8 @@ private def displayProof : Forest [.valid weakened, .form weakened display] :=
 private theorem checkedDisplay : CheckedForm weakened display :=
   verifyDecoding_sound (proof := displayProof) rfl
 
-example : HasType weakened code (.universe 0) := by
-  cases checkedDisplay.derives with
-  | el typed => exact typed
+example : HasType weakened code (.universe 0) :=
+  checkedDisplay.derives.elTyping
 
 example : ∃ d, Decorated.erase d = displayProof :=
   (verifyDecoding_iff_decorated displayProof).mp rfl
