@@ -83,3 +83,4 @@ import RzkBridge.DirectActions
 import RzkBridge.DirectSoundness
 import RzkBridge.DirectLocalBranches
 import RzkBridge.DirectShapes
+import RzkBridge.DirectFaces
