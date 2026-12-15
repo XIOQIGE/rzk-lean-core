@@ -11,8 +11,9 @@ Its deductions are last-coordinate projection, shape pullback retaining the
 telescope, and relative evaluation at an admitted tuple.
 
 The D data are defined independently of C1 judgments and share the common shape syntax.
-Decoding formation uses the mounted C1 forest verifier. The translated
-deductions then use the C1 typed map and typing rules with ambient validity.
+The translated deductions generate C1 forests with ambient validity, decoding
+formation, variable lookup and evaluation. Shape reindexing acts on the written
+deduction before generating the forest in the pulled-back probe.
 Polarity concerns the parameter and conclusion displays in G §1. Every
 display in this grammar admits either sign by the symbol and section clauses.
 This fragment establishes typing preservation. Equality reflection, reconstruction
@@ -23,6 +24,7 @@ namespace RzkCore.DiagramCalculus
 
 open C1
 open C1.Judgment
+open C1.Verify
 
 /-- The generators are indexed in declaration order; each has empty arity. -/
 structure Signature where
@@ -159,7 +161,7 @@ theorem Probe.sharpen_empty (S : Signature) (guard : Tope k) :
     (⟨guard, .nil⟩ : Probe S k 0).sharpen = S.weakenedFrame guard :=
   (S.frame_weaken guard).symm
 
-private theorem Display.sharpen_onShapes (A : Display S k) (σ : ShapeTuple l k) (n : Nat) :
+theorem Display.sharpen_onShapes (A : Display S k) (σ : ShapeTuple l k) (n : Nat) :
     (A.onShapes σ).sharpen n = (A.sharpen n).subst (shapeMap σ _) := by
   cases A <;> rfl
 
@@ -177,7 +179,7 @@ theorem Probe.sharpen_onShapes (X : Probe S k n) (σ : ShapeTuple l k) (guard : 
     (X.onShapes σ guard).sharpen = X.sharpen.onShapes σ guard :=
   X.params.sharpen_onShapes X.guard σ guard
 
-private theorem Coordinate.sharpen_onShapes (s : Coordinate S k n) (σ : ShapeTuple l k) :
+theorem Coordinate.sharpen_onShapes (s : Coordinate S k n) (σ : ShapeTuple l k) :
     (s.onShapes σ).sharpen = s.sharpen.subst (shapeMap σ _) := by
   induction s with
   | last => rfl
@@ -218,77 +220,6 @@ private theorem codeLookup {Γ : Block k n} {i : Fin n}
   rw [hp]
   rfl
 
-open C1.Verify in
-private def codeBlockProof (guard : Tope k) :
-    (size : Nat) → Forest [.valid (codeBlock guard size)]
-  | 0 => .cons .empty .nil .nil
-  | size + 1 => .cons .snoc
-      (match codeBlockProof guard size with
-      | .cons rule children .nil => .cons rule children (.cons .universeForm .nil .nil))
-      .nil
-
-/-- Replay the actual level-zero decoding of a chosen variable in the weakened frame. -/
-def Signature.verifyDecoding (S : Signature) (guard : Tope k) (symbol : S.Symbol) :
-    Option (PLift (CheckedForm (S.weakenedFrame guard) (.el 0 (.var symbol)))) := by
-  rw [S.frame_weaken]
-  open C1.Verify in
-  let frameProof := codeBlockProof guard S.size
-  have lookup : (codeBlock guard S.size).lookup symbol = ⟨1, .universe 0⟩ :=
-    codeLookup (codeBlock_lookupPrefix _ _)
-  have sameGoal := congrArg
-    (fun d => Goal.typing (codeBlock guard S.size) (.var symbol) d.type) lookup
-  let typed := sameGoal ▸ Forest.cons (.lookup symbol) frameProof .nil
-  exact Verify.verifyDecoding
-    (match frameProof with
-    | .cons rule children .nil => .cons rule children (.cons .elForm typed .nil))
-
-private theorem Display.form (A : Display S k) (P : Parameters S k n) (guard : Tope k)
-    (valid : Valid (P.sharpen guard)) : Form (P.sharpen guard) (A.sharpen n) := by
-  have atom (symbol : S.Symbol) :
-      Form (P.sharpen guard) ((Display.atom symbol : Display S k).sharpen n) := by
-    apply Form.el
-    have typing := valid.variable (S.codePosition symbol n)
-    rw [codeLookup (P.codeLookupPrefix guard symbol)] at typing
-    exact typing
-  cases A with
-  | atom symbol => exact atom symbol
-  | relative arity face body =>
-    refine .extension ((atom body).weakenShapes face) ?_ ?_ .plain
-    · intro _ _ _ atPatch
-      cases atPatch
-    · intro _ _ _ _ _ _ _ atPatch
-      cases atPatch
-
-private theorem Parameters.valid (P : Parameters S k n) (guard : Tope k)
-    (frame : Valid (codeBlock guard S.size)) : Valid (P.sharpen guard) := by
-  induction P with
-  | nil => exact frame
-  | snoc _ A ih => exact .snoc ih (A.form _ guard ih)
-
-/-- Check the weakened frame and form the translated telescope in order. -/
-def Probe.verify (X : Probe S k n) : Option (PLift (Valid X.sharpen)) := do
-  let frame ← S.verifyDecoding X.guard ⟨0, Nat.zero_lt_succ _⟩
-  pure ⟨X.params.valid X.guard (S.frame_weaken X.guard ▸ frame.down.valid)⟩
-
-private theorem Probe.lastTyping (X : Probe S k n) (A : Display S k)
-    (valid : Valid (X.snoc A).sharpen) :
-    CheckedTyping (X.snoc A).sharpen
-      (Coordinate.last : Coordinate S k (n + 1)).sharpen (A.sharpen (n + 1)) := by
-  have typing := valid.variable (Fin.last (S.size + n))
-  change HasType (X.sharpen.snoc (A.sharpen n)) (.var (Fin.last (S.size + n)))
-    ((X.sharpen.snoc (A.sharpen n)).lookup _).type at typing
-  rw [Block.lookup_last] at typing
-  refine ⟨valid, ?_⟩
-  cases A with
-  | atom => exact typing
-  | relative arity guard body =>
-    change HasType (X.snoc (.relative arity guard body)).sharpen
-      (.var (Fin.last (S.size + n))) (.extension (.mk arity
-        (guard.subst ((ShapeTuple.id k).extend arity))
-        (.el 0 (.var (S.codePosition body (n + 1)))) .nil .plain)) at typing
-    rw (config := { transparency := .default }) [ShapeTuple.extend_id, Tope.subst_id] at typing
-    exact typing
-
 @[simp] theorem Probe.sharpen_guard (X : Probe S k n) : X.sharpen.guard = X.guard := by
   obtain ⟨guard, params⟩ := X
   change (params.sharpen guard).guard = guard
@@ -301,6 +232,110 @@ private theorem Probe.lastTyping (X : Probe S k n) (A : Display S k)
     | succ _ ih => exact ih
   | snoc _ _ ih => exact ih
 
+private def prepend {goal : Goal} (head : Decorated [goal]) (tail : Decorated goals) :
+    Decorated (goal :: goals) :=
+  match head with
+  | .cons rule side children .nil => .cons rule side children tail
+
+private def codeBlockCertificate (guard : Tope k) :
+    (size : Nat) → Decorated [.valid (codeBlock guard size)]
+  | 0 => .cons .empty trivial .nil .nil
+  | size + 1 => .cons .snoc trivial
+      (prepend (codeBlockCertificate guard size) (.cons .universeForm trivial .nil .nil)) .nil
+
+private def codeDecodingCertificate {Γ : Block k n} {i : Fin n}
+    (lookup : Γ.lookup i = ⟨1, .universe 0⟩) (ambient : Decorated [.valid Γ]) :
+    Decorated [.form Γ (.el 0 (.var i))] :=
+  let sameGoal := congrArg (fun d => Goal.typing Γ (.var i) d.type) lookup
+  .cons .elForm trivial (sameGoal ▸ Decorated.cons (.lookup i) trivial ambient .nil) .nil
+
+private def Signature.decodingCertificate (S : Signature) (guard : Tope k) (symbol : S.Symbol) :
+    Decorated [.valid (S.weakenedFrame guard), .form (S.weakenedFrame guard) (.el 0 (.var symbol))] := by
+  rw [S.frame_weaken]
+  let ambient := codeBlockCertificate guard S.size
+  exact prepend ambient
+    (codeDecodingCertificate (codeLookup (codeBlock_lookupPrefix guard symbol)) ambient)
+
+/-- Replay the actual level-zero decoding of a chosen variable in the weakened frame. -/
+def Signature.verifyDecoding (S : Signature) (guard : Tope k) (symbol : S.Symbol) :
+    Option (PLift (CheckedForm (S.weakenedFrame guard) (.el 0 (.var symbol)))) :=
+  Verify.verifyDecoding (S.decodingCertificate guard symbol).erase
+
+theorem Signature.verifyDecoding_complete (S : Signature) (guard : Tope k) (symbol : S.Symbol) :
+    (S.verifyDecoding guard symbol).isSome = true :=
+  Verify.verifyDecoding_complete (S.decodingCertificate guard symbol)
+
+private def Probe.atomCertificate (X : Probe S k n) (symbol : S.Symbol)
+    (ambient : Decorated [.valid X.sharpen]) :
+    Decorated [.form X.sharpen ((Display.atom symbol : Display S k).sharpen n)] :=
+  codeDecodingCertificate (codeLookup (X.params.codeLookupPrefix X.guard symbol)) ambient
+
+private def Display.formCertificate (A : Display S k) (X : Probe S k n)
+    (ambient : Decorated [.valid X.sharpen]) : Decorated [.form X.sharpen (A.sharpen n)] := by
+  cases A with
+  | atom symbol => exact X.atomCertificate symbol ambient
+  | relative arity face body =>
+    let σ := ShapeTuple.weaken k arity
+    let χ := (X.guard.subst σ).and face
+    let domain := X.onShapes σ χ
+    have scope : domain.sharpen = X.sharpen.domain arity face := by
+      rw [Probe.sharpen_onShapes]
+      simp only [Block.domain, Probe.sharpen_guard]
+      rfl
+    let domainAmbient : Decorated [.valid domain.sharpen] :=
+      scope.symm ▸ Decorated.cons .domain trivial ambient .nil
+    let bodyForm := domain.atomCertificate body domainAmbient
+    rw [scope] at bodyForm
+    exact .cons .extension trivial
+      (prepend bodyForm (.cons .typesNil trivial .nil
+        (.cons .overlapsNil trivial .nil (.cons .plain trivial .nil .nil)))) .nil
+
+private def Parameters.validCertificate (guard : Tope k) :
+    {n : Nat} → (params : Parameters S k n) → Decorated [.valid (params.sharpen guard)]
+  | _, .nil => codeBlockCertificate guard S.size
+  | _, .snoc prior A =>
+    let ambient := prior.validCertificate guard
+    .cons .snoc trivial (prepend ambient (A.formCertificate ⟨guard, prior⟩ ambient)) .nil
+
+private def Probe.validCertificate (X : Probe S k n) : Decorated [.valid X.sharpen] :=
+  X.params.validCertificate X.guard
+
+private theorem Probe.lastLookup (X : Probe S k n) (A : Display S k) :
+    (X.snoc A).sharpen.lookup (Fin.last (S.size + n)) = ⟨0, A.sharpen (n + 1)⟩ := by
+  change (X.sharpen.snoc (A.sharpen n)).lookup (Fin.last (S.size + n)) = _
+  rw [Block.lookup_last]
+  cases A with
+  | atom => rfl
+  | relative arity guard body =>
+    change (⟨0, .extension (.mk arity (guard.subst ((ShapeTuple.id k).extend arity))
+      (.el 0 (.var (S.codePosition body (n + 1)))) .nil .plain)⟩ :
+        Declaration IntervalExpr Tope (root k (S.size + (n + 1)))) = _
+    rw (config := { transparency := .default }) [ShapeTuple.extend_id, Tope.subst_id]
+    rfl
+
+private def Probe.lastCertificate (X : Probe S k n) (A : Display S k) :
+    Decorated [.typing (X.snoc A).sharpen
+      (Coordinate.last : Coordinate S k (n + 1)).sharpen (A.sharpen (n + 1))] :=
+  let sameGoal := congrArg
+    (fun d => Goal.typing (X.snoc A).sharpen (.var (Fin.last (S.size + n))) d.type) (X.lastLookup A)
+  sameGoal ▸ Decorated.cons (.lookup _) trivial (X.snoc A).validCertificate .nil
+
+private theorem codeBlock_valid (guard : Tope k) (count : Nat) :
+    Valid (codeBlock guard count) := by
+  induction count with
+  | zero => exact .empty
+  | succ count valid => exact .snoc valid .universe
+
+/-- Check the translated telescope in declaration order. An empty parameter
+telescope only forms the frame, whose declarations are all universes. -/
+def Probe.verify : {n : Nat} → (X : Probe S k n) → Option (PLift (Valid X.sharpen))
+  | _, ⟨guard, .nil⟩ => some ⟨codeBlock_valid guard S.size⟩
+  | _, ⟨guard, .snoc prior A⟩ =>
+    let priorProbe : Probe S k _ := ⟨guard, prior⟩
+    (Verify.verifyTyping
+      (prepend (priorProbe.snoc A).validCertificate (priorProbe.lastCertificate A)).erase).map
+      (fun checked => ⟨checked.down.valid⟩)
+
 /-- The translated probe map acts on the actual shapes and preserves all ordinary coordinates. -/
 def Probe.shapeSubstitution (_ : Probe S k n) (σ : ShapeTuple l k) :
     RawMap k (S.size + n) l (S.size + n) :=
@@ -311,57 +346,117 @@ theorem Probe.shapeSubstitution_fixesFrame (X : Probe S k n) (σ : ShapeTuple l 
     (X.shapeSubstitution σ).variables (S.codePosition symbol n) = .var (S.codePosition symbol n) :=
   rfl
 
-private def Probe.verifyShapeMapWithValidity (X : Probe S k n) (σ : ShapeTuple l k)
-    (guard : Tope l) (valid : Valid X.sharpen) :
-    Option (PLift (TypedMap X.sharpen (X.onShapes σ guard).sharpen (X.shapeSubstitution σ))) :=
-  if accepted : guard.checkEntails (X.guard.subst σ) then
-    some ⟨by
-      rw [Probe.sharpen_onShapes]
-      apply TypedMap.onShapes valid
-      rw [Probe.sharpen_guard]
-      exact (Tope.checkEntails_eq_true_iff _ _).mp accepted⟩
-  else
-    none
+private theorem Probe.typedShapeMap (X : Probe S k n) (σ : ShapeTuple l k)
+    (guard : Tope l) (valid : Valid X.sharpen) (entails : guard.Entails (X.guard.subst σ)) :
+    TypedMap X.sharpen (X.onShapes σ guard).sharpen (X.shapeSubstitution σ) := by
+  rw [Probe.sharpen_onShapes]
+  apply TypedMap.onShapes valid
+  rwa [Probe.sharpen_guard]
 
 /-- Check the probe and the local guard premise for its actual shape pullback. -/
 def Probe.verifyShapeMap (X : Probe S k n) (σ : ShapeTuple l k) (guard : Tope l) :
     Option (PLift (TypedMap X.sharpen (X.onShapes σ guard).sharpen (X.shapeSubstitution σ))) := do
   let valid ← X.verify
-  X.verifyShapeMapWithValidity σ guard valid.down
+  if accepted : guard.checkEntails (X.guard.subst σ) then
+    pure ⟨X.typedShapeMap σ guard valid.down ((Tope.checkEntails_eq_true_iff _ _).mp accepted)⟩
+  else
+    none
 
-private theorem reindexProbe {X : Probe S k n} {s : Coordinate S k n}
-    {A : Display S k} (h : CheckedTyping X.sharpen s.sharpen (A.sharpen n))
-    {σ : ShapeTuple l k} {guard : Tope l}
-    (map : TypedMap X.sharpen (X.onShapes σ guard).sharpen (X.shapeSubstitution σ)) :
-    CheckedTyping (X.onShapes σ guard).sharpen (s.onShapes σ).sharpen ((A.onShapes σ).sharpen n) := by
-  rw [Display.sharpen_onShapes, Coordinate.sharpen_onShapes]
-  exact h.subst map
-
-private theorem evaluateProbe {X : Probe S k n} {s : Coordinate S k n}
-    {guard : Tope (k + arity)} {body : S.Symbol} {tuple : ShapeTuple k arity}
-    (h : CheckedTyping X.sharpen s.sharpen ((Display.relative arity guard body).sharpen n))
-    (admitted : X.guard.Entails (guard.subst tuple.insert)) :
-    CheckedTyping X.sharpen (Coordinate.eval arity guard body s tuple).sharpen
-      ((Display.atom body : Display S k).sharpen n) :=
-  ⟨h.valid, h.derives.evaluate h.valid (by simpa using admitted)⟩
-
-/-- Check each written D deduction and return the exact translated typing. -/
-def Proof.verify :
+/-- Every written reindexing and evaluation satisfies its own guard premise. -/
+def Proof.Admitted :
     {k n : Nat} → {X : Probe S k n} → {s : Coordinate S k n} → {A : Display S k} →
-    Proof X s A → Option (PLift (CheckedTyping X.sharpen s.sharpen (A.sharpen n)))
-  | _, _, _, _, _, .projection X A => do
-    let valid ← (X.snoc A).verify
-    pure ⟨X.lastTyping A valid.down⟩
-  | _, _, _, _, _, .reindex (X := X) proof σ guard => do
-    let computed ← proof.verify
-    let map ← X.verifyShapeMapWithValidity σ guard computed.down.valid
-    pure ⟨reindexProbe computed.down map.down⟩
-  | _, _, _, _, _, .evaluate (X := X) (guard := guard) entry tuple => do
-    let computed ← entry.verify
-    if accepted : X.guard.checkEntails (guard.subst tuple.insert) then
-      pure ⟨evaluateProbe computed.down ((Tope.checkEntails_eq_true_iff _ _).mp accepted)⟩
-    else
-      none
+    Proof X s A → Prop
+  | _, _, _, _, _, .projection _ _ => True
+  | _, _, _, _, _, .reindex (X := X) proof σ guard =>
+    proof.Admitted ∧ guard.Entails (X.guard.subst σ)
+  | _, _, _, _, _, .evaluate (X := X) (guard := guard) entry tuple =>
+    entry.Admitted ∧ X.guard.Entails (guard.subst tuple.insert)
+
+private def decideEntails (φ ψ : Tope k) : Decidable (φ.Entails ψ) :=
+  decidable_of_iff (φ.checkEntails ψ = true) (Tope.checkEntails_eq_true_iff φ ψ)
+
+instance Proof.decideAdmitted :
+    {k n : Nat} → {X : Probe S k n} → {s : Coordinate S k n} → {A : Display S k} →
+    (proof : Proof X s A) → Decidable proof.Admitted
+  | _, _, _, _, _, .projection _ _ => isTrue trivial
+  | _, _, _, _, _, .reindex (X := X) proof σ guard =>
+    @instDecidableAnd _ _ (decideAdmitted proof) (decideEntails guard (X.guard.subst σ))
+  | _, _, _, _, _, .evaluate (X := X) (guard := guard) entry tuple =>
+    @instDecidableAnd _ _ (decideAdmitted entry) (decideEntails X.guard (guard.subst tuple.insert))
+
+/-- Reindexing is eliminated by acting on the written labels, tuples and probes,
+while preserving the local admission proofs. -/
+private inductive LocalProof {S : Signature} :
+    {k n : Nat} → (X : Probe S k n) → Coordinate S k n → Display S k → Type where
+  | projection {k n : Nat} (X : Probe S k n) (A : Display S k) : LocalProof (X.snoc A) .last A
+  | evaluate {k n arity : Nat} {X : Probe S k n} {s : Coordinate S k n}
+      {guard : Tope (k + arity)} {body : S.Symbol}
+      (entry : LocalProof X s (.relative arity guard body)) (tuple : ShapeTuple k arity)
+      (admitted : X.guard.Entails (guard.subst tuple.insert)) :
+      LocalProof X (.eval arity guard body s tuple) (.atom body)
+
+private def LocalProof.onShapes (σ : ShapeTuple l k) (χ : Tope l) :
+    {n : Nat} → {X : Probe S k n} → {s : Coordinate S k n} → {A : Display S k} →
+    LocalProof X s A → χ.Entails (X.guard.subst σ) →
+    LocalProof (X.onShapes σ χ) (s.onShapes σ) (A.onShapes σ)
+  | _, _, _, _, .projection X A, _ => .projection (X.onShapes σ χ) (A.onShapes σ)
+  | _, _, _, _, .evaluate (guard := guard) entry tuple guardAdmitted, admitted =>
+    .evaluate (onShapes σ χ entry admitted) (σ.comp tuple) (by
+      change χ.Entails ((guard.subst (σ.extend _)).subst (σ.comp tuple).insert)
+      rw [← Tope.subst_comp, ← ShapeTuple.insert_square, Tope.subst_comp]
+      intro d chain holds
+      exact (guardAdmitted.subst σ) d chain (admitted d chain holds))
+
+private def Proof.localize :
+    {k n : Nat} → {X : Probe S k n} → {s : Coordinate S k n} → {A : Display S k} →
+    (proof : Proof X s A) → proof.Admitted → LocalProof X s A
+  | _, _, _, _, _, .projection X A, _ => .projection X A
+  | _, _, _, _, _, .reindex proof σ guard, admitted =>
+    LocalProof.onShapes σ guard (proof.localize admitted.1) admitted.2
+  | _, _, _, _, _, .evaluate entry tuple, admitted =>
+    .evaluate (entry.localize admitted.1) tuple admitted.2
+
+private def LocalProof.typingCertificate :
+    {n : Nat} → {X : Probe S k n} → {s : Coordinate S k n} → {A : Display S k} →
+    LocalProof X s A → Decorated [.typing X.sharpen s.sharpen (A.sharpen n)]
+  | _, _, _, _, .projection X A => X.lastCertificate A
+  | _, X, _, _, .evaluate (arity := arity) (guard := guard) (body := body) entry tuple admitted =>
+    have test : X.sharpen.guard.Entails (guard.subst tuple.insert) := by
+      rwa [Probe.sharpen_guard]
+    .cons .eval trivial
+      (prepend ((Display.relative arity guard body).formCertificate X X.validCertificate)
+        (prepend (typingCertificate entry)
+          (.cons .entails test .nil (X.atomCertificate body X.validCertificate)))) .nil
+
+private def Proof.certificate {X : Probe S k n} {s : Coordinate S k n} {A : Display S k}
+    (proof : Proof X s A) (admitted : proof.Admitted) :
+    Decorated [.valid X.sharpen, .typing X.sharpen s.sharpen (A.sharpen n)] :=
+  prepend X.validCertificate (proof.localize admitted).typingCertificate
+
+/-- Generate the C1 validity and typing roots for the exact sharpened deduction. -/
+def Proof.sharpenForest {X : Probe S k n} {s : Coordinate S k n} {A : Display S k}
+    (proof : Proof X s A) : Option (Forest [.valid X.sharpen, .typing X.sharpen s.sharpen (A.sharpen n)]) :=
+  if admitted : proof.Admitted then some (proof.certificate admitted).erase else none
+
+/-- Check the written D proof and replay its generated C1 forest. -/
+def Proof.verify {X : Probe S k n} {s : Coordinate S k n} {A : Display S k}
+    (proof : Proof X s A) : Option (PLift (CheckedTyping X.sharpen s.sharpen (A.sharpen n))) :=
+  proof.sharpenForest.bind Verify.verifyTyping
+
+/-- Every D proof satisfying its local guard premises generates a successful replay. -/
+theorem Proof.sharpen_complete {X : Probe S k n} {s : Coordinate S k n} {A : Display S k}
+    {proof : Proof X s A} (admitted : proof.Admitted) : proof.verify.isSome = true := by
+  simpa [Proof.verify, Proof.sharpenForest, admitted] using Verify.verifyTyping_complete
+    (proof.certificate admitted)
+
+/-- Successful replay characterizes admission of the written D deductions. -/
+theorem Proof.verify_iff_admitted {X : Probe S k n} {s : Coordinate S k n} {A : Display S k}
+    {proof : Proof X s A} : proof.verify.isSome = true ↔ proof.Admitted := by
+  refine ⟨?_, Proof.sharpen_complete⟩
+  intro accepted
+  by_cases admitted : proof.Admitted
+  · exact admitted
+  · simp [Proof.verify, Proof.sharpenForest, admitted] at accepted
 
 /-- A successful check yields the translated term at the exact translated display
 in a valid C1 context, and the negative parameters and positive conclusion of G §1. -/
@@ -369,5 +464,15 @@ theorem Proof.sharpen_sound {X : Probe S k n} {s : Coordinate S k n} {A : Displa
     {proof : Proof X s A} (accepted : proof.verify.isSome = true) :
     X.params.Negative ∧ Polarized .positive A ∧ CheckedTyping X.sharpen s.sharpen (A.sharpen n) :=
   ⟨X.params.negative, A.polarized .positive, (proof.verify.get accepted).down⟩
+
+/-- An accepted reindexing carries the typed map given by its written shape tuple,
+with the entire ordinary telescope retained. -/
+theorem Proof.reindex_map {X : Probe S k n} {s : Coordinate S k n} {A : Display S k}
+    (proof : Proof X s A) (σ : ShapeTuple l k) (guard : Tope l)
+    (accepted : (proof.reindex σ guard).verify.isSome = true) :
+    TypedMap X.sharpen (X.onShapes σ guard).sharpen (X.shapeSubstitution σ) := by
+  have admitted := Proof.verify_iff_admitted.mp accepted
+  have source := Proof.sharpen_sound (Proof.sharpen_complete admitted.1)
+  exact X.typedShapeMap σ guard source.2.2.valid admitted.2
 
 end RzkCore.DiagramCalculus
