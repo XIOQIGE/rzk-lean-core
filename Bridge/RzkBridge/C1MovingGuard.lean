@@ -6,8 +6,9 @@ import LeanFormalizations.CompleteSegalSpaces.OrdinalGroupoidHorns
 # The C1 relative union test over a shared parameter
 
 Phase III, split-guards §3 (specification `8c97f8ab716bc372`, reading edition
-`d63a8dfb6a436b5d542b22ddfd3334722b48b9c6`). The horizontal index is terminal
-and the trivial monos are the columnwise Kan anodyne extensions of `C1Guard`.
+`d63a8dfb6a436b5d542b22ddfd3334722b48b9c6`). Here the external index I is
+terminal. In directed mode the horizontal simplex degree still varies. The
+trivial monos are the columnwise Kan anodyne extensions of `C1Guard`.
 -/
 
 open CategoryTheory Limits Opposite MonoidalCategory MorphismProperty
