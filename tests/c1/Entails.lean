@@ -81,3 +81,34 @@ example : (endpoints.subst joinCoords).checkEntails (lower.subst joinCoords) = f
 example : endpoints.subst ((ShapeTuple.diagonal 2).comp joinCoords) =
       (endpoints.subst joinCoords).subst (ShapeTuple.diagonal 2) :=
   endpoints.subst_comp (ShapeTuple.diagonal 2) joinCoords
+
+-- The two-face guard from the #705 regression list, in C1 shape coordinates.
+-- C1 uses directed chains. Its comparison by cases cannot be reused as
+-- a totality rule for the separate auxiliary lattice sort.
+private def t : IntervalExpr 2 := .coord 0
+private def s : IntervalExpr 2 := .coord 1
+private def rightFace : Tope 2 := .le .one t
+private def bottomFace : Tope 2 := .le s .zero
+private def horn : Tope 2 := .or rightFace bottomFace
+private def bound : Tope 2 := .le s t
+private def opposite : Tope 2 := .or (.le t .zero) (.le .one s)
+
+example : rightFace.checkEntails bound = true := by decide
+example : bottomFace.checkEntails bound = true := by decide
+example : horn.checkEntails bound = true := by decide
+example : (Tope.top : Tope 2).checkEntails bound = false := by decide
+example : opposite.checkEntails bound = false := by decide
+
+-- At (t,s) = (0,1) reversing the guard admits a countervaluation.
+private def badCorner : Chain 2 0 := .constant (fun i => decide (i.val = 1)) 0
+example : opposite.eval badCorner = true ∧ bound.eval badCorner = false ∧
+    horn.eval badCorner = false := by decide
+
+example (σ : ShapeTuple k 2) : (horn.subst σ).Entails (bound.subst σ) :=
+  (Tope.checkEntails_eq_true_iff horn bound).mp (by decide) |>.subst σ
+
+-- Identification makes the bound tautological but leaves a genuine guard.
+example : (Tope.top : Tope 1).checkEntails (bound.subst (ShapeTuple.diagonal 2)) = true := by
+  decide
+example : (Tope.top : Tope 1).checkEntails (horn.subst (ShapeTuple.diagonal 2)) = false := by
+  decide
