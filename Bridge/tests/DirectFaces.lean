@@ -1,3 +1,4 @@
+import RzkBridge.DirectBinder
 import RzkBridge.DirectNested
 import RzkBridge.DirectFaces
 
@@ -49,7 +50,8 @@ private theorem wrongSlot {G : Tel μ}
       Horizontal.select (Shapes.atlas μ) (Γ.withFace face) c.F left right = some C ∧
       (Restricted.build (L := L) K hμ hints cuts Shapes.base Γ G A face b).isSome = true ∧
       Restricted.build (L := L) K hμ hints cuts Shapes.base Γ G A face bad = none ∧
-      Nested.resolve (L := L) K hμ hints Γ G A face bad = none := by
+      Nested.resolve (L := L) K hμ hints Γ G A face bad = none ∧
+      Binder.program (L := L) K hμ hints (Γ.withTerm (.restrict A face bad)) = none := by
   obtain ⟨_, c, X, _, _, hit, ty, _, good, f, _⟩ := (rule K hμ).compute e
   obtain ⟨p, s, _⟩ := c.target
   obtain ⟨C, sel, _⟩ := Shapes.selects (G := c.F) (γ := Γ.withFace face)
@@ -85,8 +87,12 @@ private theorem wrongSlot {G : Tel μ}
     | some d =>
       rw [Option.bind_some, LocalBranches.read, miss]
       rfl
-  simp only [Nested.resolve, old, hit, Option.bind_some, ty, f, ite_true, s, badRead, Option.map_none]
-  rfl
+  refine ⟨?_, ?_⟩
+  · simp only [Nested.resolve, old, hit, Option.bind_some, ty, f, ite_true, s, badRead, Option.map_none]
+    rfl
+  · change Binder.add (L := L) K hμ hints Γ A face bad = none
+    unfold Binder.add
+    simp only [e, Option.bind_some, hit, ty, s, badRead, Option.map_none]
 
 #print axioms wrongSlot
 
@@ -255,6 +261,28 @@ private theorem duplicateImage {G : Tel μ} {Z : RealizedTable μ μ G.1}
 
 private def atZero : CubeSubst [] Γ.cubes := CubeSubst.single (Ξ := []) .zero
 
+open RzkBridge.IntervalCoercion
+
+private def originalBinder : Prop :=
+    let J := Binder.model (L := L) K hμ hints
+    (Derivable L (.hasType Γz cz Az) ∧ J.Valid (.hasType Γz cz Az)) ∧
+    (Derivable L (.convTerm (Γz.withFace face) cz bz Az) ∧
+      J.Valid (.convTerm (Γz.withFace face) cz bz Az)) ∧
+    J.Valid (.hasType Γz z Tz) ∧ J.Valid (.subType Γz Tz Az (.lam Tz (.var 0)))
+
+private theorem oldMiss :
+    ¬ (Nested.model (L := L) K hμ hints).Valid (.hasType Γz cz Az) := by
+  rintro ⟨G, h, _⟩
+  have miss : (Nested.model (L := L) K hμ hints).interpCtx Γz = none := by
+    change (telescope (L := L) K hμ (Shapes.base Γ.cubes Γ.topes) Γ.types).bind
+      (fun G => (evaluate (L := L) K hμ Γ.types G T).map (push G)) = none
+    cases telescope (L := L) K hμ (Shapes.base Γ.cubes Γ.topes) Γ.types <;> rfl
+  have e := h.1
+  rw [miss] at e
+  cases e
+
+#print axioms oldMiss
+
 private theorem moved :
     let J := Nested.model (L := L) K hμ hints
     let R := Expr.restrict V face nested
@@ -269,7 +297,7 @@ private theorem moved :
     let Y := Expr.restrict V (face.subst atZero) (nested.substCube atZero)
     let j₀ := Judgment.isType γ Y .zero
     let k₀ := Judgment.subType γ Y V (.lam Y (.var 0))
-    (Derivable L j₀ ∧ J.Valid j₀) ∧ (Derivable L k₀ ∧ J.Valid k₀) := by
+    (Derivable L j₀ ∧ J.Valid j₀) ∧ (Derivable L k₀ ∧ J.Valid k₀) ∧ originalBinder K hμ := by
   obtain ⟨G, e, _, s, vars⟩ := (tel K).compute (hμ := hμ) (Shapes.base Γ.cubes Γ.topes)
   obtain ⟨_, Z, a, _⟩ := (formA K).compute (hμ := hμ) s
   have f : Formation.telescope (L := L) K hμ (Shapes.base Γ.cubes Γ.topes) Δ = some (push G Z) := by
@@ -316,7 +344,9 @@ private theorem moved :
     ((LocalBranches.assign_iff (G := G) (F := push G Z) (τ := Z.display.proj)).mpr
       ⟨by change _ = (Z.display.proj ≫ LocalBranches.projection G.2) ≫ 𝟙 _
           exact (Category.comp_id _).symm, duplicateImage q⟩)
-  exact ⟨h.1.2.2, h.2.1.2.2, ⟨G, Z, h.2.2⟩, u.1.2.2, u.2.1.2.2⟩
+  have n := Binder.sound hints (tel K) e (formA K) a hit pts src rfl
+  exact ⟨h.1.2.2, h.2.1.2.2, ⟨G, Z, h.2.2⟩, u.1.2.2, u.2.1.2.2,
+    ⟨czd, n.2.2.1.2⟩, ⟨czbd, n.2.2.2.1.2⟩, n.1, n.2.1⟩
 
 #print axioms moved
 end
