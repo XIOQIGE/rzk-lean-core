@@ -335,6 +335,26 @@ theorem CompiledBlock.valid_of_replay (compiled : CompiledBlock k n)
     (accepted : compiled.forest.replay.isSome = true) : Valid compiled.block :=
   ((compiled.forest.replay.get (by simpa using accepted)).down).1
 
+/-- Compare a compiled probe with an explicitly written C1 block. Success
+identifies every declaration in its own prefix, including all annotations. -/
+def CompiledBlock.matches (compiled : CompiledBlock k n) (expected : Block k n) :
+    Option (PLift (compiled.block = expected)) := do
+  if guard : compiled.block.guard = expected.guard then
+    let ⟨entries⟩ ← compare compiled.block.telescope expected.telescope
+    pure ⟨by
+      have blocks : ∀ (Γ Δ : Block k n), Γ.guard = Δ.guard → Γ.telescope = Δ.telescope → Γ = Δ :=
+        fun ⟨_, _⟩ ⟨_, _⟩ h₁ h₂ => by cases h₁; cases h₂; rfl
+      exact blocks _ _ guard entries⟩
+  else none
+where
+  compare : {m : Nat} → (ts us : C1.Telescope IntervalExpr Tope (root k 0) m) →
+      Option (PLift (ts = us))
+    | _, .nil, .nil => some ⟨rfl⟩
+    | _, .snoc prior A, .snoc earlier B => do
+      let ⟨equal⟩ ← compare prior earlier
+      let ⟨type⟩ ← matchType A B
+      pure ⟨by cases equal; cases type; rfl⟩
+
 /-- The forest checks the ambient probe and the decoding of the exact sharpened code. -/
 structure PullCertificate (Γ : Block k (symbols + n)) (pull : Pull symbols k n) where
   code : Term k (symbols + n)

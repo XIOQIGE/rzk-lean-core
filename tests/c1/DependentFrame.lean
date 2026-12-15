@@ -112,11 +112,32 @@ private theorem typedCollapse (source : Valid expectedBefore) (target : Valid ex
   exact ⟨source, target, ⟨by intro _ chain truth; exact truth,
     fun i => (images i).formation, images⟩⟩
 
-private theorem verifiedCollapse (source : PullCertificate expectedBefore binary)
-    (accepted : source.verify.isSome = true) (target : Valid expectedAfter) :
-    CheckedForm expectedAfter ((Ty.el 0 source.code).subst (collapsed.sharpen 2)) :=
-  (source.reindex_sound accepted collapsed collapseFrame
-    (typedCollapse (source.verify_sound accepted).2.valid target)).2
+-- Compare the actual compiler outputs with the written contexts before
+-- transporting the replayed source certificate along the typed list.
+private def sourceProbe : CompiledBlock 1 4 := before.get (by decide +kernel)
+private def targetProbe : CompiledBlock 0 3 := after.get (by decide +kernel)
+
+private theorem source_same : sourceProbe.block = expectedBefore :=
+  ((sourceProbe.matches expectedBefore).get (by decide +kernel)).down
+private theorem target_same : targetProbe.block = expectedAfter :=
+  ((targetProbe.matches expectedAfter).get (by decide +kernel)).down
+
+private def sourcePull : PullCertificate sourceProbe.block binary :=
+  (binary.certificate sourceProbe).get (by decide +kernel)
+
+private theorem transported : CheckedForm targetProbe.block
+    ((Ty.el 0 sourcePull.code).subst (collapsed.sharpen 2)) := by
+  have sourceTyped : Valid sourceProbe.block := (sourcePull.verify_sound (by decide +kernel)).2.valid
+  have targetTyped : Valid targetProbe.block := targetProbe.valid_of_replay (by decide +kernel)
+  have fixed : collapsed.PreservesFrame sourceProbe.block targetProbe.block := by
+    rw [source_same, target_same]
+    exact collapseFrame
+  have map : TypedMap sourceProbe.block targetProbe.block (collapsed.sharpen 2) := by
+    rw [source_same, target_same]
+    rw [source_same] at sourceTyped
+    rw [target_same] at targetTyped
+    exact typedCollapse sourceTyped targetTyped
+  exact (sourcePull.reindex_sound (by decide +kernel) collapsed fixed map).2
 
 -- A nullary code remains a variable; this is the same syntax as #1675.
 private def nullarySignature : Signature 1 := .snoc .nil .nil
@@ -149,5 +170,7 @@ example : TypedMap
 #print axioms PullCertificate.verify_sound
 #print axioms Pull.sharpen_reindex
 #print axioms PullCertificate.reindex_sound
+#print axioms CompiledBlock.matches
+#print axioms transported
 
 end RzkCore.DiagramCalculus.DependentFrame.Tests
