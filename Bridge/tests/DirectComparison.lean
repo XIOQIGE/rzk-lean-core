@@ -449,6 +449,7 @@ example (atlas : Atlas μ) (c : Horizontal.Cover (concrete K).1)
   change evaluateOr (L := L) K hμ labelsAt atlas Γ (concrete K) X .top x .bot y = some s at den
   simp [evaluateOr, miss] at den
 
+
 -- Evaluate both endpoints of η on the same changed telescope.
 example {D : BisimplicialSet.{0}} (g : D ⟶ HorizontalEnds.H) :
     ∃ (G F : Tel μ) (σ : F.1 ⟶ G.1) (v : Entry μ G.1),
@@ -954,6 +955,7 @@ example {B : Tel μ} {Z : RealizedTable μ μ B.1} {p : Points bothEnds B.1}
 example : LocalBranches.Compatible (I₀) (G₀) (p₀) (X₀) b := by
   exact .inr (installedAgreement K F large)
 
+
 -- The fresh cube coordinate is fixed at zero. Endpoint guards must read
 -- the old coordinate at index one, which still sees both colors.
 private abbrev shift := CubeSubst.weaken .interval bothEnds.cubes
@@ -988,24 +990,56 @@ private theorem shiftRows {B : Tel μ} (f : B.1 ⟶ HorizontalEnds.Bit) :
   funext i
   cases i <;> rfl
 
+-- The image itself mentions the old coordinate, on both branches.
+private def faceCopy := Expr.recOr left x right x
+private def faceExpand : TermSubst := fun i => if i = 1 then faceCopy else .var i
+
+private theorem typedFace : CheckedTermSubst L bothEnds bothEnds.types faceExpand where
+  target := typedExpand.target
+  scopeProof := by
+    intro i h
+    change i < 3 at h
+    match i with
+    | 0 | 1 | 2 => rfl
+    | n + 3 => omega
+  imageTyping := by
+    intro i T h
+    have v := first.assumeFace (φ := face) rfl
+    have w := v.assumeFace (φ := left) rfl
+    match i with
+    | 0 =>
+      cases h
+      exact second.assumeFace (φ := face) rfl
+    | 1 =>
+      cases h
+      exact .recOr (form.assumeFace (φ := face) rfl) w (v.assumeFace (φ := right) rfl)
+        (.termRefl (w.assumeFace (φ := right) rfl)) (.assume (.head _))
+    | 2 =>
+      cases h
+      exact .var (A := U) (i := 2) v.checkedContext rfl
+    | n + 3 => cases h
+
 private theorem shiftSends {B : Tel μ} {Z : RealizedTable μ μ B.1}
-    (p : Points shifted B.1) :
-    LocalBranches.Sends B B Z p (expand.reindexCube shift) (𝟙 B.1) := by
-  have all : Names (p.pull (𝟙 B.1)) .top (𝟙 B.1) := by
-    intro m n t
-    exact ⟨fun _ => trivial, fun _ => ⟨⟨t, rfl⟩⟩⟩
-  have c : Geometry p (𝟙 B.1) .top .top (total B.1) := ⟨all, all⟩
-  have base := LocalBranches.sends_rename (q := p) (T := Z) (Renames.refl B)
+    (q : B.1 ⟶ HorizontalEnds.Bit) :
+    LocalBranches.Sends B B Z (shiftEnds.pull q) (faceExpand.reindexCube shift) (𝟙 B.1) := by
+  have g : Geometry (endPoints.pull q) (𝟙 B.1) left right (endpoints.pullbackCover q) :=
+    ⟨namesLeft.pull (endpoints.comparison q).leftExact,
+      namesRight.pull (endpoints.comparison q).rightExact⟩
+  have base := LocalBranches.sends_rename (q := endPoints.pull q) (T := Z) (Renames.refl B)
   intro i v e
   by_cases h : i = 1
   · subst i
-    exact LocalBranches.repeat_read c (base e)
-  · rw [TermSubst.reindexCube, expand, ite_eq_right h]
-    exact base e
+    have r := (shiftRows (B := B) q).read_eq (T := Z.reindex (𝟙 B.1)) (e := faceCopy)
+      (n := 3) rfl (𝟙 B.1)
+    exact r.trans (LocalBranches.repeat_read g (base e))
+  · rw [TermSubst.reindexCube, faceExpand, ite_eq_right h]
+    exact LocalBranches.sends_rename (q := shiftEnds.pull q) (T := Z) (Renames.refl B) e
 
-private abbrev termFirst := (outer.substTerm bothEnds.cubes expand).substCube shift
+example : faceExpand.reindexCube shift 1 ≠ faceExpand 1 := by decide
+
+private abbrev termFirst := (outer.substTerm bothEnds.cubes faceExpand).substCube shift
 private abbrev cubeFirst :=
-  (outer.substCube shift).substTerm shifted.cubes (expand.reindexCube shift)
+  (outer.substCube shift).substTerm shifted.cubes (faceExpand.reindexCube shift)
 
 example :
     Derivable L (.hasType shifted termFirst A) ∧ Derivable L (.hasType shifted cubeFirst A) ∧
@@ -1016,10 +1050,10 @@ example :
       LocalBranches.read (G₀) ((X₀).reindex (𝟙 (G₀).1)) (shiftEnds.pull F.toBase)
         (𝟙 (G₀).1) cubeFirst = some ((ordinalComprehension μ).reindex (𝟙 (G₀).1) v) :=
   (concrete K F).mixed (θ := shift) (q := shiftEnds.pull F.toBase) (τ := 𝟙 (G₀).1)
-    typedExpand F.depth rfl (shiftRows (B := G₀) F.toBase)
-    (shiftSends (B := G₀) (Z := X₀) (shiftEnds.pull F.toBase))
+    typedFace F.depth rfl (shiftRows (B := G₀) F.toBase)
+    (shiftSends (B := G₀) (Z := X₀) F.toBase)
 
-example : termFirst ≠ outer.substTerm bothEnds.cubes expand := by decide
+example : termFirst ≠ outer.substTerm bothEnds.cubes faceExpand := by decide
 
 -- Retaining guard index zero now inspects the *new* coordinate.
 -- It spuriously permits the left-only subterm on the whole test.
@@ -1111,8 +1145,8 @@ private theorem atKeys {B : Tel μ} {Z : RealizedTable μ μ B.1}
     rw [RealizedTable.reindex_id]
     exact .inl ((t.term (H := H) Z termFirst).trans n)
   have r := d.mixed_valid (θ := shift) (τ := 𝟙 B.1) (q := shiftEnds.pull q)
-    (I := interpret L H Q) (atlas := atlas) typedExpand rfl (shiftRows (B := B) q)
-    (shiftSends (B := B) (Z := Z) (shiftEnds.pull q)) rfl (s.ready (H := H))
+    (I := interpret L H Q) (atlas := atlas) typedFace rfl (shiftRows (B := B) q)
+    (shiftSends (B := B) (Z := Z) q) rfl (s.ready (H := H))
     ((s.type (H := H) A).trans a) p (.inl ((s.term (H := H) Z outer).trans m))
     (t.ready (H := H)) ty p' fit
   exact ⟨r.1, r.2.1, r.2.2.1⟩

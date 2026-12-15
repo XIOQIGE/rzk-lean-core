@@ -1025,8 +1025,8 @@ theorem Rule.mixed {L : UniverseLimits} {e A : Expr} {Δ : TyCtx} {Ξ : CubeCtx}
   rw [← depth] at scope sc
   exact ⟨raw.1, raw.2, v, f, mixed_section rows r scope sc f⟩
 
-/-- Simultaneously interpret the source and both orders in the same model.
-Compatibility is tested at the two keys actually used by the model. -/
+/-- Conditional validity in one interpretation at the source and the common
+final key. Both orders require the same target chart and prior-read compatibility. -/
 theorem Rule.mixed_valid {L : UniverseLimits} {e A : Expr} {Δ : TyCtx} {Ξ : CubeCtx}
     {θ : CubeSubst Ξ γ.cubes} {q : Points ((γ.retype Δ).substCube θ) F.1}
     {I : PartialInterpretation (ordinary μ) L} {atlas : Atlas μ}
