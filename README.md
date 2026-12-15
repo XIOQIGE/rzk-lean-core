@@ -36,7 +36,8 @@ Use `--project` for an [ordered pair](#check-an-ordered-project),
 [dependent product codes](#return-a-dependent-product-code) and
 [dependent sum codes](#check-dependent-sum-codes).
 Use `--paths-project` to [instantiate a named path dependency](#instantiate-a-named-path-dependency).
-The default instance has level value 0 and height 2. Supply both natural
+Use `--c1-project MANIFEST` for a [C1v1 project](#check-a-c1v1-project).
+The default legacy instance has level value 0 and height 2. Supply both natural
 numbers in the order shown to change them. Prefix a filename starting with
 a dash with `./`. Exit 0 prints the checked name and instance. A source
 failure gives exit 1 and a zero-based byte offset on stderr. Usage and
@@ -44,8 +45,8 @@ file I/O failures give exit 2.
 
 The [driver](CheckMain.lean) reads the whole file as bytes and reports
 success only on the `.ok` branch of `RzkSource.checkFile`,
-`RzkSource.Project.check`, `RzkSource.Functions.checkProfile` or
-`RzkSource.Functions.PathProject.check` as appropriate. UTF-8 validation
+`RzkSource.Project.check`, `RzkSource.Functions.checkProfile`,
+`RzkSource.Functions.PathProject.check` or `RzkSource.C1.process` as appropriate. UTF-8 validation
 is inside the checker. The CLI relies on the filesystem, Lean compiler,
 runtime and OS to deliver the file, execute the definitions and report
 the result faithfully. It does not need another Rzk installation, Stack,
@@ -55,6 +56,42 @@ Run [`bash tests/source/Install.sh`](tests/source/Install.sh) from the
 repository root to test the committed HEAD. It builds in a fresh local
 clone and runs the installed binary in a separate client directory with
 an empty home and only the installation directory on PATH.
+
+## Check a C1v1 project
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check --c1-project tests/source/c1/example.rzkp
+```
+
+The [manifest](tests/source/c1/example.rzkp) lists one or more plain
+`.rzk` files and a final literate `.rzk.md` client. Use different simple
+module names. Every module starts with `C1v1`. Each definition file imports
+all earlier modules in manifest order and defines one fresh name. The
+driver resolves paths relative to the manifest. This mode takes no level
+or height flags.
+
+The [first module](tests/source/c1/Section.rzk) declares the directed
+signature `D P w`, one shape `i` and a section parameter
+`s [j le i] : P (w j)`. These are explicit assumptions. The section is
+plain and has no prescribed patches. In [Value](tests/source/c1/Value.rzk)
+the argument of `s [i]` satisfies the domain constraint. The
+[client](tests/source/c1/Client.rzk.md) uses that checked definition at
+`P (w join i zero)`. The conversion uses the earlier typing tree as its
+first premise. An index is `zero`, `one`, the declared shape name, or
+`join` or `meet` followed by two such atoms. Definitions can apply the
+section once or refer to a previous definition.
+
+[The source proof](RzkSource/C1.lean) starts with the actual manifest and
+ordered file bytes. It retains the full text revision including inactive
+prose, the selected tokens, declaration keys, signature and verification
+forests. `process_sound` proves the client's checked typing.
+`process_imported` identifies the earlier entry and its proof occurrences
+under the conversion. The reported reserve is computed from the written
+forest. It supplies a syntactic bound only. General elaboration and
+interpretation in a concrete model remain open. File-level diagnostics
+point to the start of the command stream. Lexer offsets refer to the
+original bytes.
 
 ## Check an ordered project
 
