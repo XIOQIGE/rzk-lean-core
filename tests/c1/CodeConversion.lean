@@ -181,6 +181,16 @@ example : recordedBlocks =
      ⟨2, 1, some (((ctx 1).domain 1 .top).restrict (.le (.coord (Fin.last 1)) .zero))⟩,
      ⟨1, 1, some (ctx 1)⟩] := rfl
 
+-- Inspect retains even a rejected request's written fiber level. A patch
+-- position is a list index and leaves the universe reserve unchanged.
+private def overstated := first 0 77
+
+#guard (verifyForcedCode overstated).isNone
+#guard (Footprint.inspect overstated).targetLevel == 77
+#guard (Footprint.inspect overstated).proofLevel == 77
+#guard (Footprint.inspect overstated).reserve == 78
+#guard (Footprint.inspect (first 77 1)).reserve == (Footprint.inspect (first 0 1)).reserve
+
 -- No reading on an empty guard, even though both endpoint tests then pass.
 private def dead := (ctx 2).restrict .bot
 private def deadApp : Application dead 1 :=

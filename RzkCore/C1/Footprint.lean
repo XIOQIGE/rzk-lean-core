@@ -511,9 +511,11 @@ private def goalFields : Goal → List ScopedFields
   | .forced Γ E t _ _ result A =>
     [inBlock Γ (termFields t 0 ++ᶠ inspectLabel E rootNames [1] ++ᶠ
       termFields result.term 2 ++ᶠ typeFields A.type 3)]
-  | .forcedCode (k := k) (n := n) Γ E t _ _ _ result =>
-    [inBlock Γ (termFields t 0 ++ᶠ inspectLabel E rootNames [1] ++ᶠ
-      termFields result 2 ++ᶠ typeFields ((.universe 0) : TypeAt k n 1) 3)]
+  | .forcedCode (k := k) (n := n) Γ E t _ _ fiberLevel result =>
+    -- Inspection precedes replay. Keep the requested level as well as the
+    -- actual universe of the code, even if the level check will fail.
+    [inBlock Γ (withLevel fiberLevel (termFields t 0 ++ᶠ inspectLabel E rootNames [1] ++ᶠ
+      termFields result 2 ++ᶠ typeFields ((.universe 0) : TypeAt k n 1) 3))]
 
 /-- The forced premises for ordered selection and literal agreement have no
 context indices. At their introducing rule, record the selected patch in the
