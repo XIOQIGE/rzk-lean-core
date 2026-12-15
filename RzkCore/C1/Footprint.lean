@@ -511,6 +511,9 @@ private def goalFields : Goal → List ScopedFields
   | .forced Γ E t _ _ result A =>
     [inBlock Γ (termFields t 0 ++ᶠ inspectLabel E rootNames [1] ++ᶠ
       termFields result.term 2 ++ᶠ typeFields A.type 3)]
+  | .forcedCode (k := k) (n := n) Γ E t _ _ _ result =>
+    [inBlock Γ (termFields t 0 ++ᶠ inspectLabel E rootNames [1] ++ᶠ
+      termFields result 2 ++ᶠ typeFields ((.universe 0) : TypeAt k n 1) 3)]
 
 /-- The forced premises for ordered selection and literal agreement have no
 context indices. At their introducing rule, record the selected patch in the
@@ -519,6 +522,9 @@ private def premiseScopes : Rule premises goal → List ScopedFields
   | .force (Γ := Γ) (ψ := ψ) (tuple := tuple) (face := face) (value := value) (fiber := fiber) _ =>
     [inBlock ((Γ.domain _ ψ).restrict face) (termFields value 0),
       inBlock Γ (termFields (instanceTerm value tuple) 0 ++ᶠ typeFields (instanceType fiber tuple) 1)]
+  | .forceCode (Γ := Γ) (ψ := ψ) (tuple := tuple) (face := face) (value := value) _ =>
+    [inBlock ((Γ.domain _ ψ).restrict face) (termFields value 0),
+      inBlock Γ (termFields (instanceTerm value tuple) 0)]
   | _ => []
 
 /-- The exact scope presentations for this occurrence. Their positions in the
