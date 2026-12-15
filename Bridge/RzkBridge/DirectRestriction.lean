@@ -283,7 +283,7 @@ theorem Cut.value_pack (face : IsPullback k j c.i σ) :
   pack _ rfl
 
 variable {F : Tel μ} {δ : Context} {atlas' : Horizontal.Atlas μ}
-    {d : Cut atlas' δ F φ} {τ : F.1 ⟶ G.1} {f : d.F.1 ⟶ c.F.1}
+    {d : Cut atlas' δ F ψ} {τ : F.1 ⟶ G.1} {f : d.F.1 ⟶ c.F.1}
 
 def Output.reindex (o : Output G) (τ : F.1 ⟶ G.1) : Output F :=
   ⟨o.restricted.reindex τ, o.ambient.reindex τ, o.forget.reindex τ⟩
