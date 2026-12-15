@@ -1,0 +1,4 @@
+C1v1
+signature D P w
+shape i
+section s [j le i] : P (w j)
