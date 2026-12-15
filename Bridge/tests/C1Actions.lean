@@ -5,6 +5,19 @@ open CategoryTheory CategoryTheory.Limits Opposite
 open scoped CategoryTheory.Prod Simplicial SSet.modelCategoryQuillen
 open RzkBridge.C1Actions
 
+-- Test instance search at both the abstract mode and the reduced indices.
+universe u
+
+example (m : Mode) : (displays.{u} m).IsStableUnderBaseChange := inferInstance
+
+example {X Y : Context.{u} .flat} (A : Table X) (f : Y ⟶ X)
+    (h : displays .flat A.proj) : displays .flat (A.reindex f).proj :=
+  MorphismProperty.of_isPullback (A.lift_isPullback f) h
+
+example {X Y : Context.{u} .directed} (A : Table X) (f : Y ⟶ X)
+    (h : displays .directed A.proj) : displays .directed (A.reindex f).proj :=
+  MorphismProperty.of_isPullback (A.lift_isPullback f) h
+
 private def d0 : op ⦋1⦌ ⟶ op ⦋0⦌ := (SimplexCategory.δ 0).op
 private def d1 : op ⦋1⦌ ⟶ op ⦋0⦌ := (SimplexCategory.δ 1).op
 

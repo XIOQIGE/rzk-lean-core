@@ -59,7 +59,7 @@ def displays : (m : Mode) → MorphismProperty (Context.{u} m)
   | .directed => fun {_ _} f =>
     LeanFormalizations.CompleteSegalSpaces.IsReedyFibration (directedContexts.inverse.map f)
 
-instance (m : Mode) : (displays.{u} m).IsStableUnderBaseChange := by
+instance displaysBaseChange (m : Mode) : (displays.{u} m).IsStableUnderBaseChange := by
   cases m with
   | flat => exact inferInstanceAs SSet.modelCategoryQuillen.J.rlp.IsStableUnderBaseChange
   | directed =>
@@ -67,6 +67,14 @@ instance (m : Mode) : (displays.{u} m).IsStableUnderBaseChange := by
     intro _ _ _ _ _ _ _ _ sq hg
     exact LeanFormalizations.CompleteSegalSpaces.isReedyFibration_of_isPullback
       (sq.map directedContexts.inverse) hg
+
+-- At concrete modes the index category reduces before instance search.
+-- Register the two specializations at their reduced types as well.
+instance flatDisplaysBaseChange : (displays.{u} .flat).IsStableUnderBaseChange :=
+  displaysBaseChange .flat
+
+instance directedDisplaysBaseChange : (displays.{u} .directed).IsStableUnderBaseChange :=
+  displaysBaseChange .directed
 
 inductive Letter : Mode → Mode → Type where
   | C : Letter .flat .directed
