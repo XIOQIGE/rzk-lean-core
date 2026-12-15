@@ -64,12 +64,13 @@ lake --wfail build rzk-check
 .lake/build/bin/rzk-check --c1-project tests/source/c1/example.rzkp
 ```
 
-The [manifest](tests/source/c1/example.rzkp) lists one or more plain
-`.rzk` files and a final literate `.rzk.md` client. Use different simple
-module names. Every module starts with `C1v1`. Each definition file imports
-all earlier modules in manifest order and defines one fresh name. The
-driver resolves paths relative to the manifest. This mode takes no level
-or height flags.
+The [manifest](tests/source/c1/example.rzkp) lists at least two files, one
+per line. Every position accepts either a plain `.rzk` or a literate
+`.rzk.md` file. Use distinct simple module names, even across extensions.
+Every module starts with `C1v1` in its active source. Each definition file
+imports all earlier modules in manifest order and defines one fresh name.
+The driver resolves paths relative to the manifest. This mode takes no
+level or height flags.
 
 The [first module](tests/source/c1/Section.rzk) declares the directed
 signature `D P w`, one shape `i` and a section parameter

@@ -60,45 +60,56 @@ private theorem trimFinalLine_sound {lines paths : List String}
     exact Or.inr (by simp [eq])
   · exact Or.inl eq
 
+private def isLiterate (path : String) : Bool := path.endsWith ".rzk.md"
+
+private def suffix (path : String) : String :=
+  if isLiterate path then ".rzk.md" else ".rzk"
+
 private def parseManifest (text : String) : Except Diagnostic (List String) := do
   let lines := trimFinalLine (manifestLines text)
-  let some clientPath := lines.getLast? | throw ⟨0, "expected a final .rzk.md client"⟩
-  let plain := lines.dropLast
-  if plain.isEmpty then throw ⟨0, "expected at least one .rzk module before the client"⟩
-  let modules ← plain.mapM (fun path => moduleName path ".rzk" 0)
-  let client ← moduleName clientPath ".rzk.md" 0
-  unless (client :: modules).Nodup do throw ⟨0, "duplicate module name"⟩
+  if lines.length < 2 then throw ⟨0, "expected a signature module and at least one definition"⟩
+  let names ← lines.mapM (fun path => moduleName path (suffix path) 0)
+  unless names.Nodup do throw ⟨0, "duplicate module name"⟩
   return lines
 
 /-- The original basenames in manifest order, including their suffixes. -/
 def manifest (bytes : ByteArray) : Except Diagnostic (List String) := do
   parseManifest (← decode bytes "manifest")
 
-/-- The manifest contains a nonempty sequence of distinct plain modules and
-one final literate client, with LF or CRLF and at most one final newline. -/
+/-- Each path is a simple module name with an allowed extension, in order. -/
+inductive ManifestModules : List String → List String → Prop where
+  | nil : ManifestModules [] []
+  | cons {path name : String} {paths names : List String}
+      (valid : identifier name = true)
+      (spelling : path = name ++ ".rzk" ∨ path = name ++ ".rzk.md")
+      (rest : ManifestModules paths names) : ManifestModules (path :: paths) (name :: names)
+
+/-- The manifest has at least two distinct module names, with either extension
+at any position, using LF or CRLF and at most one final newline. -/
 structure ManifestSource (input : ByteArray) (paths : List String) : Prop where
   spelling : ∃ text : String, text.toUTF8 = input ∧
     ((text.replace "\r\n" "\n").splitOn "\n" = paths ∨
       (text.replace "\r\n" "\n").splitOn "\n" = paths ++ [""])
-  modules : ∃ plain : List String, ∃ client : String,
-    plain ≠ [] ∧ (∀ name ∈ client :: plain, identifier name = true) ∧
-    (client :: plain).Nodup ∧ paths = plain.map (· ++ ".rzk") ++ [client ++ ".rzk.md"]
+  modules : 2 ≤ paths.length ∧ ∃ names, names.Nodup ∧ ManifestModules paths names
 
-private theorem plainModules_sound {paths names : List String}
-    (ok : paths.mapM (fun path => moduleName path ".rzk" 0) = .ok names) :
-    (∀ name ∈ names, identifier name = true) ∧ paths = names.map (· ++ ".rzk") := by
+private theorem manifestModules_sound {paths names : List String}
+    (ok : paths.mapM (fun path => moduleName path (suffix path) 0) = .ok names) :
+    ManifestModules paths names := by
   induction paths generalizing names with
   | nil =>
     cases ok
-    simp
+    exact .nil
   | cons path paths ih =>
     simp only [List.mapM_cons] at ok
     obtain ⟨name, one, ok⟩ := bind_ok ok
     obtain ⟨rest, tail, ok⟩ := bind_ok ok
     cases ok
     obtain ⟨valid, spelling⟩ := moduleName_sound one
-    obtain ⟨validRest, spellingRest⟩ := ih tail
-    exact ⟨by simpa using And.intro valid validRest, by simp [spelling, spellingRest]⟩
+    refine .cons valid ?_ (ih tail)
+    unfold suffix at spelling
+    split at spelling
+    · exact Or.inr spelling
+    · exact Or.inl spelling
 
 private theorem parseManifest_sound {bytes text paths}
     (utf8 : text.toUTF8 = bytes) (ok : parseManifest text = .ok paths) :
@@ -106,29 +117,15 @@ private theorem parseManifest_sound {bytes text paths}
   unfold parseManifest at ok
   dsimp only at ok
   split at ok
-  · rename_i clientPath last
+  · cases ok
+  · rename_i notShort
+    obtain ⟨names, listed, ok⟩ := bind_ok ok
     split at ok
-    · contradiction
-    · rename_i notEmpty
-      obtain ⟨modules, listed, ok⟩ := bind_ok ok
-      obtain ⟨client, final, ok⟩ := bind_ok ok
-      split at ok
-      · rename_i unique
-        cases ok
-        obtain ⟨valid, spelling⟩ := plainModules_sound listed
-        obtain ⟨validClient, clientSpelling⟩ := moduleName_sound final
-        obtain ⟨prior, h⟩ := List.getLast?_eq_some_iff.mp last
-        have priorEq : prior = modules.map (· ++ ".rzk") := by
-          simpa only [h, List.dropLast_append_cons, List.dropLast_singleton, List.append_nil]
-            using spelling
-        refine ⟨⟨text, utf8, trimFinalLine_sound rfl⟩,
-          modules, client, ?_, by simpa using And.intro validClient valid, ?_, ?_⟩
-        · intro empty
-          simp [spelling, empty] at notEmpty
-        · exact unique
-        · rw [h, priorEq, clientSpelling]
-      · contradiction
-  · contradiction
+    · rename_i unique
+      cases ok
+      exact ⟨⟨text, utf8, trimFinalLine_sound rfl⟩, Nat.le_of_not_gt notShort,
+        names, unique, manifestModules_sound listed⟩
+    · cases ok
 
 theorem manifest_sound {bytes paths} (ok : manifest bytes = .ok paths) :
     ManifestSource bytes paths := by
@@ -140,11 +137,6 @@ structure ModuleFile where
   name : String
   key : SourceFiles.FileKey
   tokens : List Token
-
-private def isLiterate (path : String) : Bool := path.endsWith ".rzk.md"
-
-private def suffix (path : String) : String :=
-  if isLiterate path then ".rzk.md" else ".rzk"
 
 private structure ModuleText where
   path : String
