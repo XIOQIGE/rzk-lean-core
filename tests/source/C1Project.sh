@@ -70,3 +70,14 @@ printf '%s\n' ../Section.rzk Client.rzk.md >"$project"
 check 1 'simple module name'
 printf '%s\n' Section.rzk Missing.rzk Client.rzk.md >"$project"
 check 2 'Missing.rzk: I/O error'
+
+# Exercise two consecutive aliases through the installed CLI, not just the
+# entry point taking already-loaded files. Relay is itself an imported entry.
+project=c1/chain.rzkp
+check 0 'checked transported using Relay.rzk.again (C1v1)'
+grep -E '4 files, [1-9][0-9]* proof nodes, reserve 1$' out
+
+# Change only the earlier export to another valid checked value. Relay must
+# reject the changed type rather than re-use the previous proof.
+sed 's/P (w i) := s \[i\]/P (w zero) := s [zero]/' value.orig >"$value"
+check 1 'Relay.rzk: byte 0: no comparison for the expected fiber'

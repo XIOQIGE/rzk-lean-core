@@ -188,7 +188,42 @@ private theorem History.last {base : ModuleFile} {h : Header} {prior : List (Ent
     obtain ⟨rfl, rfl⟩ := List.append_singleton_inj.mp eq
     exact checked
 
+private theorem History.resolveEntry {base h rows} (hist : History base h rows)
+    {row : Entry h} (mem : row ∈ rows) :
+    ∃ prior tail, rows = prior ++ [row] ++ tail ∧
+      Resolves base h prior row.decl.expected.point row.decl.body row.result := by
+  induction hist with
+  | start => simp at mem
+  | extend earlier item spelling fresh checked ih =>
+    rcases List.mem_append.mp mem with m | m
+    · obtain ⟨q, tail, eq, ok⟩ := ih m
+      exact ⟨q, tail ++ [item], by rw [eq, List.append_assoc], ok⟩
+    · obtain rfl := List.mem_singleton.mp m
+      exact ⟨_, [], (List.append_nil _).symm, checked⟩
+
 open RzkCore.C1.Footprint (occurrenceAt)
+
+/-- Every reference in the successfully checked prefix, not only the final client,
+resolves to an earlier checked declaration. Its exact typing proof is kept at
+the conversion child (the first address component selects typing). -/
+theorem process_imported_entry {contents payloads p name} (pass : process contents payloads = .ok p)
+    {row : Entry p.signature} (mem : row ∈ p.prior ++ [p.client])
+    (ref : row.decl.body = .reference name) :
+    ∃ before after, p.prior ++ [p.client] = before ++ [row] ++ after ∧
+      ∃ earlier ∈ before, earlier.name = name ∧
+        row.result.dependency = earlier.key ∧ row.result.actual = earlier.result.actual ∧
+        CheckedTyping (context p.signature.bound.point)
+          (application p.signature.bound.point earlier.result.actual)
+          (fiber earlier.decl.expected.point) ∧
+        ∀ tail, occurrenceAt [] 0 row.result.evidence.forest (1 :: 0 :: tail) =
+          occurrenceAt [1] 0 earlier.result.evidence.typingCertificate.forest (0 :: tail) := by
+  obtain ⟨prior, suffix, eq, resolved⟩ := (process_sound pass).1.checked.resolveEntry mem
+  refine ⟨prior, suffix, eq, ?_⟩
+  rw [ref] at resolved
+  generalize e : row.result = result at resolved ⊢
+  cases resolved with
+  | reference x earlier named accepted =>
+    exact ⟨x, earlier, named, rfl, rfl, x.result.evidence.sound, checkAlias_occurrence accepted⟩
 
 /-- An imported definition resolves to the actual earlier declaration, with
 its checked instance and the exact earlier proof at the conversion child.
