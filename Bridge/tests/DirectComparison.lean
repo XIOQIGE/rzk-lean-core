@@ -449,7 +449,6 @@ example (atlas : Atlas μ) (c : Horizontal.Cover (concrete K).1)
   change evaluateOr (L := L) K hμ labelsAt atlas Γ (concrete K) X .top x .bot y = some s at den
   simp [evaluateOr, miss] at den
 
-
 -- Evaluate both endpoints of η on the same changed telescope.
 example {D : BisimplicialSet.{0}} (g : D ⟶ HorizontalEnds.H) :
     ∃ (G F : Tel μ) (σ : F.1 ⟶ G.1) (v : Entry μ G.1),
@@ -954,6 +953,177 @@ example {B : Tel μ} {Z : RealizedTable μ μ B.1} {p : Points bothEnds B.1}
 -- The already occupied original disjunction computes the expected section.
 example : LocalBranches.Compatible (I₀) (G₀) (p₀) (X₀) b := by
   exact .inr (installedAgreement K F large)
+
+-- The fresh cube coordinate is fixed at zero. Endpoint guards must read
+-- the old coordinate at index one, which still sees both colors.
+private abbrev shift := CubeSubst.weaken .interval bothEnds.cubes
+private abbrev shifted := bothEnds.substCube shift
+
+private def shiftRow (m n : Degree) (b : Bool) :
+    ShapeContexts.Points (horizontalInterval.diagram.obj m.unop.len n.unop.len) shifted.cubes :=
+  ⟨fun i => match i with
+    | 0 => .point (horizontalInterval.zero _ _)
+    | k+1 => (bitRow m n b).val k, by
+      intro i
+      cases i with
+      | zero => exact .point _
+      | succ k => exact (bitRow m n b).property k⟩
+
+private def shiftEnds : Points shifted HorizontalEnds.Bit where
+  row {m n} z := shiftRow m n z
+  ok := by
+    intro m n z θ h
+    change θ ∈ [face.subst shift] at h
+    simp only [List.mem_singleton] at h
+    subst θ
+    change Bool at z
+    cases z
+    · exact Or.inl rfl
+    · exact Or.inr rfl
+
+private theorem shiftRows {B : Tel μ} (f : B.1 ⟶ HorizontalEnds.Bit) :
+    LocalBranches.CubeRows shift ((endPoints.pull f).pull (𝟙 B.1)) (shiftEnds.pull f) := by
+  intro m n w
+  apply Subtype.ext
+  funext i
+  cases i <;> rfl
+
+private theorem shiftSends {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    (p : Points shifted B.1) :
+    LocalBranches.Sends B B Z p (expand.reindexCube shift) (𝟙 B.1) := by
+  have all : Names (p.pull (𝟙 B.1)) .top (𝟙 B.1) := by
+    intro m n t
+    exact ⟨fun _ => trivial, fun _ => ⟨⟨t, rfl⟩⟩⟩
+  have c : Geometry p (𝟙 B.1) .top .top (total B.1) := ⟨all, all⟩
+  have base := LocalBranches.sends_rename (q := p) (T := Z) (Renames.refl B)
+  intro i v e
+  by_cases h : i = 1
+  · subst i
+    exact LocalBranches.repeat_read c (base e)
+  · rw [TermSubst.reindexCube, expand, ite_eq_right h]
+    exact base e
+
+private abbrev termFirst := (outer.substTerm bothEnds.cubes expand).substCube shift
+private abbrev cubeFirst :=
+  (outer.substCube shift).substTerm shifted.cubes (expand.reindexCube shift)
+
+example :
+    Derivable L (.hasType shifted termFirst A) ∧ Derivable L (.hasType shifted cubeFirst A) ∧
+    ∃ v : Section (ordinalSplit μ) (X₀),
+      LocalBranches.read (G₀) (X₀) (p₀) (𝟙 (G₀).1) outer = some v ∧
+      LocalBranches.read (G₀) ((X₀).reindex (𝟙 (G₀).1)) (shiftEnds.pull F.toBase)
+        (𝟙 (G₀).1) termFirst = some ((ordinalComprehension μ).reindex (𝟙 (G₀).1) v) ∧
+      LocalBranches.read (G₀) ((X₀).reindex (𝟙 (G₀).1)) (shiftEnds.pull F.toBase)
+        (𝟙 (G₀).1) cubeFirst = some ((ordinalComprehension μ).reindex (𝟙 (G₀).1) v) :=
+  (concrete K F).mixed (θ := shift) (q := shiftEnds.pull F.toBase) (τ := 𝟙 (G₀).1)
+    typedExpand F.depth rfl (shiftRows (B := G₀) F.toBase)
+    (shiftSends (B := G₀) (Z := X₀) (shiftEnds.pull F.toBase))
+
+example : termFirst ≠ outer.substTerm bothEnds.cubes expand := by decide
+
+-- Retaining guard index zero now inspects the *new* coordinate.
+-- It spuriously permits the left-only subterm on the whole test.
+private theorem stale {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    {v : Section (ordinalSplit μ) Z} (q : B.1 ⟶ HorizontalEnds.Bit)
+    (s : HorizontalEnds.Bit ⟶ B.1) (h : s ≫ q = 𝟙 _)
+    (slot : Substitution.slot B 1 = some ⟨Z, v⟩) :
+    LocalBranches.read B Z (shiftEnds.pull q) (𝟙 B.1) inner = some v ∧
+    LocalBranches.read B Z (shiftEnds.pull q) (𝟙 B.1) (inner.substCube shift) = none := by
+  have all : Names ((shiftEnds.pull q).pull (𝟙 B.1)) left (𝟙 B.1) := by
+    intro m n w
+    exact ⟨fun _ => rfl, fun _ => ⟨⟨w, rfl⟩⟩⟩
+  have geo : Geometry (shiftEnds.pull q) (𝟙 B.1) left left (total B.1) := ⟨all, all⟩
+  constructor
+  · apply LocalBranches.repeat_read geo
+    change LocalBranches.read B Z (shiftEnds.pull q) (𝟙 B.1) (.var 1) = _
+    rw [LocalBranches.read, slot, Option.bind_some, check_ok]
+    apply congrArg some
+    apply Subtype.ext
+    exact Category.id_comp _
+  · exact ((shiftRows (B := B) q).read_eq (T := Z) (e := inner) (n := 3) rfl (𝟙 B.1)).trans
+      (noGlobal (B := B) Z q s h)
+
+example :
+    ∃ v, LocalBranches.read (G₀) (X₀) (shiftEnds.pull F.toBase) (𝟙 (G₀).1) inner = some v ∧
+    LocalBranches.read (G₀) (X₀) (shiftEnds.pull F.toBase) (𝟙 (G₀).1) (inner.substCube shift) =
+      none := by
+  have i := F.lookup 1
+  rw [lookup_x] at i
+  refine ⟨_, stale (B := G₀) (Z := X₀)
+    (v := (ordinalComprehension μ).reindex F.map (IntervalTelescope.older K))
+    F.toBase (IntervalBoundary.onFace K false true ≫ PrefixFace.lift K F) ?_ i⟩
+  rw [← PrefixFace.overFace_vertex, Category.assoc, ← Category.assoc (PrefixFace.lift _ _),
+    PrefixFace.lift_overFace, Category.id_comp, IntervalBoundary.onFace_vertex]
+
+-- Both raw keys live in one interpretation. The added key evaluates its
+-- ordinary types in the same telescope, with no preinstalled term results.
+private def charts (a b : Atlas μ) : Atlas μ where
+  points δ := if δ = shifted then b.points δ else a.points δ
+  covers δ := if δ = shifted then b.covers δ else a.covers δ
+
+private def freshOps : LocalOps (G₀) where
+  ty := Formation.evaluate (L := L) K large shifted.types (G₀)
+  term _ _ := none
+  hom _ _ _ := none
+
+private def twoKeys : Program μ := fun δ =>
+  if δ = shifted then some ⟨G₀, freshOps K F large⟩ else PrefixFace.program K F large δ
+
+private theorem different : bothEnds ≠ shifted := by decide
+
+private theorem selectedOld :
+    Selected L (twoKeys K F large) bothEnds (PrefixFace.ops K F large) := by
+  have s := PrefixFace.select K F large
+  exact ⟨by rw [twoKeys, ite_eq_right different]; exact s.found, s.checked, s.depth⟩
+
+private theorem selectedNew :
+    Selected L (twoKeys K F large) shifted (freshOps K F large) :=
+  ⟨by rw [twoKeys, ite_eq_left rfl], (IntervalObstruction.boundary.substCube shift).checkedContext,
+    F.depth⟩
+
+private def BothOrders (J : PartialInterpretation (ordinary μ) L) (a : Atlas μ) : Prop :=
+  let M := LocalBranches.model J a
+  M.Valid (.hasType bothEnds outer A) ∧
+  M.Valid (.hasType shifted termFirst A) ∧ M.Valid (.hasType shifted cubeFirst A)
+
+private theorem atKeys {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    (q : B.1 ⟶ HorizontalEnds.Bit) (c : Horizontal.Cover B.1)
+    (H : OrdinalHierarchy μ L.height) {Q : Program μ} {old new : LocalOps B}
+    (s : Selected L Q bothEnds old) (t : Selected L Q shifted new)
+    (a : old.ty A = some Z) (b : new.ty A = some Z)
+    (m : old.term Z outer = none) (n : new.term Z termFirst = none)
+    (d : LocalBranches.Rule B Z (endPoints.pull q) L A (𝟙 B.1) bothEnds outer) :
+    BothOrders (interpret L H Q) (charts (atCover bothEnds left right B (endPoints.pull q) c)
+      (atCover shifted (left.subst shift) (right.subst shift) B (shiftEnds.pull q) c)) := by
+  let atlas := charts (atCover bothEnds left right B (endPoints.pull q) c)
+    (atCover shifted (left.subst shift) (right.subst shift) B (shiftEnds.pull q) c)
+  have p : atlas.points bothEnds B = some (endPoints.pull q) := by
+    simp only [atlas, charts, ite_eq_right different]
+    exact atPoints (B := B) _ _ _ _
+  have p' : atlas.points shifted B = some (shiftEnds.pull q) := by
+    simp only [atlas, charts]
+    exact atPoints (B := B) _ _ _ _
+  have ty : (interpret L H Q).interpType shifted B A = some (Z.reindex (𝟙 B.1)) := by
+    rw [RealizedTable.reindex_id]
+    exact (t.type (H := H) A).trans b
+  have fit : LocalBranches.Compatible (interpret L H Q) B (shiftEnds.pull q)
+      (Z.reindex (𝟙 B.1)) termFirst := by
+    rw [RealizedTable.reindex_id]
+    exact .inl ((t.term (H := H) Z termFirst).trans n)
+  have r := d.mixed_valid (θ := shift) (τ := 𝟙 B.1) (q := shiftEnds.pull q)
+    (I := interpret L H Q) (atlas := atlas) typedExpand rfl (shiftRows (B := B) q)
+    (shiftSends (B := B) (Z := Z) (shiftEnds.pull q)) rfl (s.ready (H := H))
+    ((s.type (H := H) A).trans a) p (.inl ((s.term (H := H) Z outer).trans m))
+    (t.ready (H := H)) ty p' fit
+  exact ⟨r.1, r.2.1, r.2.2.1⟩
+
+example :
+    BothOrders (interpret L K (twoKeys K F large))
+      (charts (atlas₀) (atCover shifted (left.subst shift) (right.subst shift)
+        (G₀) (shiftEnds.pull F.toBase) (endpoints.pullbackCover F.toBase))) :=
+  atKeys (B := G₀) (Z := X₀) F.toBase (endpoints.pullbackCover F.toBase) K
+    (selectedOld K F large) (selectedNew K F large)
+    (PrefixFace.ambient_type K F) (PrefixFace.ambient_type K F) rfl rfl (concrete K F)
 
 end
 end LocalControls
