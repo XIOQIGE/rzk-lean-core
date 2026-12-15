@@ -151,6 +151,35 @@ theorem occurrenceAt_eq_some_iff (proof : Forest goals) (location : Address)
               (List.append_cancel_left (address.symm.trans hcAddress))).1)).elim
           · exact ⟨hr, address⟩
 
+/-- Every occurrence is counted once, even when two premises reuse the same proof. -/
+theorem occurrences_nodup (proof : Forest goals) (basePath : Address) (slot : Nat) :
+    ((occurrences basePath slot proof).map Occurrence.address).Nodup := by
+  induction proof generalizing basePath slot with
+  | nil => simp [occurrences]
+  | cons rule children rest childIH restIH =>
+    rw [occurrences_cons, List.map_append, List.map_cons, List.nodup_append, List.nodup_cons]
+    refine ⟨childIH _ _, ⟨?_, restIH _ _⟩, ?_⟩
+    · intro h
+      obtain ⟨sibling, hs, e⟩ := List.mem_map.mp h
+      obtain ⟨i, tail, ge, he⟩ := occurrences_address hs
+      have eq := List.append_cancel_left (he.symm.trans e)
+      have first := (List.cons.inj eq).1
+      omega
+    · intro a ha b hb
+      obtain ⟨child, hc, rfl⟩ := List.mem_map.mp ha
+      obtain ⟨i, tail, _, he⟩ := occurrences_address hc
+      rw [he, List.append_assoc]
+      rcases List.mem_cons.mp hb with rfl | hs
+      · intro e
+        have eq := List.append_cancel_left e
+        cases eq
+      · obtain ⟨sibling, hsib, rfl⟩ := List.mem_map.mp hs
+        obtain ⟨j, suffix, ge, heq⟩ := occurrences_address hsib
+        rw [heq]
+        intro e
+        have first := (List.cons.inj (List.append_cancel_left e)).1
+        omega
+
 /-- Height of the written proof tree, measured in rule nodes along a branch. -/
 def treeHeight : Forest goals → Nat
   | .nil => 0

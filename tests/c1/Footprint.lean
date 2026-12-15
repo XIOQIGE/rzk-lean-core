@@ -64,6 +64,8 @@ example : shared = expanded := rfl
 private def nodeAt (path : Address) : Option Occurrence := occurrenceAt [] 0 shared path
 private def report := inspect shared
 
+example : (report.nodes.map Occurrence.address).Nodup := occurrences_nodup shared [] 0
+
 -- The same validity object is replayed in two written slots. The report
 -- preserves both addresses and ends with the parent after its eighth premise.
 #guard (nodeAt [0, 0]).isSome && (nodeAt [0, 1, 0]).isSome
