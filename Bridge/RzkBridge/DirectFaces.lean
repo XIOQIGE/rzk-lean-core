@@ -274,3 +274,222 @@ theorem fromRestricted (h : (restricted (L := L) H large hints).Valid j) :
 
 end
 end RzkBridge.Direct.Shapes
+
+/-! ## Ordinary substitution through the selected face and its boundary -/
+
+namespace RzkBridge.Direct.Restricted
+open Formation Substitution Terms Horizontal
+universe u
+noncomputable section
+
+variable {μ : Cardinal.{u}} {L : UniverseLimits} {H : OrdinalHierarchy μ L.height}
+    {large : μ.IsInaccessible} {G F : Tel μ} {γ : Context} {φ : Tope} {Δ : TyCtx}
+    {atlas other : Atlas μ} {c : Cut atlas γ G φ} {d : Cut other (γ.retype Δ) F φ}
+    {τ : F.1 ⟶ G.1} {k : d.F.1 ⟶ c.F.1} {t : TermSubst} {keys : Terms.Hints}
+
+theorem Cut.moves (large : μ.IsInaccessible)
+    (face : IsPullback k d.i c.i τ) (m : Moves H γ.types Δ G F t τ)
+    (s : Slots L H γ.types c.F) (r : Slots L H Δ d.F) :
+    Moves H γ.types Δ c.F d.F t k where
+  src := s
+  dst := r
+  codes := m.codes
+  decoded := by
+    intro i l h v
+    obtain ⟨w⟩ := m.src h
+    have src := Moves.renaming c.slots m.src s (by intro _ _ e; exact e)
+    have dst := Moves.renaming d.slots m.dst r (by intro _ _ e; exact e)
+    have eq := Option.some.inj ((v.eval h).symm.trans (src.decoded h w))
+    have a := m.codes h
+    have e := dst.basic (Ξ := γ.cubes) (hμ := large) a
+      ((basic_eval a).trans (m.decoded h w))
+    change evaluate H large Δ d.F ((t i).substTerm γ.cubes Expr.var) = _ at e
+    rw [Expr.substTerm_id, basic_eval a] at e
+    rw [eq, ← RealizedTable.reindex_comp, face.w, RealizedTable.reindex_comp]
+    exact e
+
+theorem Cut.images (face : IsPullback k d.i c.i τ)
+    (depth : c.F.2.depth = G.2.depth)
+    (u : Terms.Images H large keys G F Δ t τ) :
+    Terms.Images H large keys c.F d.F Δ t k := by
+  intro i z e W Θ η σ slots r codes
+  have present : (slot G i).isSome = true := by
+    rw [LocalBranches.slot_isSome, ← depth, ← LocalBranches.slot_isSome, e]
+    rfl
+  obtain ⟨b, hb⟩ := Option.isSome_iff_exists.mp present
+  have same := Option.some.inj (e.symm.trans (c.slots hb))
+  subst z
+  have h := u hb slots (d.slots.comp r) codes
+  rw [← pull_comp c.i k, face.w, pull_comp τ d.i]
+  rw [pull_comp d.i σ] at h
+  exact h
+
+attribute [local instance] Cut.mono
+
+theorem Cut.square (track : LocalBranches.Tracks (G := G) (F := F) c.points d.points τ) :
+    ∃ f, IsPullback f d.i c.i τ := by
+  apply LocalBranches.namedSquare c.names
+  intro m n z
+  exact (d.names z).trans (track z φ).symm
+
+theorem Cut.tracks (track : LocalBranches.Tracks (G := G) (F := F) c.points d.points τ)
+    (face : IsPullback k d.i c.i τ)
+    {p : Points (γ.withFace φ) c.F.1} {q : Points ((γ.withFace φ).retype Δ) d.F.1}
+    (a : atlas.points (γ.withFace φ) c.F = some p)
+    (b : other.points ((γ.withFace φ).retype Δ) d.F = some q) :
+    LocalBranches.Tracks (G := c.F) (F := d.F) p q k := by
+  obtain ⟨u, hu, h⟩ := c.target
+  obtain ⟨v, hv, l⟩ := d.target
+  have ueq := Option.some.inj (hu.symm.trans a)
+  have veq := Option.some.inj (hv.symm.trans b)
+  subst u v
+  intro m n z χ
+  have eq := ConcreteCategory.congr_hom (NatTrans.congr_app (NatTrans.congr_app face.w m) n) z
+  change ((c.i.app m).app n) (((k.app m).app n) z) =
+    ((τ.app m).app n) (((d.i.app m).app n) z) at eq
+  change ShapeContexts.holds horizontalInterval (p.row (((k.app m).app n) z)).val χ ↔ _
+  rw [h, eq, l]
+  exact track _ χ
+
+end
+end RzkBridge.Direct.Restricted
+
+namespace RzkBridge.Direct.Shapes
+open CategoryTheory Limits Horizontal Substitution Formation Restricted
+open LocalBranches (Tracks)
+noncomputable section
+variable {μ : Cardinal.{0}} {L : UniverseLimits} {H : OrdinalHierarchy μ L.height}
+    {large : μ.IsInaccessible} {G F : Tel μ} {γ : Context} {Δ : TyCtx}
+    {τ : F.1 ⟶ G.1} {t : TermSubst} {hints keys : Terms.Hints}
+    {p : Points γ G.1} {q : Points (γ.retype Δ) F.1}
+
+theorem covered {φ ψ : Tope} {c : Cover G.1}
+    (a : (atlas μ).points γ G = some p)
+    (b : (atlas μ).points (γ.retype Δ) F = some q)
+    (g : Tracks (G := G) (F := F) p q τ)
+    (e : Horizontal.select (atlas μ) γ G φ ψ = some c) :
+    ∃ d, Horizontal.select (atlas μ) (γ.retype Δ) F φ ψ = some d ∧
+      Nonempty (Horizontal.Change c d τ) := by
+  obtain ⟨u, hu, n⟩ := Horizontal.selected e
+  have eq := Option.some.inj (hu.symm.trans a)
+  subst u
+  have geom : LocalBranches.Geometry p (𝟙 G.1) φ ψ c := n
+  obtain ⟨d, hd, m⟩ := LocalBranches.alongside geom τ
+  rw [g.find_eq ((Category.id_comp τ).trans (Category.comp_id τ).symm)] at hd
+  have nm := LocalBranches.found hd
+  refine ⟨d, Horizontal.select_of ?_ ⟨q, b, nm.1, nm.2⟩, m⟩
+  have h : chart (γ.retype Δ) F = some q := b
+  change (chart (γ.retype Δ) F).bind _ = _
+  rw [h, Option.bind_some]
+  exact hd
+
+def Labels (hints keys : Terms.Hints) (γ : Context) (Δ : TyCtx) (t : TermSubst) :
+    Expr → Prop
+  | .recOr _ x _ y =>
+    Terms.Aligned hints keys γ.cubes γ.types Δ t x ∧ Terms.Aligned hints keys γ.cubes γ.types Δ t y
+  | x => Terms.Aligned hints keys γ.cubes γ.types Δ t x
+
+theorem compatible {x : Expr}
+    (a : (atlas μ).points γ G = some p)
+    (b : (atlas μ).points (γ.retype Δ) F = some q)
+    (g : Tracks (G := G) (F := F) p q τ) (keysOk : Labels hints keys γ Δ t x) :
+    Restricted.Compatible hints keys γ Δ t (atlas μ) (atlas μ) G F τ x := by
+  cases x with
+  | recOr => exact ⟨keysOk.1, keysOk.2, fun _ e => covered a b g e⟩
+  | _ => exact keysOk
+
+private theorem slots {A : BisimplicialSet.{0}} {Γ : TyCtx}
+    (d : Telescope H Γ) (e : telescope H large A Γ = some G) :
+    G.2.depth = Γ.length ∧ Slots L H Γ G := by
+  obtain ⟨F, h, dep, s, _⟩ := d.compute (hμ := large) A
+  obtain rfl := Option.some.inj (h.symm.trans e)
+  exact ⟨dep, s⟩
+
+variable {φ : Tope} {A x : Expr} {l : Level}
+
+theorem action
+    (r : Restricted.Rule H large hints (faces H large) base γ A φ x l)
+    (dst : Telescope H Δ)
+    (e : telescope H large (base γ.cubes γ.topes) γ.types = some G)
+    (f : telescope H large (base γ.cubes γ.topes) Δ = some F)
+    (overBase : τ ≫ dropTo G (root e).1 = dropTo F (root f).1)
+    (m : Moves H γ.types Δ G F t τ) (u : Terms.Images H large keys G F Δ t τ)
+    (labels : Labels hints keys (γ.withFace φ) Δ t x) :
+    ∃ o : Output G,
+      build H large hints (faces H large) base γ G A φ x = some o ∧
+      build H large keys (faces H large) base (γ.retype Δ) F (A.substTerm γ.cubes t)
+        φ (x.substTerm γ.cubes t) = some (o.reindex (F := F) τ) := by
+  obtain ⟨c, hit, src, _⟩ := placed (φ := φ) (γ := γ) r.tel e
+  obtain ⟨d, next, target, _⟩ := placed (φ := φ) (γ := γ.retype Δ) dst f
+  have left := Option.some.inj (c.source.symm.trans (selected (G := G) (γ := γ) (root e).1))
+  have right := Option.some.inj (d.source.symm.trans
+    (selected (G := F) (γ := γ.retype Δ) (root f).1))
+  have tr : Tracks (G := G) (F := F) c.points d.points τ := by
+    have k : ((points γ).pull (dropTo G (root e).1)).pull τ =
+        (points γ).pull (dropTo F (root f).1) := congrArg (points γ).pull overBase
+    rw [left, right]
+    intro _ _ _ _
+    rw [k]
+    exact Iff.rfl
+  obtain ⟨k, pb⟩ := Cut.square tr
+  obtain ⟨p, a, _⟩ := c.target
+  obtain ⟨q, b, _⟩ := d.target
+  have geom := Cut.tracks tr pb a b
+  have sm := slots r.tel src
+  have tm := slots dst target
+  exact r.action e hit next target pb m (Cut.moves large pb m sm.2 tm.2)
+    (Cut.images pb (sm.1.trans (slots r.tel e).1.symm) u)
+    (compatible (γ := γ.withFace φ) a b geom labels)
+
+private theorem outSound {o : Output G}
+    (ctx : (restricted (L := L) H large hints).ContextReady γ G)
+    (amb : evaluate H large γ.types G A = some o.ambient)
+    (hit : build H large hints (faces H large) base γ G A φ x = some o)
+    (hl : L.Allows l) (small : o.restricted.Small (H.size (index L _ hl))) :
+    let R := Expr.restrict A φ x
+    let J := restricted (L := L) H large hints
+    J.Valid (.isType γ R l) ∧ J.Valid (.subType γ R A (.lam R (.var 0))) := by
+  let R := Expr.restrict A φ x
+  have ty : (restricted (L := L) H large hints).interpType γ G R = some o.restricted := by
+    change (build H large hints (faces H large) base γ G A φ x).map Output.restricted = _
+    rw [hit]; rfl
+  refine ⟨⟨G, ctx, _, ty, hl.1, index L _ hl, rfl, small⟩, G, ctx, _, _, ty,
+    Restricted.keep (faces := faces H large) (base := base) (hints := hints) amb,
+    o.forget, ?_⟩
+  change (build H large hints (faces H large) base γ G A φ x).bind
+    (fun z => checkHom o.restricted o.ambient z.forget) = _
+  rw [hit, Option.bind_some]
+  exact checkHom_ok _
+
+theorem actionSound
+    (r : Restricted.Rule H large hints (faces H large) base γ A φ x l)
+    (dst : Telescope H Δ)
+    (e : telescope H large (base γ.cubes γ.topes) γ.types = some G)
+    (f : telescope H large (base γ.cubes γ.topes) Δ = some F)
+    (overBase : τ ≫ dropTo G (root e).1 = dropTo F (root f).1)
+    (m : Moves H γ.types Δ G F t τ) (u : Terms.Images H large hints G F Δ t τ)
+    (labels : Labels hints hints (γ.withFace φ) Δ t x)
+    (typed : CheckedTermSubst L γ Δ t) :
+    let R := Expr.restrict A φ x
+    let j := Judgment.isType γ R l
+    let k := Judgment.subType γ R A (.lam R (.var 0))
+    let I := combined (L := L) H large hints
+    (Derivable L j ∧ I.Valid j ∧ Derivable L (j.substTerm Δ t) ∧ I.Valid (j.substTerm Δ t)) ∧
+    (Derivable L k ∧ I.Valid k ∧ Derivable L (k.substTerm Δ t) ∧ I.Valid (k.substTerm Δ t)) := by
+  obtain ⟨o, b, h⟩ := action r dst e f overBase m u labels
+  obtain ⟨_, c, X, v, hl, _, ty, small, computed, _⟩ := r.compute e
+  have same := Option.some.inj (b.symm.trans computed)
+  subst o
+  have src := r.sound
+  have ready : (restricted (L := L) H large hints).ContextReady (γ.retype Δ) F :=
+    ⟨f, typed.target, (slots dst f).1⟩
+  have z : (c.table X v).Small (H.size (index L l hl)) := X.restriction_small (c.trace X v) (c.reedy X v) small
+  have amb := r.form.natural (Ξ := γ.cubes) m ty
+  have target := outSound (o := (c.output X v).reindex (F := F) τ)
+    (A := A.substTerm γ.cubes t) (φ := φ) (x := x.substTerm γ.cubes t)
+    ready amb h hl (z.reindex τ)
+  exact ⟨⟨src.1.1, fromRestricted src.1.2, src.1.1.substTerm typed, fromRestricted target.1⟩,
+    src.2.1, fromRestricted src.2.2, src.2.1.substTerm typed, fromRestricted target.2⟩
+
+end
+end RzkBridge.Direct.Shapes
