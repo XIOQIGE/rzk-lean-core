@@ -879,16 +879,13 @@ private def Compared (J : PartialInterpretation (ordinary μ) L) (a : Atlas μ) 
   (Derivable L (.convTerm bothEnds nestedCopy duplicate A) ∧
     (LocalBranches.model J a).Valid (.convTerm bothEnds nestedCopy duplicate A))
 
-private theorem computes {B : Tel μ} {Z : RealizedTable μ μ B.1}
-    {p : Points bothEnds B.1} {v : Section (ordinalSplit μ) Z}
-    {J : PartialInterpretation (ordinary μ) L} {a : Atlas μ}
-    (cmp : J.comprehension = ordinalComprehension μ)
-    (ready : J.ContextReady bothEnds B)
-    (ty : J.interpType bothEnds B A = some Z)
-    (points : a.points bothEnds B = some p)
-    (slot : Substitution.slot B 1 = some ⟨Z, v⟩)
-    (miss : J.interpOtherTerm bothEnds B Z duplicate = none)
-    (miss₂ : J.interpOtherTerm bothEnds B Z nestedCopy = none) : Compared J a := by
+private theorem dupData {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    {v : Section (ordinalSplit μ) Z} (p : Points bothEnds B.1)
+    (slot : Substitution.slot B 1 = some ⟨Z, v⟩) :
+    Names (p.pull (𝟙 B.1)) .top (𝟙 B.1) ∧
+    LocalBranches.LocalConversion L bothEnds A duplicate x ∧
+    LocalBranches.Rule B Z p L A (𝟙 B.1) bothEnds duplicate ∧
+    LocalBranches.Rule B Z p L A (𝟙 B.1) bothEnds x := by
   have top : Names (p.pull (𝟙 B.1)) .top (𝟙 B.1) := by
     intro m n t
     exact ⟨fun _ => trivial, fun _ => ⟨⟨t, rfl⟩⟩⟩
@@ -900,8 +897,21 @@ private theorem computes {B : Tel μ} {Z : RealizedTable μ μ B.1}
     .ofConversion (form.assumeFace (φ := face) rfl) rfl (fun _ _ w => p.ok w) hit
       (.var (v := v) (i := 1) t slot) (.var (v := v) (i := 1) t slot)
       (.refl (t.assumeFace (φ := .top) rfl)) (.disjIntroL .topIntro)
-  have r := LocalBranches.conversion cmp ready ty points d (.var (v := v) (i := 1) h slot)
-    (.left d.sound.1 t .topIntro) (.inl miss) trivial
+  exact ⟨top, .left d.sound.1 t .topIntro, d, .var (v := v) (i := 1) h slot⟩
+
+private theorem computes {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    {p : Points bothEnds B.1} {v : Section (ordinalSplit μ) Z}
+    {J : PartialInterpretation (ordinary μ) L} {a : Atlas μ}
+    (cmp : J.comprehension = ordinalComprehension μ)
+    (ready : J.ContextReady bothEnds B)
+    (ty : J.interpType bothEnds B A = some Z)
+    (points : a.points bothEnds B = some p)
+    (slot : Substitution.slot B 1 = some ⟨Z, v⟩)
+    (miss : J.interpOtherTerm bothEnds B Z duplicate = none)
+    (miss₂ : J.interpOtherTerm bothEnds B Z nestedCopy = none) : Compared J a := by
+  obtain ⟨top, step, d, vx⟩ := dupData (B := B) (Z := Z) (v := v) p slot
+  have r := LocalBranches.conversion cmp ready ty points d vx
+    step (.inl miss) trivial
 
   have g : LocalBranches.Tracks (G := B) (F := B) p p (𝟙 B.1) := by
     intro m n w φ
@@ -915,7 +925,7 @@ private theorem computes {B : Tel μ} {Z : RealizedTable μ μ B.1}
     rw [RealizedTable.reindex_id]
     exact .inl miss
   have s := LocalBranches.conversion_subst typedExpand g (expandReads (B := B) (Z := Z) p top)
-    d (.var (v := v) (i := 1) h slot) (.left d.sound.1 t .topIntro)
+    d vx step
     cmp ready table points m n
   exact ⟨⟨r.1, r.2.1⟩, s.1, s.2.1⟩
 
@@ -1346,6 +1356,244 @@ example (D : BisimplicialSet.{0}) :
   · simp only [Mounted.replay, ite_true]
   · exact (Mounted.interval K large D).2
   · exact (Mounted.pointed K large D).2
+
+-- The same checked substitution and chart data at the source. With
+-- another ready context a local assignment need no longer be Stable.
+private def localAtlas (B : Tel μ) :=
+  atCover bothEnds .top .top B (fixedLeft B.1) (total B.1)
+
+private theorem allImages (B : Tel μ) :
+    LocalBranches.Images B B (fixedLeft B.1) expand (𝟙 B.1) :=
+  ((LocalBranches.assign_iff (G := B)).mp (assignExpand (B := B) (fixedLeft B.1))).2
+
+private theorem good {B : Tel μ} {J : PartialInterpretation (ordinary μ) L}
+    (cmp : J.comprehension = ordinalComprehension μ)
+    (unique : ∀ ⦃γ W⦄, J.ContextReady γ W → γ = bothEnds ∧ W = B)
+    (miss : ∀ (T : RealizedTable μ μ B.1) η, J.interpOtherTerm bothEnds B T (duplicate.renameTerm η) = none) :
+    Replaces (LocalBranches.model J (localAtlas B)) B B expand (𝟙 B.1) := by
+  apply (allImages B).replaces cmp
+  intro i b _
+  by_cases h : i = 1
+  · subst i
+    intro W η τ _ γ ok
+    obtain ⟨hg, hw⟩ := unique ok
+    subst γ W
+    refine ⟨fixedLeft B.1, atPoints (B := B) _ _ _ _, fun _ _ _ _ => Iff.rfl, .inl ?_⟩
+    exact miss _ η
+  · rw [expand, ite_eq_right h]
+    trivial
+
+private theorem oldStable :
+    Replaces (LocalBranches.model (I₀) (localAtlas (G₀))) (G₀) (G₀) expand (𝟙 (G₀).1) := by
+  refine good (B := G₀) (J := I₀) rfl ?_ ?_
+  · intro γ W ok
+    have e := ok.1
+    change (PrefixFace.program K F large γ).map Sigma.fst = some W at e
+    rw [PrefixFace.program] at e
+    split at e
+    · exact ⟨by assumption, (Option.some.inj e).symm⟩
+    · cases e
+  · intro T η
+    apply ((PrefixFace.select K F large).term (H := K) T (duplicate.renameTerm η)).trans
+    rfl
+
+private theorem cannotReplace {B : Tel μ} {J : PartialInterpretation (ordinary μ) L}
+    {δ : Context} (ne : bothEnds ≠ δ) (s : J.ContextReady δ B) (miss : ∀ T : RealizedTable μ μ B.1, J.interpOtherTerm δ B T duplicate = none)
+    {b : Substitution.Entry μ B.1} (slot₁ : slot B 1 = some b) :
+    ¬ Replaces (LocalBranches.model J (localAtlas B)) B B expand (𝟙 B.1) := by
+  intro h
+  have v := (h slot₁).here (ctx := δ) s
+  rw [pull_id] at v
+  change LocalBranches.later J (localAtlas B) δ B b.1 duplicate = some b.2 at v
+  have absent : (localAtlas B).points δ B = none := by
+    simp [localAtlas, atCover, ne]
+  rw [LocalBranches.later, miss b.1, absent] at v
+  cases v
+
+private theorem badReady {B : Tel μ} {J : PartialInterpretation (ordinary μ) L}
+    {δ : Context} (ne : bothEnds ≠ δ) (depth : 1 < δ.types.length)
+    (s : J.ContextReady δ B)
+    (miss : ∀ T : RealizedTable μ μ B.1, J.interpOtherTerm δ B T duplicate = none) :
+    ¬ Replaces (LocalBranches.model J (localAtlas B)) B B expand (𝟙 B.1) := by
+  have live : (slot B 1).isSome = true := by
+    have d : B.2.depth = δ.types.length := s.2.2
+    rw [LocalBranches.slot_isSome, d, decide_eq_true depth]
+  obtain ⟨b, h⟩ := Option.isSome_iff_exists.mp live
+  exact cannotReplace ne s miss h
+
+private theorem silentKey {B : Tel μ} {Q : Program μ} {ops : LocalOps B}
+    {δ : Context} (ne : bothEnds ≠ δ) (depth : 1 < δ.types.length)
+    (s : Selected L Q δ ops) (miss : ∀ T, ops.term T duplicate = none) :
+    ¬ Replaces (LocalBranches.model (interpret L K Q) (localAtlas B)) B B expand (𝟙 B.1) := by
+  have ready := s.ready (H := K)
+  have values := s.term (H := K)
+  exact badReady (B := B) (J := interpret L K Q) ne depth ready
+    (fun T => (values T duplicate).trans (miss T))
+
+example :
+    CheckedTermSubst L bothEnds bothEnds.types expand ∧
+    assign (G₀) (fixedLeft (G₀).1) (G₀).2 (projection (G₀).2) expand = some (𝟙 (G₀).1) ∧
+    Replaces (LocalBranches.model (I₀) (localAtlas (G₀))) (G₀) (G₀) expand (𝟙 (G₀).1) ∧
+    ¬ Replaces (LocalBranches.model (interpret L K (twoKeys K F large)) (localAtlas (G₀)))
+      (G₀) (G₀) expand (𝟙 (G₀).1) := by
+  exact ⟨typedExpand, assignExpand (B := G₀) _, oldStable K F large,
+    silentKey K (B := G₀) different (by decide) (selectedNew K F large) (fun _ => rfl)⟩
+
+-- The fresh cube shifts the guards, and the new term binder shifts the variable.
+private def Lifted (B : Tel μ) (q : B.1 ⟶ HorizontalEnds.Bit)
+    (Z : RealizedTable μ μ B.1) : Prop :=
+    let W := push B (Z.reindex (𝟙 B.1))
+    let m := (ordinalComprehension μ).square (𝟙 B.1) Z
+    let r := LocalBranches.weakenPoints (G := B) (shiftEnds.pull q) A (Z.reindex (𝟙 B.1))
+    let f := (Z.reindex (𝟙 B.1)).display.proj ≫ projection B.2
+    CheckedTermSubst L (shifted.withTerm A) ((.id, A) :: shifted.types)
+      (faceExpand.reindexCube shift).lift ∧
+    assign W r (push B Z).2 f (faceExpand.reindexCube shift).lift = some m.map ∧
+    assign W r (push B Z).2 f (faceExpand.lift.reindexCube shift) = some m.map
+
+private theorem liftFace {B : Tel μ} (q : B.1 ⟶ HorizontalEnds.Bit)
+    (depth : B.2.depth = bothEnds.types.length) (Z : RealizedTable μ μ B.1) :
+    Lifted B q Z := by
+  have s : assign B (shiftEnds.pull q) B.2 (projection B.2) (faceExpand.reindexCube shift) =
+      some (𝟙 B.1) := by
+    apply (LocalBranches.assign_iff (G := B)).mpr
+    refine ⟨Category.id_comp _, ?_⟩
+    intro i b e
+    obtain ⟨T,v⟩ := b
+    exact shiftSends (B := B) (Z := T) q e
+  have sc := typedFace.scopeProof
+  rw [← depth] at sc
+  have h := (LocalBranches.assign_cube (G := B) (F := B) (shiftRows (B := B) q)
+    sc (projection B.2)).symm.trans s
+  exact LocalBranches.assign_lift_cube (G := B) (F := B) (A := A) (l := .zero)
+    typedFace (form.assumeFace (φ := face) rfl) rfl depth (shiftRows (B := B) q) h Z
+
+example : (PrefixFace.ops K F large).ty A = some (X₀) ∧
+    Lifted (G₀) F.toBase (X₀) :=
+  ⟨PrefixFace.ambient_type K F, liftFace (B := G₀) F.toBase F.depth (X₀)⟩
+
+example : (faceExpand.reindexCube shift).lift 2 =
+    .recOr (left.subst shift) (.var 2) (right.subst shift) (.var 2) := rfl
+
+example : (faceExpand.reindexCube shift).lift 2 ≠ faceExpand.reindexCube shift 1 := by decide
+
+-- Corrupt only the new slot. Keeping all older images cannot compensate
+-- for a variable beyond the end of the extended telescope.
+example {B : Tel μ} {Z : RealizedTable μ μ B.1} {δ : Context}
+    (p : Points δ B.1) (f : B.1 ⟶ LocalBranches.origin B.2) (ρ : TermSubst) :
+    assign B p (push B Z).2 f (Substitution.cons (.var B.2.depth) ρ) = none := by
+  have bad : slot B B.2.depth = none := by
+    have h := LocalBranches.slot_isSome B B.2.depth
+    cases e : slot B B.2.depth with
+    | none => rfl
+    | some w => simp [e] at h
+  simp [push, LocalBranches.assign, Substitution.cons, LocalBranches.read, bad]
+  intro _ _ _ h
+  cases h
+
+private theorem onlyCode {i : Nat} {l : Level}
+    (h : bothEnds.types[i]? = some (.id, Expr.univ l)) : i = 2 ∧ l = .zero := by
+  change [(Modality.id, Expr.var 1), (Modality.id, Expr.var 0), (Modality.id, Expr.univ .zero)][i]? =
+    some (Modality.id, Expr.univ l) at h
+  match i with
+  | 0 | 1 => cases h
+  | 2 => exact ⟨rfl, (Expr.univ.inj (congrArg Prod.snd (Option.some.inj h))).symm⟩
+  | n + 3 => cases h
+
+private theorem prefixCodes : Slots L K bothEnds.types (G₀) := by
+  intro i l h
+  obtain ⟨rfl, rfl⟩ := onlyCode h
+  exact ⟨PrefixFace.slot K F⟩
+
+private theorem preservesCodes : CodeImages L bothEnds.types bothEnds.types expand := by
+  intro i l h
+  obtain ⟨rfl, rfl⟩ := onlyCode h
+  exact (PrincipalLevel.var (i := 2) (Γ := bothEnds.types) rfl).universeType zero
+
+-- Use the computed table at the actual code variable.
+example :
+    CheckedTermSubst L (bothEnds.withTerm A) ((.id, A) :: bothEnds.types) expand.lift ∧
+    assign (push (G₀) ((X₀).reindex (𝟙 (G₀).1)))
+      (LocalBranches.weakenPoints (G := G₀) (p₀) A ((X₀).reindex (𝟙 (G₀).1)))
+      (push (G₀) (X₀)).2 (((X₀).reindex (𝟙 (G₀).1)).display.proj ≫ projection (G₀).2)
+      expand.lift = some ((ordinalComprehension μ).square (𝟙 (G₀).1) (X₀)).map := by
+  have d : Form (L := L) K bothEnds.types A .zero :=
+    .basic ((PrincipalLevel.var (i := 2) rfl).universeType zero)
+  have slots : Slots L K bothEnds.types (G₀) := prefixCodes K F
+  obtain ⟨_, raw, _, T, _, e, _, h⟩ := LocalBranches.assign_binder (G := G₀) (F := G₀)
+    (γ := bothEnds) (Δ := bothEnds.types) (p := p₀) large typedExpand d slots slots preservesCodes (assignExpand (B := G₀) (p₀))
+  have he : Formation.evaluate (L := L) K large bothEnds.types (G₀) A = some (X₀) :=
+    PrefixFace.ambient_type K F
+  have ht := Option.some.inj (e.symm.trans he)
+  subst T
+  exact ⟨raw, h⟩
+
+private def wrapCodes : TermSubst := fun i => .recOr .top (.var i) .top (.var i)
+
+-- All slots can be read even though formation does not evaluate a join as a code.
+example :
+    assign (G₀) (p₀) (G₀).2 (projection (G₀).2) wrapCodes = some (𝟙 (G₀).1) ∧
+    ¬ CodeImages L bothEnds.types bothEnds.types wrapCodes ∧
+    evalType L K bothEnds.types (G₀) (A.substTerm bothEnds.cubes wrapCodes) = none := by
+  refine ⟨(LocalBranches.assign_iff (G := G₀)).mpr ⟨Category.id_comp _, ?_⟩, ?_, rfl⟩
+  · have top : Names ((p₀).pull (𝟙 (G₀).1)) .top (𝟙 (G₀).1) := by
+      intro m n t
+      exact ⟨fun _ => trivial, fun _ => ⟨⟨t, rfl⟩⟩⟩
+    have g : Geometry (p₀) (𝟙 (G₀).1) .top .top (total (G₀).1) := ⟨top, top⟩
+    intro i b e
+    exact LocalBranches.repeat_read g
+      (LocalBranches.Images.rename (q := p₀) (Renames.refl (G₀)) e)
+  · intro c
+    obtain ⟨_, p, _⟩ := c (i := 2) (k := .zero) rfl
+    cases p
+
+private def FormedPair (J : PartialInterpretation (ordinary μ) L) : Prop :=
+  Derivable L (.termEq bothEnds duplicate x A) ∧ J.Valid (.termEq bothEnds duplicate x A) ∧
+  Derivable L (.termEq bothEnds nestedCopy duplicate A) ∧
+  J.Valid (.termEq bothEnds nestedCopy duplicate A)
+
+private theorem toPair {J : PartialInterpretation (ordinary μ) L}
+    (raw : Derivable L (.termEq bothEnds duplicate x A))
+    (v : J.Valid (.termEq bothEnds duplicate x A))
+    (r : Derivable L ((Judgment.termEq bothEnds duplicate x A).substTerm bothEnds.types expand))
+    (w : J.Valid ((Judgment.termEq bothEnds duplicate x A).substTerm bothEnds.types expand)) :
+    FormedPair J := by
+  have e : (Judgment.termEq bothEnds duplicate x A).substTerm bothEnds.types expand =
+      .termEq bothEnds nestedCopy duplicate A := rfl
+  rw [e] at r w
+  exact ⟨raw, v, r, w⟩
+
+private theorem atTelescope {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    {v : Section (ordinalSplit μ) Z} {l : Level}
+    (p : Points bothEnds B.1) {a : Atlas μ} (points : a.points bothEnds B = some p)
+    (ctx : Formation.telescope (L := L) K large (base bothEnds.cubes bothEnds.topes)
+      bothEnds.types = some B)
+    (src : Form (L := L) K bothEnds.types A l)
+    (ty : Formation.evaluate (L := L) K large bothEnds.types B A = some Z)
+    (slot : Substitution.slot B 1 = some ⟨Z, v⟩) :
+    FormedPair (LocalBranches.model (Formation.model (L := L) K large base) a) := by
+  obtain ⟨_, step, rules, vx⟩ := dupData (B := B) (Z := Z) (v := v) p slot
+  have d : LocalBranches.Equality B Z p L A (𝟙 B.1) bothEnds duplicate x :=
+    .step rules.sound.1 vx.sound.1 step
+  have track : LocalBranches.Tracks (G := B) (F := B) p p (𝟙 B.1) := fun _ _ _ _ => Iff.rfl
+  have telB : Telescope (L := L) K bothEnds.types := tel K
+  have ok := LocalBranches.Equality.formation (L := L) (f := projection B.2)
+    (p := p) (x := duplicate) (y := x) (A := A) (l := l) (γ := bothEnds) (G := B) (T := Z) (H := K) (large := large) (base := base)
+    (Δ := bothEnds.types) (F := B) (q := p) (atlas := a) (ρ := expand) (τ := 𝟙 B.1) d rules
+    vx telB telB ctx ctx src ty
+    typedExpand preservesCodes points points (assignExpand (B := B) p) track
+  exact toPair (J := LocalBranches.model (Formation.model (L := L) K large base) a)
+    ok.1 ok.2.1 ok.2.2.1 ok.2.2.2.1
+
+example :
+    ∃ B : Tel μ,
+      Formation.telescope (L := L) K large (base bothEnds.cubes bothEnds.topes) bothEnds.types =
+        some B ∧
+      FormedPair (LocalBranches.model (Formation.model (L := L) K large base) (localAtlas B)) := by
+  obtain ⟨B, e, _, _, vars⟩ := (tel K).compute (hμ := large) (base bothEnds.cubes bothEnds.topes)
+  obtain ⟨l, ⟨Z, v⟩, src, ty, hit⟩ := vars (i := 1) (A := .var 0) rfl
+  exact ⟨B, e, atTelescope K large (B := B) (Z := Z) (v := v) (l := l)
+    (fixedLeft B.1) (atPoints (B := B) _ _ _ _) e src ty hit⟩
 
 end
 end LocalControls

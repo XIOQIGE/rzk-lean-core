@@ -1524,3 +1524,291 @@ theorem missingAt {φ ψ : Tope} {x y : Expr}
 
 end
 end RzkBridge.Direct.LocalBranches
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.LocalBranches
+open Horizontal Substitution
+universe u
+noncomputable section
+variable {μ : Cardinal.{u}} {L : UniverseLimits} {δ : Context}
+    {G F W : Tel μ} {q : Points δ F.1}
+    {I : PartialInterpretation (ordinary μ) L} {atlas : Atlas μ}
+    {a : Expr} {b : Entry μ F.1}
+
+/-- The same local section after a renaming, in any chart which tracks the guards. -/
+theorem read_rename {η : TermRenaming} {τ : W.1 ⟶ F.1}
+    {γ : Context} {p : Points γ W.1}
+    (s : read F b.1 q (𝟙 F.1) a = some b.2)
+    (r : Renames F W η τ) (g : Tracks (G := F) (F := W) q p τ) :
+    read W (pull τ b).1 p (𝟙 W.1) (a.renameTerm η) = some (pull τ b).2 := by
+  have h := subst_section g (sends_rename r) δ.cubes s
+  rw [← Expr.substTerm_id (a.renameTerm η) δ.cubes, Expr.substTerm_renameTerm]
+  exact h
+
+/-- Only joins need a chart condition. The older substitution interface
+quantifies over every ready context, even at a fixed telescope. -/
+def Charts (I : PartialInterpretation (ordinary μ) L) (atlas : Atlas μ)
+    (F : Tel μ) (q : Points δ F.1) (a : Expr) (b : Entry μ F.1) : Prop :=
+  match a with
+  | .recOr .. =>
+    ∀ ⦃W : Tel μ⦄ ⦃η : TermRenaming⦄ ⦃τ : W.1 ⟶ F.1⦄, Renames F W η τ →
+      ∀ ⦃γ : Context⦄, I.ContextReady γ W →
+      ∃ p, atlas.points γ W = some p ∧ Tracks (G := F) (F := W) q p τ ∧
+        Compatible I W p (pull τ b).1 (a.renameTerm η)
+  | _ => True
+
+theorem stable (cmp : I.comprehension = ordinalComprehension μ)
+    (s : read F b.1 q (𝟙 F.1) a = some b.2)
+    (charts : Charts I atlas F q a b) :
+    Substitution.Stable (model I atlas) F a b := by
+  cases a with
+  | var i =>
+    rw [read] at s
+    obtain ⟨v, h, e⟩ := Option.map_eq_some_iff.mp s
+    have hv : v = b.2 := Subtype.ext
+      ((Category.id_comp v.val).symm.trans (congrArg Subtype.val e))
+    subst v
+    exact stable_var cmp (checkedSlot h)
+  | recOr φ x ψ y =>
+    intro W η τ r γ ok
+    obtain ⟨p, points, g, fit⟩ := charts r ok
+    exact denotes cmp points fit (read_rename (b := b) s r g)
+  | _ => simp only [read, reduceCtorEq] at s
+
+theorem Images.replaces {ρ : TermSubst} {σ : F.1 ⟶ G.1}
+    (h : Images G F q ρ σ)
+    (cmp : I.comprehension = ordinalComprehension μ)
+    (m : ∀ ⦃i : Nat⦄ ⦃c : Entry μ G.1⦄, slot G i = some c →
+      Charts I atlas F q (ρ i) (pull σ c)) :
+    Replaces (model I atlas) G F ρ σ :=
+  fun _ _ e => stable cmp (h e) (m e)
+
+end
+end RzkBridge.Direct.LocalBranches
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.LocalBranches
+open Horizontal Substitution
+universe u
+noncomputable section
+variable {μ : Cardinal.{u}} {δ : Context} {G F : Tel μ}
+    {q : Points δ F.1} {ρ : TermSubst} {τ : F.1 ⟶ G.1}
+private abbrev ord := ordinalComprehension μ
+
+theorem Images.lift (s : Images G F q ρ τ)
+    (T : RealizedTable μ μ G.1) (a : Expr) :
+    Images (push G T) (push F (T.reindex τ)) (weakenPoints (G := F) q a (T.reindex τ))
+      ρ.lift ((ord).square τ T).map := by
+  intro i c e
+  cases i with
+  | zero =>
+    have hc : Substitution.top T = c := Option.some.inj e
+    rw [← hc, top_square]
+    have id := Images.rename (q := weakenPoints (G := F) q a (T.reindex τ))
+      (Renames.refl (push F (T.reindex τ))) (i := 0)
+      (b := Substitution.top (T.reindex τ)) rfl
+    rw [pull_id] at id
+    exact id
+  | succ i =>
+    erw [slot_succ, Option.map_eq_some_iff] at e
+    obtain ⟨d, hd, rfl⟩ := e
+    have eq : pull ((ord).square τ T).map (pull T.display.proj d) =
+        pull (T.reindex τ).display.proj (pull τ d) := by
+      erw [← pull_comp, ← pull_comp]
+      exact congrArg (fun f => pull f d) ((ord).square τ T).commutes
+    erw [eq]
+    exact weaken (A := a) (X := T.reindex τ) (s hd)
+
+/-- Extending by a dependent binder computes the chosen comprehension
+square. The old replacements weaken and slot zero is the new variable. -/
+theorem assign_lift {f : F.1 ⟶ origin G.2}
+    (s : assign F q G.2 f ρ = some τ)
+    (T : RealizedTable μ μ G.1) (a : Expr) :
+    assign (push F (T.reindex τ)) (weakenPoints (G := F) q a (T.reindex τ))
+      (push G T).2 ((T.reindex τ).display.proj ≫ f) ρ.lift =
+      some ((ord).square τ T).map := by
+  obtain ⟨e, h⟩ := (assign_iff (G := G)).mp s
+  apply (assign_iff (G := push G T)).mpr
+  refine ⟨?_, h.lift T a⟩
+  change ((ord).square τ T).map ≫ T.display.proj ≫ projection G.2 = _
+  have comm : ((ord).square τ T).map ≫ T.display.proj =
+      (T.reindex τ).display.proj ≫ τ := ((ord).square τ T).commutes
+  erw [← Category.assoc, comm, Category.assoc, e]
+  rfl
+
+/-- Compute the same square using the lifted, cube-substituted images of
+the checked substitution. The binder display is supplied independently. -/
+theorem assign_lift_cube {L : UniverseLimits} {γ : Context} {Δ : TyCtx}
+    {Ξ : CubeCtx} {θ : CubeSubst Ξ γ.cubes} {p : Points (γ.retype Δ) F.1}
+    {r : Points ((γ.retype Δ).substCube θ) F.1}
+    {f : F.1 ⟶ origin G.2} {A : Expr} {l : Level}
+    (typed : CheckedTermSubst L γ Δ ρ)
+    (ty : Derivable L (.isType (γ.retype Δ) (A.substTerm γ.cubes ρ) l))
+    (sc : A.checkScope γ.cubes γ.types.length = true)
+    (depth : G.2.depth = γ.types.length)
+    (rows : CubeRows θ p r)
+    (s : assign F p G.2 f ρ = some τ)
+    (T : RealizedTable μ μ G.1) :
+    let a := (A.substCube θ).substTerm Ξ (ρ.reindexCube θ)
+    let q' := weakenPoints (G := F) r a (T.reindex τ)
+    CheckedTermSubst L ((γ.substCube θ).withTerm (A.substCube θ))
+      ((.id, a) :: ((γ.retype Δ).substCube θ).types) (ρ.reindexCube θ).lift ∧
+    assign (push F (T.reindex τ)) q' (push G T).2
+      ((T.reindex τ).display.proj ≫ f) (ρ.reindexCube θ).lift =
+      some ((ord).square τ T).map ∧
+    assign (push F (T.reindex τ)) q' (push G T).2
+      ((T.reindex τ).display.proj ≫ f) (ρ.lift.reindexCube θ) =
+      some ((ord).square τ T).map := by
+  have h := typed.scopeProof
+  rw [← depth] at h
+  have m := (assign_cube (G := G) rows h f).trans s
+  refine ⟨typed.liftTerm_substCube ty sc θ, assign_lift (G := G) m T _, ?_⟩
+  rw [TermSubst.lift_reindexCube]
+  exact assign_lift (G := G) m T _
+
+end
+end RzkBridge.Direct.LocalBranches
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.LocalBranches
+open Horizontal Substitution Formation
+universe u
+noncomputable section
+variable {μ : Cardinal.{u}} {L : UniverseLimits} {H : OrdinalHierarchy μ L.height}
+    {δ : Context} {Γ : TyCtx} {G F : Tel μ} {q : Points δ F.1}
+    {ρ : TermSubst} {τ : F.1 ⟶ G.1}
+
+private theorem variableCode {l : Level} {a : Expr} {b : Entry μ F.1}
+    (ty : UniverseType L δ.types a l)
+    (h : read F b.1 q (𝟙 F.1) a = some b.2) :
+    reads (initial L H (fun _ _ => F.1)) δ F a b := by
+  obtain ⟨_, p, _⟩ := ty
+  cases p with
+  | univ => cases h
+  | @var i _ _ =>
+    rw [read] at h
+    obtain ⟨v, k, e⟩ := Option.map_eq_some_iff.mp h
+    have hv : v = b.2 := Subtype.ext
+      ((Category.id_comp v.val).symm.trans (congrArg Subtype.val e))
+    subst v
+    exact reads_var (i := i) δ (checkedSlot k) rfl
+
+theorem Images.moves (r : Images G F q ρ τ)
+    (src : Slots L H Γ G) (dst : Slots L H δ.types F)
+    (codes : CodeImages L Γ δ.types ρ) :
+    Moves H Γ δ.types G F ρ τ where
+  src := src
+  dst := dst
+  codes := codes
+  decoded := by
+    intro i l e v
+    let J := initial L H (fun _ _ => F.1)
+    have z := r (i := i) (b := ⟨_, v.code⟩) v.lookup
+    have w := variableCode (H := H) (F := F) (b := pull τ ⟨_, v.code⟩) (codes e) z
+    erw [pull_code (H := H)] at w
+    obtain ⟨_, c, h, hc⟩ := dst.member (ctx := δ) (base := fun _ _ => F.1) (codes e)
+    have same : c = H.subst τ v.code := J.termDenotes_unique hc w
+    exact h.trans (congrArg some ((congrArg (H.decode _) same).trans (H.decode_subst τ v.code)))
+
+/-- The raw binder, its actual formation evaluations and the semantic
+substitution under it use the same input substitution and annotation. -/
+theorem assign_binder {γ : Context} {Δ : TyCtx} {p : Points (γ.retype Δ) F.1}
+    {f : F.1 ⟶ origin G.2} {A : Expr} {l : Level}
+    (large : μ.IsInaccessible)
+    (typed : CheckedTermSubst L γ Δ ρ)
+    (d : Form H γ.types A l)
+    (src : Slots L H γ.types G) (dst : Slots L H Δ F)
+    (codes : CodeImages L γ.types Δ ρ)
+    (s : assign F p G.2 f ρ = some τ) :
+    let a := A.substTerm γ.cubes ρ
+    Derivable L (.isType (γ.retype Δ) a l) ∧
+    CheckedTermSubst L (γ.withTerm A) ((.id, a) :: Δ) ρ.lift ∧
+    ∃ (hl : L.Allows l) (T : RealizedTable μ μ G.1),
+      T.Small (H.size (index L l hl)) ∧
+      evaluate H large γ.types G A = some T ∧
+      evaluate H large Δ F a = some (T.reindex τ) ∧
+      assign (push F (T.reindex τ)) (weakenPoints (G := F) p a (T.reindex τ))
+        (push G T).2 ((T.reindex τ).display.proj ≫ f) ρ.lift =
+        some ((ordinalComprehension μ).square τ T).map := by
+  have m := ((assign_iff (G := G)).mp s).2.moves src dst codes
+  have form := d.substitute (Ξ := γ.cubes) codes
+  have raw := form.erase (ctx := γ.retype Δ) typed.target rfl
+  obtain ⟨hl, T, e, small⟩ := d.compute (hμ := large) src
+  exact ⟨raw, typed.liftTerm raw (d.scope _), hl, T, small, e,
+    d.natural (Ξ := γ.cubes) m e, assign_lift (G := G) s T _⟩
+
+end
+end RzkBridge.Direct.LocalBranches
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.LocalBranches
+open Horizontal Substitution Formation
+universe u
+noncomputable section
+variable {μ : Cardinal.{u}} {L : UniverseLimits} {H : OrdinalHierarchy μ L.height}
+    {large : μ.IsInaccessible} {base : CubeCtx → TopeCtx → BisimplicialSet.{u}}
+    {atlas : Atlas μ} {γ : Context} {Δ : TyCtx} {G F : Tel μ} {p : Points γ G.1}
+    {q : Points (γ.retype Δ) F.1} {T : RealizedTable μ μ G.1} {l : Level}
+    {ρ : TermSubst} {τ : F.1 ⟶ G.1} {A x y : Expr}
+
+theorem compatibleFormation {t : Expr} :
+    Compatible (Formation.model (L := L) H large base) G p T t := by
+  cases t with
+  | recOr => exact .inl rfl
+  | _ => trivial
+
+theorem slotsOfTelescope
+    (d : Telescope H γ.types)
+    (h : telescope H large (base γ.cubes γ.topes) γ.types = some G)
+    (ok : CheckedContext L γ) :
+    (Formation.model H large base).ContextReady γ G ∧ Slots L H γ.types G := by
+  obtain ⟨W, e, dep, slots, _⟩ := d.compute (hμ := large) (base γ.cubes γ.topes)
+  have same := Option.some.inj (e.symm.trans h)
+  subst W
+  exact ⟨⟨h, ok, dep⟩, slots⟩
+
+/-- A checked substitution between computed telescopes. The evaluator
+itself supplies the annotation at the target and has no competing joins. -/
+theorem Equality.formation {f : F.1 ⟶ origin G.2}
+    (d : Equality G T p L A (𝟙 G.1) γ x y)
+    (a : Rule G T p L A (𝟙 G.1) γ x) (b : Rule G T p L A (𝟙 G.1) γ y)
+    (src : Telescope H γ.types) (dst : Telescope H Δ)
+    (gs : telescope H large (base γ.cubes γ.topes) γ.types = some G)
+    (ft : telescope H large (base γ.cubes γ.topes) Δ = some F)
+    (form : Form H γ.types A l) (e : evaluate H large γ.types G A = some T)
+    (typed : CheckedTermSubst L γ Δ ρ)
+    (codes : CodeImages L γ.types Δ ρ)
+    (points : atlas.points γ G = some p) (points' : atlas.points (γ.retype Δ) F = some q)
+    (s : assign F q G.2 f ρ = some τ) (g : Tracks (G := G) (F := F) p q τ) :
+    let J := model (Formation.model H large base) atlas
+    let j := Judgment.termEq γ x y A
+    Derivable L j ∧ J.Valid j ∧ Derivable L (j.substTerm Δ ρ) ∧ J.Valid (j.substTerm Δ ρ) ∧
+    ∃ v : Section (ordinalSplit μ) T, read G T p (𝟙 G.1) x = some v ∧
+      read G T p (𝟙 G.1) y = some v ∧
+      read F (T.reindex τ) q (𝟙 F.1) (x.substTerm γ.cubes ρ) =
+        some ((ordinalComprehension μ).reindex τ v) ∧
+      read F (T.reindex τ) q (𝟙 F.1) (y.substTerm γ.cubes ρ) =
+        some ((ordinalComprehension μ).reindex τ v) := by
+  obtain ⟨ctx, left⟩ := slotsOfTelescope (base := base) (γ := γ) src gs d.raw.checkedContext
+  obtain ⟨ctx', right⟩ := slotsOfTelescope (base := base) (γ := γ.retype Δ) dst ft typed.target
+  have images := ((assign_iff (G := G)).mp s).2
+  have m := images.moves left right codes
+  have ty := form.natural (Ξ := γ.cubes) m e
+  have h := d.valid a b rfl ctx e points compatibleFormation compatibleFormation
+  exact ⟨h.1, h.2.1, d.valid_subst typed g (images.sends T) a b rfl ctx' ty points'
+    compatibleFormation compatibleFormation⟩
+
+end
+end RzkBridge.Direct.LocalBranches
