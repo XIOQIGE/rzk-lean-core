@@ -4,24 +4,28 @@ import RzkCore.C1.Judgment
 # Explicit C1 replay in a directed root block
 
 Common specification `8c97f8ab716bc372`, reading edition
-`d63a8dfb6a436b5d542b22ddfd3334722b48b9c6`, K §§1,2,6,9 and the local verifier
+`d63a8dfb6a436b5d542b22ddfd3334722b48b9c6`, K §§1,2,4,6,9 and the local verifier
 in N §9. The input is a finite forest of scoped rule occurrences. Each rule
 fixes the entire judgment of every child, including its scope and common type.
 Those fields are intrinsic indices of the input grammar. At runtime replay checks
 the guard, selected index and literal result comparisons at their occurrences.
 
 This fragment covers formation of marked extensions with arbitrary ordered
-patch lists, the displayed atomic rules and family conversion, and forced
-evaluation at level zero with a variable, line or star result at an atomic
-type. The lookup and forcing nodes expand to the checked derived rules
-`Valid.variable` and `TermEq.forcePatch`. The latter builds both endpoint
-typings by insertion from the checked section, patch and entailment premises.
+patch lists, the displayed atomic rules, level-zero decoding, family
+conversion, evaluation typing on admitted tuples, and forced evaluation at level
+zero with a variable, line or star result at an atomic type. The lookup and
+forcing nodes expand to `Valid.variable` and `TermEq.forcePatch`. The latter
+builds both endpoint typings by insertion from the checked section, patch and
+entailment premises.
 Validity under domain extension and restriction also uses the corresponding
 derived rules. The occurrence forest retains the written premises of these
 macros. The theorem `verify_iff_decorated` characterizes success by a decoration
 of the exact supplied tree, retaining occurrences for later traversal.
-This replay has no proof search, normalization, abstraction, safety
-replay or parser.
+Decoding retains the exact code typing at `U₀` and `verifyDecoding` checks the
+ambient prefix. The evaluation typing node retains formation of the written
+label, section typing, the domain test and formation of the instantiated fiber.
+This replay has no proof search, normalization, abstraction,
+safety replay or parser.
 -/
 
 namespace RzkCore.C1.Verify
@@ -151,6 +155,8 @@ inductive Rule : List Goal → Goal → Type
   | unit {Γ : Block k n} : Rule [] (.form Γ .unit)
   | marked {Γ : Block k n} : Rule [] (.form Γ .marked)
   | universeForm {Γ : Block k n} : Rule [] (.form Γ (.universe uLevel))
+  | elForm {Γ : Block k n} {code : Term k n} :
+      Rule [.typing Γ code (.universe 0)] (.form Γ (.el 0 code))
   | family {Γ : Block k n} {t : Term k n} : Rule [.typing Γ t .marked] (.form Γ (.family t))
   | extension {Γ : Block k n} {ψ : Tope (k + arity)} {fiber : TypeAt (k + arity) n level} {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} :
       Rule [.form (Γ.domain arity ψ) fiber,
@@ -161,6 +167,13 @@ inductive Rule : List Goal → Goal → Type
   | lookup {Γ : Block k n} (i : Fin n) : Rule [.valid Γ] (.typing Γ (.var i) (Γ.lookup i).type)
   | star {Γ : Block k n} : Rule [.form Γ .unit] (.typing Γ .star .unit)
   | line {Γ : Block k n} : Rule [.form Γ .marked] (.typing Γ (.line r) .marked)
+  | eval {Γ : Block k n} {ψ : Tope (k + arity)} {fiber : TypeAt (k + arity) n level}
+      {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n}
+      {s : Term k n} {tuple : ShapeTuple k arity} :
+      Rule [.form Γ (.extension (.mk arity ψ fiber patches tag)),
+        .typing Γ s (.extension (.mk arity ψ fiber patches tag)),
+        .entails Γ.guard (ψ.subst tuple.insert), .form Γ (instanceType fiber tuple)]
+        (.typing Γ (.eval (.mk arity ψ fiber patches tag) s tuple) (instanceType fiber tuple))
   | convert {Γ : Block k n} {A : TypeAt k n level} {B : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A, .typeEq Γ A B, .form Γ B] (.typing Γ t B)
   | reflType {Γ : Block k n} {A : TypeAt k n level} : Rule [.form Γ A] (.typeEq Γ A A)
   | familyEq {Γ : Block k n} {t : Term k n} {u : Term k n} : Rule [.form Γ (.family t), .form Γ (.family u), .termEq Γ t u .marked]
@@ -238,6 +251,7 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | unit => exact Form.unit
   | marked => exact Form.marked
   | universeForm => exact Form.universe
+  | elForm => exact Form.el children.1
   | family =>
     exact Form.family children.1
   | extension =>
@@ -249,6 +263,9 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact HasType.star children.1
   | line =>
     exact HasType.line children.1
+  | eval =>
+    obtain ⟨hE, hs, hDomain, hFiber, _⟩ := children
+    exact HasType.eval hE hs hDomain hFiber
   | convert =>
     obtain ⟨h, he, hB, _⟩ := children
     exact HasType.convert h he hB
@@ -357,6 +374,27 @@ theorem verify_sound {proof : Forest [.forced Γ E s tuple i result type]}
 
 end
 
+/-- Replay ambient validity and the exact typing at the type indexed by the forest. -/
+def verifyTyping {Γ : Block k n} {t : Term k n} {A : TypeAt k n level}
+    (proof : Forest [.valid Γ, .typing Γ t A]) : Option (PLift (CheckedTyping Γ t A)) :=
+  proof.replay.map (fun evidence => ⟨⟨evidence.down.1, evidence.down.2.1⟩⟩)
+
+theorem verifyTyping_sound {Γ : Block k n} {t : Term k n} {A : TypeAt k n level}
+    {proof : Forest [.valid Γ, .typing Γ t A]}
+    (accepted : (verifyTyping proof).isSome = true) : CheckedTyping Γ t A :=
+  ((verifyTyping proof).get (by simpa using accepted)).down
+
+/-- Replay the ambient validity and exact formation of a level-zero decoding. -/
+def verifyDecoding {Γ : Block k n} {code : Term k n}
+    (proof : Forest [.valid Γ, .form Γ (.el 0 code)]) :
+    Option (PLift (CheckedForm Γ (.el 0 code))) :=
+  proof.replay.map (fun evidence => ⟨⟨evidence.down.1, evidence.down.2.1⟩⟩)
+
+theorem verifyDecoding_sound {Γ : Block k n} {code : Term k n}
+    {proof : Forest [.valid Γ, .form Γ (.el 0 code)]}
+    (accepted : (verifyDecoding proof).isSome = true) : CheckedForm Γ (.el 0 code) :=
+  ((verifyDecoding proof).get (by simpa using accepted)).down
+
 /-- A separate mathematical decoration. Side evidence here states entailment or
 literal agreement, with no reference to executable acceptance. -/
 inductive Decorated : List Goal → Type where
@@ -389,6 +427,16 @@ theorem verify_complete {k n arity : Nat} {Γ : Block k n} {E : Label k n arity 
     (verify proof.erase).isSome = true := by
   simpa [verify] using proof.replays
 
+theorem verifyTyping_complete {Γ : Block k n} {t : Term k n} {A : TypeAt k n level}
+    (proof : Decorated [.valid Γ, .typing Γ t A]) :
+    (verifyTyping proof.erase).isSome = true := by
+  simpa [verifyTyping] using proof.replays
+
+theorem verifyDecoding_complete {Γ : Block k n} {code : Term k n}
+    (proof : Decorated [.valid Γ, .form Γ (.el 0 code)]) :
+    (verifyDecoding proof.erase).isSome = true := by
+  simpa [verifyDecoding] using proof.replays
+
 /-- Successful traversal certifies the very same occurrences, including
 the ordered children of every conversion and overlap node. -/
 private theorem Forest.decorates (proof : Forest goals)
@@ -420,5 +468,28 @@ theorem verify_iff_decorated {k n arity : Nat} {Γ : Block k n} {E : Label k n a
     exact proof.decorates (by simpa [verify] using h)
   · rintro ⟨d, rfl⟩
     exact verify_complete d
+
+/-- Typing replay succeeds exactly when the supplied forest has a decoration. -/
+theorem verifyTyping_iff_decorated {Γ : Block k n} {t : Term k n} {A : TypeAt k n level}
+    (proof : Forest [.valid Γ, .typing Γ t A]) :
+    (verifyTyping proof).isSome = true ↔
+      ∃ d : Decorated [.valid Γ, .typing Γ t A], d.erase = proof := by
+  constructor
+  · intro h
+    exact proof.decorates (by simpa [verifyTyping] using h)
+  · rintro ⟨d, rfl⟩
+    exact verifyTyping_complete d
+
+/-- Decoding succeeds exactly when the supplied occurrence forest, including
+the ambient validity proof, has a decoration. -/
+theorem verifyDecoding_iff_decorated {Γ : Block k n} {code : Term k n}
+    (proof : Forest [.valid Γ, .form Γ (.el 0 code)]) :
+    (verifyDecoding proof).isSome = true ↔
+      ∃ d : Decorated [.valid Γ, .form Γ (.el 0 code)], d.erase = proof := by
+  constructor
+  · intro h
+    exact proof.decorates (by simpa [verifyDecoding] using h)
+  · rintro ⟨d, rfl⟩
+    exact verifyDecoding_complete d
 
 end RzkCore.C1.Verify
