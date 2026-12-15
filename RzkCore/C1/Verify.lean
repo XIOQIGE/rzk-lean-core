@@ -1,4 +1,4 @@
-import RzkCore.C1.Judgment
+import RzkCore.C1.Identity
 
 /-!
 # Explicit C1 replay in a directed root block
@@ -30,6 +30,9 @@ Abstraction retains the ordered patch agreements and a separate mark
 introduction. A moving observer needs safety throughout the domain. A fixed
 observer can also use equality there to a weakened ambient term. A forced
 equation may be reused only through the full forcing request.
+Based identity elimination checks the written motive in the endpoint and
+path telescope, and types its branch and result at their actual instances.
+Its beta rule records the literal reflexivity root.
 This replay has no proof search, normalization or parser.
 -/
 
@@ -187,6 +190,8 @@ inductive Rule : List Goal → Goal → Type
   | elForm {Γ : Block k n} {code : Term k n} :
       Rule [.typing Γ code (.universe 0)] (.form Γ (.el 0 code))
   | family {Γ : Block k n} {t : Term k n} : Rule [.typing Γ t .marked] (.form Γ (.family t))
+  | identity {Γ : Block k n} {A : TypeAt k n level} {a b : Term k n} :
+      Rule [.form Γ A, .typing Γ a A, .typing Γ b A] (.form Γ (.identity A a b))
   | extension {Γ : Block k n} {ψ : Tope (k + arity)} {fiber : TypeAt (k + arity) n level} {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} :
       Rule [.form (Γ.domain arity ψ) fiber,
         .patchTypes (Γ.domain arity ψ) fiber patches,
@@ -198,6 +203,14 @@ inductive Rule : List Goal → Goal → Type
   | line {Γ : Block k n} : Rule [.form Γ .marked] (.typing Γ (.line r) .marked)
   | quote {Γ : Block k n} {A : TypeAt k n 0} :
       Rule [.form Γ A, .form Γ (.universe 0)] (.typing Γ (.quote A) (.universe 0))
+  | identityRefl {Γ : Block k n} {A : TypeAt k n level} {a : Term k n} :
+      Rule [.typing Γ a A] (.typing Γ (.refl A a) (.identity A a a))
+  | j {Γ : Block k n} {A : TypeAt k n carrierLevel} {N : TypeAt k (n + 2) motiveLevel}
+      {a d b e : Term k n} :
+      Rule [.valid Γ, .typing Γ a A, .form ((Γ.snoc A).snoc (pathBinder A a)) N,
+        .typing Γ d (instantiateMotive N a (.refl A a)), .typing Γ b A,
+        .typing Γ e (.identity A a b)]
+        (.typing Γ (.j A a N d b e) (instantiateMotive N b e))
   | eval {Γ : Block k n} {ψ : Tope (k + arity)} {fiber : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n}
       {s : Term k n} {tuple : ShapeTuple k arity} :
@@ -207,6 +220,8 @@ inductive Rule : List Goal → Goal → Type
         (.typing Γ (.eval (.mk arity ψ fiber patches tag) s tuple) (instanceType fiber tuple))
   | convert {Γ : Block k n} {A : TypeAt k n level} {B : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A, .typeEq Γ A B, .form Γ B] (.typing Γ t B)
   | reflType {Γ : Block k n} {A : TypeAt k n level} : Rule [.form Γ A] (.typeEq Γ A A)
+  | symmType {Γ : Block k n} {A B : TypeAt k n level} :
+      Rule [.typeEq Γ A B] (.typeEq Γ B A)
   | elQuote {Γ : Block k n} {A : TypeAt k n 0} :
       Rule [.form Γ (.el 0 (.quote A)), .form Γ A] (.typeEq Γ (.el 0 (.quote A)) A)
   | elEq {Γ : Block k n} {c d : Term k n} :
@@ -216,6 +231,11 @@ inductive Rule : List Goal → Goal → Type
   | familyEq {Γ : Block k n} {t : Term k n} {u : Term k n} : Rule [.form Γ (.family t), .form Γ (.family u), .termEq Γ t u .marked]
       (.typeEq Γ (.family t) (.family u))
   | reflTerm {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A] (.termEq Γ t t A)
+  | jBeta {Γ : Block k n} {A : TypeAt k n carrierLevel} {N : TypeAt k (n + 2) motiveLevel}
+      {a d : Term k n} :
+      Rule [.valid Γ, .typing Γ a A, .form ((Γ.snoc A).snoc (pathBinder A a)) N,
+        .typing Γ d (instantiateMotive N a (.refl A a))]
+        (.termEq Γ (.j A a N d a (.refl A a)) d (instantiateMotive N a (.refl A a)))
   | lineEq {Γ : Block k n} {r s : IntervalExpr k} :
       Rule [.typing Γ (.line r) .marked, .typing Γ (.line s) .marked,
         .entails Γ.guard (.le r s), .entails Γ.guard (.le s r)]
@@ -351,6 +371,9 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | elForm => exact Form.el children.1
   | family =>
     exact Form.family children.1
+  | identity =>
+    obtain ⟨hA, ha, hb, _⟩ := children
+    exact Form.identity hA ha hb
   | extension =>
     obtain ⟨hB, hTypes, hOverlaps, hMark, _⟩ := children
     exact Form.extension hB hTypes hOverlaps hMark
@@ -361,6 +384,10 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | line =>
     exact HasType.line children.1
   | quote => exact HasType.quote children.1 children.2.1
+  | identityRefl => exact HasType.identityReflexivity children.1
+  | j =>
+    obtain ⟨hΓ, ha, hN, hd, hb, he, _⟩ := children
+    exact HasType.eliminateIdentity hΓ ha hN hd hb he
   | eval =>
     obtain ⟨hE, hs, hDomain, hFiber, _⟩ := children
     exact HasType.eval hE hs hDomain hFiber
@@ -369,6 +396,9 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact HasType.convert h he hB
   | reflType =>
     exact TypeEq.refl children.1
+  | symmType =>
+    have h : TypeEq .. := children.1
+    exact TypeEq.symm h.formations.2 h.formations.1 h
   | elQuote => exact TypeEq.elQuote children.1 children.2.1
   | elEq =>
     have h : TermEq _ _ _ (.universe 0) := children.1
@@ -381,6 +411,9 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact TypeEq.family hA hB he
   | reflTerm =>
     exact TermEq.refl children.1
+  | jBeta =>
+    obtain ⟨hΓ, ha, hN, hd, _⟩ := children
+    exact TermEq.computeJ hΓ ha hN hd
   | lineEq =>
     obtain ⟨h, h', le, ge, _⟩ := children
     exact TermEq.line h h' ⟨le, ge⟩
