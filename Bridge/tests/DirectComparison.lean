@@ -1159,5 +1159,83 @@ example :
     (selectedOld K F large) (selectedNew K F large)
     (PrefixFace.ambient_type K F) (PrefixFace.ambient_type K F) rfl rfl (concrete K F)
 
+open LocalBranches (assign projection)
+
+-- This assignment is computed at every slot, including the universe code.
+private theorem assignExpand {B : Tel μ} (p : Points bothEnds B.1) :
+    assign B p B.2 (projection B.2) expand = some (𝟙 B.1) := by
+  apply (LocalBranches.assign_iff (G := B)).mpr
+  refine ⟨Category.id_comp _, ?_⟩
+  have all : Names (p.pull (𝟙 B.1)) .top (𝟙 B.1) := by
+    intro m n t
+    exact ⟨fun _ => trivial, fun _ => ⟨⟨t, rfl⟩⟩⟩
+  intro i b e
+  obtain ⟨Z,v⟩ := b
+  exact expandReads (B := B) (Z := Z) p all e
+
+private theorem compound {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    (q : B.1 ⟶ HorizontalEnds.Bit) (depth : B.2.depth = bothEnds.types.length)
+    (d : LocalBranches.Rule B Z (endPoints.pull q) L A (𝟙 B.1) bothEnds outer) :
+    CheckedTermSubst L (bothEnds.withTerm A) bothEnds.types (.single outer) ∧
+    ∃ v : Section (ordinalSplit μ) Z,
+      assign B (endPoints.pull q) (push B Z).2 (projection B.2) (.single outer) = some v.val ∧
+      assign B (endPoints.pull q) (push B Z).2 (projection B.2)
+        (fun i => (TermSubst.single outer i).substTerm bothEnds.cubes expand) = some v.val ∧
+      assign B (shiftEnds.pull q) (push B Z).2 (projection B.2)
+        ((TermSubst.single outer).reindexCube shift) = some v.val := by
+  obtain ⟨s, v, _, h, _⟩ := d.single rfl
+  refine ⟨s, v, h, ?_, ?_⟩
+  · have same : LocalBranches.Tracks (G := B) (F := B) (endPoints.pull q)
+        (endPoints.pull q) (𝟙 B.1) := by intro m n w φ; rfl
+    have e := LocalBranches.assign_comp (G := push B Z) (F := B) (W := B) h
+      (assignExpand (B := B) (endPoints.pull q)) same
+    have i := Category.id_comp (projection B.2)
+    erw [i, Category.id_comp v.val] at e
+    exact e
+  · have scope : (TermSubst.single outer).Scoped bothEnds.cubes (push B Z).2.depth B.2.depth := by
+      change (TermSubst.single outer).Scoped bothEnds.cubes (B.2.depth + 1) B.2.depth
+      rw [depth]
+      exact s.scopeProof
+    have rows : LocalBranches.CubeRows shift (endPoints.pull q) (shiftEnds.pull q) :=
+      shiftRows (B := B) q
+    exact (LocalBranches.assign_cube (G := push B Z) (F := B) rows scope _).trans h
+
+example :
+    CheckedTermSubst L (bothEnds.withTerm A) bothEnds.types (.single outer) ∧
+    ∃ v : Section (ordinalSplit μ) (X₀),
+      assign (G₀) (p₀) (push (G₀) (X₀)).2 (projection (G₀).2) (.single outer) = some v.val ∧
+      assign (G₀) (p₀) (push (G₀) (X₀)).2 (projection (G₀).2)
+        (fun i => (TermSubst.single outer i).substTerm bothEnds.cubes expand) = some v.val ∧
+      assign (G₀) (shiftEnds.pull F.toBase) (push (G₀) (X₀)).2 (projection (G₀).2)
+        ((TermSubst.single outer).reindexCube shift) = some v.val :=
+  compound (B := G₀) (Z := X₀) F.toBase F.depth (concrete K F)
+
+-- The same telescope cannot use the inner branch as a global replacement.
+example : assign (G₀) (p₀) (push (G₀) (X₀)).2 (projection (G₀).2) (.single inner) = none := by
+  rw [LocalBranches.assign_single]
+  have e := noGlobal (B := G₀) (X₀) F.toBase
+    (IntervalBoundary.onFace K false true ≫ PrefixFace.lift K F) (by
+      rw [← PrefixFace.overFace_vertex, Category.assoc, ← Category.assoc (PrefixFace.lift _ _),
+        PrefixFace.lift_overFace, Category.id_comp, IntervalBoundary.onFace_vertex])
+  rw [e]
+  rfl
+
 end
 end LocalControls
+
+open RzkBridge.Direct RzkBridge.Direct.Formation RzkBridge.Direct.Substitution
+open RzkBridge.Direct.Horizontal
+
+-- An earlier substitution can interpret a lower universe. Such a value
+-- alone cannot justify a read by the variable/recOr evaluator.
+example {μ : Cardinal.{0}} {L : UniverseLimits} (K : OrdinalHierarchy μ L.height)
+    {δ : Context} {B : Tel μ} (p : Points δ B.1)
+    (base : CubeCtx → TopeCtx → BisimplicialSet.{0}) {l k : Level}
+    (hl : L.Allows l) (hk : L.Allows k) (lt : index L l hl < index L k hk) :
+    let Z := (K.family (index L k hk)).U B.1
+    let a := TermSubst.single (.univ l)
+    Replaces (initial L K base) (push B Z) B a (K.lower lt B.1).val ∧
+    LocalBranches.assign B p (push B Z).2 (LocalBranches.projection B.2) a = none := by
+  refine ⟨(lower_stable (H := K) (base := base) B hl hk lt).single rfl, ?_⟩
+  rw [LocalBranches.assign_single]
+  rfl

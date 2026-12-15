@@ -1068,3 +1068,217 @@ theorem Rule.mixed_valid {L : UniverseLimits} {e A : Expr} {Δ : TyCtx} {Ξ : Cu
 
 end
 end RzkBridge.Direct.LocalBranches
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.LocalBranches
+
+open Horizontal Substitution
+universe u
+noncomputable section
+variable {μ : Cardinal.{u}} {δ : Context}
+    {B : BisimplicialSet.{u}} {G F : Tel μ}
+    {q : Points δ F.1} {ρ : TermSubst} {τ : F.1 ⟶ G.1}
+
+private abbrev cmp := ordinalComprehension μ
+
+def origin : {B : BisimplicialSet.{u}} → InterpretedTelescope (ordinalSplit μ) B →
+    BisimplicialSet.{u}
+  | B, .base _ => B
+  | _, .extend g _ => origin g
+
+def projection : {B : BisimplicialSet.{u}} → (g : InterpretedTelescope (ordinalSplit μ) B) →
+    (B ⟶ origin g)
+  | _, .base _ => 𝟙 _
+  | _, .extend g T => T.display.proj ≫ projection g
+
+/-- Compute a telescope map from a map to the original base. At each
+extension read the replacement in the display pulled along the map so far. -/
+def assign (F : Tel μ) (q : Points δ F.1) : {B : BisimplicialSet.{u}} →
+    (g : InterpretedTelescope (ordinalSplit μ) B) → (F.1 ⟶ origin g) →
+    TermSubst → Option (F.1 ⟶ B)
+  | _, .base _, f, _ => some f
+  | _, .extend g T, f, ρ => do
+    let σ ← assign F q g f (Substitution.tail ρ)
+    let v ← read F (T.reindex σ) q (𝟙 F.1) (ρ 0)
+    return ((cmp).pair σ T v).val
+
+def Images (G F : Tel μ) (q : Points δ F.1) (ρ : TermSubst) (τ : F.1 ⟶ G.1) : Prop :=
+  ∀ ⦃i : Nat⦄ ⦃b : Entry μ G.1⦄, slot G i = some b →
+    read F (pull τ b).1 q (𝟙 F.1) (ρ i) = some (pull τ b).2
+
+theorem Images.sends (h : Images G F q ρ τ) (T : RealizedTable μ μ G.1) :
+    Sends G F T q ρ τ := fun _ _ e => h e
+
+theorem Images.cons (h : Images G F q (Substitution.tail ρ) τ)
+    (T : RealizedTable μ μ G.1) {v : Section (ordinalSplit μ) (T.reindex τ)}
+    (r : read F (T.reindex τ) q (𝟙 F.1) (ρ 0) = some v) :
+    Images (push G T) F q ρ ((cmp).pair τ T v).val := by
+  intro i c e
+  cases i with
+  | zero =>
+    have hc : Substitution.top T = c := Option.some.inj e
+    erw [← hc, top_pair]
+    exact r
+  | succ i =>
+    erw [slot_succ, Option.map_eq_some_iff] at e
+    obtain ⟨d, hd, rfl⟩ := e
+    have eq : pull ((cmp).pair τ T v).val (pull T.display.proj d) = pull τ d := by
+      erw [← pull_comp]
+      exact congrArg (fun f => pull f d) ((cmp).pair τ T v).property
+    erw [eq]
+    exact h hd
+
+theorem Images.tail (T : RealizedTable μ μ G.1)
+    {f : F.1 ⟶ T.display.total} (h : Images (push G T) F q ρ f) :
+    Images G F q (Substitution.tail ρ) (f ≫ T.display.proj) := by
+  intro i b e
+  rw [pull_comp]
+  apply h (i := i + 1)
+  rw [slot_succ, e]
+  rfl
+
+theorem Images.head (T : RealizedTable μ μ G.1)
+    {f : F.1 ⟶ T.display.total} (h : Images (push G T) F q ρ f) :
+    let σ := f ≫ T.display.proj
+    ∃ v : Section (ordinalSplit μ) (T.reindex σ),
+      read F (T.reindex σ) q (𝟙 F.1) (ρ 0) = some v ∧ ((cmp).pair σ T v).val = f := by
+  let σ := f ≫ T.display.proj
+  let v := (cmp).unpair σ T ⟨f, rfl⟩
+  have e : ((cmp).pair σ T v).val = f := congrArg Subtype.val ((cmp).pair_unpair _ _ _)
+  refine ⟨v, ?_, e⟩
+  have r := h (i := 0) (b := Substitution.top T) rfl
+  erw [← e, top_pair] at r
+  exact r
+
+theorem assign_iff {f : F.1 ⟶ origin G.2} :
+    assign F q G.2 f ρ = some τ ↔ τ ≫ projection G.2 = f ∧ Images G F q ρ τ := by
+  obtain ⟨B, g⟩ := G
+  induction g generalizing ρ with
+  | base B =>
+    constructor
+    · intro r
+      have a : f = τ := Option.some.inj r
+      exact ⟨(Category.comp_id τ).trans a.symm, by intro i b e; cases e⟩
+    · rintro ⟨e, _⟩
+      exact congrArg some (e.symm.trans (Category.comp_id τ))
+  | @extend B g T ih =>
+    change assign F q (.extend g T) f ρ = some τ ↔
+      τ ≫ T.display.proj ≫ projection g = f ∧ Images (push ⟨B, g⟩ T) F q ρ τ
+    simp only [assign, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def, Option.some.injEq]
+    constructor
+    · rintro ⟨σ, a, v, b, rfl⟩
+      obtain ⟨e, h⟩ := ih.mp a
+      refine ⟨?_, h.cons T b⟩
+      have eq : ((cmp).pair σ T v).val ≫ T.display.proj = σ := ((cmp).pair σ T v).property
+      rw [← Category.assoc, eq, e]
+    · rintro ⟨e, h⟩
+      obtain ⟨v, a, eq⟩ := Images.head (G := ⟨B,g⟩) (F := F) (f := τ) T h
+      have t := Images.tail (G := ⟨B,g⟩) (F := F) (f := τ) T h
+      have o : (τ ≫ T.display.proj) ≫ projection g = f :=
+        (Category.assoc τ T.display.proj (projection g)).trans e
+      exact ⟨τ ≫ T.display.proj, ih.mpr ⟨o, t⟩, v, a, eq⟩
+
+theorem Images.rename {ι : TermRenaming} (h : Renames G F ι τ) :
+    Images G F q (fun i => .var (ι i)) τ := by
+  intro i b e
+  obtain ⟨T, v⟩ := b
+  exact sends_rename h e
+
+theorem assign_id :
+    assign F q F.2 (projection F.2) Expr.var = some (𝟙 F.1) :=
+  (assign_iff (G := F)).mpr ⟨Category.id_comp _, Images.rename (Renames.refl F)⟩
+
+variable {ε : Context} {W : Tel μ} {r : Points ε W.1} {η : TermSubst} {σ : W.1 ⟶ F.1}
+
+theorem Images.comp (h : Images G F q ρ τ) (k : Images F W r η σ)
+    (t : Tracks (G := F) (F := W) q r σ) :
+    Images G W r (fun i => (ρ i).substTerm δ.cubes η) (σ ≫ τ) := by
+  intro i b e
+  rw [pull_comp]
+  exact subst_section t (k.sends _) δ.cubes (h e)
+
+theorem assign_comp {f : F.1 ⟶ origin G.2} {g : W.1 ⟶ origin F.2}
+    (a : assign F q G.2 f ρ = some τ) (b : assign W r F.2 g η = some σ)
+    (t : Tracks (G := F) (F := W) q r σ) :
+    assign W r G.2 (σ ≫ f) (fun i => (ρ i).substTerm δ.cubes η) = some (σ ≫ τ) := by
+  obtain ⟨e, h⟩ := (assign_iff (G := G)).mp a
+  exact (assign_iff (G := G)).mpr ⟨by rw [Category.assoc, e],
+    h.comp ((assign_iff (G := F)).mp b).2 t⟩
+
+theorem assign_single (T : RealizedTable μ μ F.1) (a : Expr) :
+    assign F q (push F T).2 (projection F.2) (.single a) =
+      (read F T q (𝟙 F.1) a).map fun v => v.val := by
+  simp only [push, assign, Option.bind_eq_bind, Option.pure_def]
+  change (assign F q F.2 (projection F.2) Expr.var).bind (fun σ =>
+    (read F (T.reindex σ) q (𝟙 F.1) a).bind fun v => some ((cmp).pair σ T v).val) = _
+  rw [assign_id, Option.bind_some]
+  have e : ∀ v : Section (ordinalSplit μ) T, ((cmp).pair (𝟙 F.1) T v).val = v.val := by
+    intro v
+    have id : (cmp).reindex (𝟙 F.1) v = v := (cmp).reindex_id v
+    have t : ((cmp).pair (𝟙 F.1) T ((cmp).reindex (𝟙 F.1) v)).val = v.val :=
+      ((cmp).pair_reindex _ v).trans (Category.id_comp _)
+    exact (congrArg (fun u => ((cmp).pair (𝟙 F.1) T u).val) id.symm).trans t
+  change (read F T q (𝟙 F.1) a).bind (fun v => some ((cmp).pair (𝟙 F.1) T v).val) = _
+  cases read F T q (𝟙 F.1) a with
+  | none => rfl
+  | some v => exact congrArg some (e v)
+
+theorem Rule.single {L : UniverseLimits} {a A : Expr} {T : RealizedTable μ μ F.1}
+    (h : Rule F T q L A (𝟙 F.1) δ a)
+    (sc : a.checkScope δ.cubes δ.types.length = true) :
+    CheckedTermSubst L (δ.withTerm A) δ.types (.single a) ∧
+    ∃ v : Section (ordinalSplit μ) T, read F T q (𝟙 F.1) a = some v ∧
+      assign F q (push F T).2 (projection F.2) (.single a) = some v.val ∧
+      Images (push F T) F q (.single a) v.val := by
+  obtain ⟨d, v, hv⟩ := h.sound
+  have e : assign F q (push F T).2 (projection F.2) (.single a) = some v.val := by
+    rw [assign_single, hv]
+    rfl
+  exact ⟨.single d sc, v, hv, e, ((assign_iff (G := push F T)).mp e).2⟩
+
+/-- For scoped substitutions the assignment itself is unchanged when
+the cube reindexing recovers the original rows on the target telescope. -/
+theorem assign_cube {θ : CubeSubst ε.cubes δ.cubes} {s : Points ε F.1}
+    {n : Nat} (h : CubeRows θ q s) (sc : ρ.Scoped δ.cubes G.2.depth n)
+    (f : F.1 ⟶ origin G.2) :
+    assign F s G.2 f (ρ.reindexCube θ) = assign F q G.2 f ρ := by
+  apply Option.ext
+  intro τ
+  rw [assign_iff (G := G), assign_iff (G := G)]
+  apply and_congr_right
+  intro _
+  have eq : ∀ ⦃i : Nat⦄ ⦃b : Entry μ G.1⦄, slot G i = some b →
+      read F (pull τ b).1 s (𝟙 F.1) (ρ.reindexCube θ i) =
+      read F (pull τ b).1 q (𝟙 F.1) (ρ i) := by
+    intro i b e
+    have hi : i < G.2.depth := by
+      apply of_decide_eq_true
+      rw [← slot_isSome, e]
+      rfl
+    exact h.read_eq (sc hi) (𝟙 F.1)
+  exact ⟨fun a _ _ e => (eq e).symm.trans (a e), fun a _ _ e => (eq e).trans (a e)⟩
+
+/-- Agreement with an existing semantic substitution uses local
+computability at the pulled table. A denotation alone need not be local. -/
+theorem Images.of_replaces {L : UniverseLimits}
+    {I : PartialInterpretation (ordinary μ) L} {atlas : Atlas μ}
+    (s : Replaces I G F ρ τ)
+    (cmp : I.comprehension = ordinalComprehension μ)
+    (ctx : I.ContextReady δ F) (points : atlas.points δ F = some q)
+    (ready : ∀ ⦃i : Nat⦄ ⦃b : Entry μ G.1⦄, slot G i = some b →
+      Compatible I F q (pull τ b).1 (ρ i) ∧
+      (read F (pull τ b).1 q (𝟙 F.1) (ρ i)).isSome = true) :
+    Images G F q ρ τ := by
+  intro i b e
+  obtain ⟨fit, h⟩ := ready e
+  obtain ⟨v, r⟩ := Option.isSome_iff_exists.mp h
+  have old : (model I atlas).TermDenotes δ F (pull τ b).1 (ρ i) (pull τ b).2 :=
+    retains ((s e).here ctx)
+  exact r.trans (congrArg some ((model I atlas).termDenotes_unique
+    (denotes cmp points fit r) old))
+
+end
+end RzkBridge.Direct.LocalBranches
