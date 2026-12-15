@@ -449,7 +449,6 @@ example (atlas : Atlas μ) (c : Horizontal.Cover (concrete K).1)
   change evaluateOr (L := L) K hμ labelsAt atlas Γ (concrete K) X .top x .bot y = some s at den
   simp [evaluateOr, miss] at den
 
-
 -- Evaluate both endpoints of η on the same changed telescope.
 example {D : BisimplicialSet.{0}} (g : D ⟶ HorizontalEnds.H) :
     ∃ (G F : Tel μ) (σ : F.1 ⟶ G.1) (v : Entry μ G.1),
@@ -955,7 +954,6 @@ example {B : Tel μ} {Z : RealizedTable μ μ B.1} {p : Points bothEnds B.1}
 example : LocalBranches.Compatible (I₀) (G₀) (p₀) (X₀) b := by
   exact .inr (installedAgreement K F large)
 
-
 -- The fresh cube coordinate is fixed at zero. Endpoint guards must read
 -- the old coordinate at index one, which still sees both colors.
 private abbrev shift := CubeSubst.weaken .interval bothEnds.cubes
@@ -1219,6 +1217,135 @@ example : assign (G₀) (p₀) (push (G₀) (X₀)).2 (projection (G₀).2) (.si
         PrefixFace.lift_overFace, Category.id_comp, IntervalBoundary.onFace_vertex])
   rw [e]
   rfl
+
+-- The overlap in recOrEq uses typed equality on the intersection.
+private theorem plain {B : Tel μ} (q : B.1 ⟶ HorizontalEnds.Bit)
+    {Z : RealizedTable μ μ B.1} {u v : Section (ordinalSplit μ) Z}
+    (i : Substitution.slot B 1 = some ⟨Z, u⟩) (j : Substitution.slot B 0 = some ⟨Z, v⟩) :
+    LocalBranches.Rule B Z (endPoints.pull q) L A (𝟙 B.1) bothEnds b := by
+  have g : Geometry (endPoints.pull q) (𝟙 B.1) left right (endpoints.pullbackCover q) :=
+    ⟨namesLeft.pull (endpoints.comparison q).leftExact,
+      namesRight.pull (endpoints.comparison q).rightExact⟩
+  obtain ⟨c, hit⟩ := LocalBranches.choose g
+  have a := (first.assumeFace (φ := face) rfl).assumeFace (φ := left) rfl
+  have w := second.assumeFace (φ := face) rfl
+  have leftBoth := a.assumeFace (φ := right) rfl
+  have rightBoth := (w.assumeFace (φ := left) rfl).assumeFace (φ := right) rfl
+  have empty : TopeEntails Γ.cubes (((bothEnds.withFace left).withFace right).topes) .bot :=
+    verifyTopeCert_sound (c := .zeroNeOne (.eqTrans (.var 0) (.eqSymm (.assume 1)) (.assume 0))) rfl
+  exact .joinEq (form.assumeFace (φ := face) rfl) hit
+    (.var (v := u) (i := 1) a i) (.var (v := v) (i := 0) (w.assumeFace (φ := right) rfl) j)
+    rfl (fun _ _ z => (endPoints.pull q).ok z)
+    (.step leftBoth rightBoth (.absurd leftBoth rightBoth empty)) (.assume (.head _))
+
+-- Compare the nested join with the old, occupied boundary. On the left
+-- transitivity passes through inner, which cannot be read globally.
+private theorem piecewise {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    (q : B.1 ⟶ HorizontalEnds.Bit)
+    (a : LocalBranches.Rule B Z (endPoints.pull q) L A (𝟙 B.1) bothEnds outer)
+    (d : LocalBranches.Rule B Z (endPoints.pull q) L A (𝟙 B.1) bothEnds b) :
+    LocalBranches.Equality B Z (endPoints.pull q) L A (𝟙 B.1) bothEnds outer b := by
+  let c := endpoints.pullbackCover q
+  have g : Geometry (endPoints.pull q) (𝟙 B.1) left right c :=
+    ⟨namesLeft.pull (endpoints.comparison q).leftExact,
+      namesRight.pull (endpoints.comparison q).rightExact⟩
+  obtain ⟨oa, v, h⟩ := a.sound
+  have ob := d.sound.1
+  have parts := LocalBranches.split_named h g
+  refine .cover oa ob g ?_ ?_ (.assume (.head _))
+  · have i := inner_typed
+    have x₀ := (first.assumeFace (φ := face) rfl).assumeFace (φ := left) rfl
+    have x₁ := x₀.assumeFace (φ := left) rfl
+    have ol := oa.assumeFace (φ := left) rfl
+    have bl := ob.assumeFace (φ := left) rfl
+    have l : TopeEntails Γ.cubes (bothEnds.withFace left).topes left := .assume (.head _)
+    have f : Names ((endPoints.pull q).pull (c.i ≫ 𝟙 B.1)) left (𝟙 c.U) := by
+      intro m n z
+      exact ⟨fun _ => (g.1 _).mp ⟨⟨z, rfl⟩⟩, fun _ => ⟨⟨z, rfl⟩⟩⟩
+    exact .trans (.step ol i (.left ol (i.assumeFace (φ := left) rfl) l))
+      (.trans (.step i x₀ (.left i x₁ l)) (.symm (.step bl x₀ (.left bl x₁ l)))
+        (Option.isSome_iff_exists.mpr ⟨_, LocalBranches.betaLeft parts.1 f⟩))
+      (Option.isSome_iff_exists.mpr ⟨_, parts.1⟩)
+  · have y₀ := (second.assumeFace (φ := face) rfl).assumeFace (φ := right) rfl
+    have y₁ := y₀.assumeFace (φ := right) rfl
+    have or' := oa.assumeFace (φ := right) rfl
+    have br := ob.assumeFace (φ := right) rfl
+    have r : TopeEntails Γ.cubes (bothEnds.withFace right).topes right := .assume (.head _)
+    exact .trans (.step or' y₀ (.right or' y₁ r)) (.symm (.step br y₀ (.right br y₁ r)))
+      (Option.isSome_iff_exists.mpr ⟨_, parts.2⟩)
+
+private theorem compareBoth {B : Tel μ} {Z : RealizedTable μ μ B.1}
+    (q : B.1 ⟶ HorizontalEnds.Bit)
+    (H : OrdinalHierarchy μ L.height) {Q : Program μ} {ops : LocalOps B}
+    (s : Selected L Q bothEnds ops) (ty : ops.ty A = some Z)
+    (miss : ops.term Z outer = none)
+    (old : (interpret L H Q).interpOtherTerm bothEnds B Z b =
+      LocalBranches.read B Z (endPoints.pull q) (𝟙 B.1) b)
+    (a : LocalBranches.Rule B Z (endPoints.pull q) L A (𝟙 B.1) bothEnds outer)
+    {u v : Section (ordinalSplit μ) Z}
+    (i : Substitution.slot B 1 = some ⟨Z, u⟩) (j : Substitution.slot B 0 = some ⟨Z, v⟩) :
+    Derivable L (.termEq bothEnds outer b A) ∧
+    (LocalBranches.model (interpret L H Q)
+      (atCover bothEnds left right B (endPoints.pull q) (endpoints.pullbackCover q))).Valid
+        (.termEq bothEnds outer b A) := by
+  have d := plain (B := B) (Z := Z) (u := u) (v := v) q i j
+  have e := piecewise (B := B) (Z := Z) q a d
+  have r := e.valid (I := interpret L H Q)
+    (atlas := atCover bothEnds left right B (endPoints.pull q) (endpoints.pullbackCover q))
+    a d rfl (s.ready (H := H)) ((s.type (H := H) A).trans ty)
+    (atPoints (B := B) (endPoints.pull q) left right (endpoints.pullbackCover q))
+    (.inl ((s.term (H := H) Z outer).trans miss)) (.inr old)
+  exact ⟨r.1, r.2.1⟩
+
+private theorem eqAtPrefix :
+    Derivable L (.termEq bothEnds outer b A) ∧
+    (LocalBranches.model (I₀) (atlas₀)).Valid (.termEq bothEnds outer b A) := by
+  have i := F.lookup 1
+  have j := F.lookup 0
+  rw [lookup_x] at i
+  rw [lookup_y] at j
+  exact compareBoth (B := G₀) (Z := X₀) F.toBase K (PrefixFace.select K F large)
+    (PrefixFace.ambient_type K F) rfl (installedAgreement K F large) (concrete K F)
+    (u := (ordinalComprehension μ).reindex F.map (IntervalTelescope.older K))
+    (v := (ordinalComprehension μ).reindex F.map (IntervalTelescope.newest K)) i j
+
+private def Together (W : World μ L) (a : Atlas μ) (D : BisimplicialSet.{0}) : Prop :=
+  let M := LocalBranches.shared W a
+  ¬ (Weakened.model W).Valid (.hasType bothEnds outer A) ∧
+  M.Valid (.hasType bothEnds outer A) ∧ M.Valid (.termEq bothEnds outer b A) ∧
+  M.Valid Mounted.Case.boundary.raw ∧ M.Valid (Mounted.Case.beta D).raw
+
+private theorem onWorld {W : World μ L} {D : BisimplicialSet.{0}}
+    (tower : W.H = K) (hit : W.charts bothEnds = PrefixFace.program K F large bothEnds)
+    (boundary : Mounted.Proof W .boundary) (beta : Mounted.Proof W (.beta D)) :
+    Together W (atlas₀) D := by
+  have s := PrefixFace.select K F large
+  have old := LocalBranches.missingAt (W := W) (G := G₀) (T := X₀)
+    (γ := bothEnds) (Q := PrefixFace.program K F large) (φ := left) (ψ := right) (x := inner)
+    (y := y) (A := A) hit s (PrefixFace.ambient_type K F) rfl
+  have ok := atChart (B := G₀) (Z := X₀) (p₀) (endpoints.pullbackCover F.toBase)
+    left right inner y A W.H s (PrefixFace.ambient_type K F) rfl (concrete K F)
+  have eq : (LocalBranches.model (interpret L W.H (PrefixFace.program K F large))
+      (atlas₀)).Valid (.termEq bothEnds outer b A) := by
+    rw [tower]
+    exact (eqAtPrefix K F large).2
+  exact ⟨old, LocalBranches.atChart (W := W) (G := G₀)
+    (Q := PrefixFace.program K F large) (atlas := atlas₀)
+    (j := .hasType bothEnds outer A) hit s ok.2,
+    LocalBranches.atChart (W := W) (G := G₀) (Q := PrefixFace.program K F large)
+      (atlas := atlas₀) (j := .termEq bothEnds outer b A) hit s eq,
+    (LocalBranches.mounted (atlas := atlas₀) boundary).2.1,
+    (LocalBranches.mounted (atlas := atlas₀) beta).2.1⟩
+
+private def endpointAtlas : Atlas μ := atlas₀
+
+example (D : BisimplicialSet.{0}) :
+    Together (Mounted.replay K large D) (endpointAtlas K (PrefixFace.changeBase K)) D := by
+  apply onWorld K (PrefixFace.changeBase K) large
+  · rfl
+  · simp only [Mounted.replay, ite_true]
+  · exact (Mounted.interval K large D).2
+  · exact (Mounted.pointed K large D).2
 
 end
 end LocalControls
