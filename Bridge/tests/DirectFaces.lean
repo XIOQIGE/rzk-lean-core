@@ -253,16 +253,23 @@ private theorem duplicateImage {G : Tel μ} {Z : RealizedTable μ μ G.1}
     exact LocalBranches.repeat_read (LocalBranches.found inner) good
   · exact good
 
+private def atZero : CubeSubst [] Γ.cubes := CubeSubst.single (Ξ := []) .zero
+
 private theorem moved :
     let J := Nested.model (L := L) K hμ hints
     let R := Expr.restrict V face nested
     let j := Judgment.isType (Γ.withTerm A) R .zero
     let k := Judgment.subType (Γ.withTerm A) R V (.lam R (.var 0))
     (Derivable L j ∧ J.Valid j) ∧ (Derivable L k ∧ J.Valid k) ∧
-    ∃ (G : Tel μ) (Z : RealizedTable μ μ G.1) (o : Restricted.Output G),
+    (∃ (G : Tel μ) (Z : RealizedTable μ μ G.1) (o : Restricted.Output G),
       Nested.resolve (L := L) K hμ hints Γ G A face b = some o ∧
       Nested.resolve (L := L) K hμ hints (Γ.withTerm A) (push G Z) V face nested =
-        some (o.reindex (F := push G Z) Z.display.proj) := by
+        some (o.reindex (F := push G Z) Z.display.proj)) ∧
+    let γ := (Γ.withTerm A).substCube atZero
+    let Y := Expr.restrict V (face.subst atZero) (nested.substCube atZero)
+    let j₀ := Judgment.isType γ Y .zero
+    let k₀ := Judgment.subType γ Y V (.lam Y (.var 0))
+    (Derivable L j₀ ∧ J.Valid j₀) ∧ (Derivable L k₀ ∧ J.Valid k₀) := by
   obtain ⟨G, e, _, s, vars⟩ := (tel K).compute (hμ := hμ) (Shapes.base Γ.cubes Γ.topes)
   obtain ⟨_, Z, a, _⟩ := (formA K).compute (hμ := hμ) s
   have f : Formation.telescope (L := L) K hμ (Shapes.base Γ.cubes Γ.topes) Δ = some (push G Z) := by
@@ -303,7 +310,13 @@ private theorem moved :
     ((LocalBranches.assign_iff (G := G) (F := push G Z) (τ := Z.display.proj)).mpr
       ⟨by change _ = (Z.display.proj ≫ LocalBranches.projection G.2) ≫ 𝟙 _
           exact (Category.comp_id _).symm, duplicateImage q⟩)
-  exact ⟨h.1.2.2, h.2.1.2.2, G, Z, h.2.2⟩
+  have u := Nested.mixed (G := G) (F₀ := push G Z) (Δ := Δ) (τ₀ := Z.display.proj)
+    atZero hints (tel K) (.extend (tel K) (formA K))
+    e f (formA K) a hit pts src typedNest codes rfl rfl
+    ((LocalBranches.assign_iff (G := G) (F := push G Z) (τ := Z.display.proj)).mpr
+      ⟨by change _ = (Z.display.proj ≫ LocalBranches.projection G.2) ≫ 𝟙 _
+          exact (Category.comp_id _).symm, duplicateImage q⟩)
+  exact ⟨h.1.2.2, h.2.1.2.2, ⟨G, Z, h.2.2⟩, u.1.2.2, u.2.1.2.2⟩
 
 #print axioms moved
 end

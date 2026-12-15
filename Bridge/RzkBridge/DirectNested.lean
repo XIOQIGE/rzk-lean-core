@@ -310,3 +310,220 @@ theorem action {l : Level} (hints : Terms.Hints)
 
 end
 end RzkBridge.Direct.Nested
+
+/-! ## Mixed ordinary and cube substitutions on a computed face -/
+
+namespace RzkBridge.Direct.Nested
+open Formation Substitution Shapes Restricted LocalBranches CategoryTheory.Limits
+noncomputable section
+
+variable {μ : Cardinal.{0}} {L : UniverseLimits} {H : OrdinalHierarchy μ L.height}
+    {large : μ.IsInaccessible} {γ δ : Context} {G F : Tel μ} {A x : Expr} {φ : Tope}
+    {Δ : TyCtx} {θ : CubeSubst δ.cubes γ.cubes}
+    {X : RealizedTable μ μ G.1} {c : Cut (atlas μ) γ G φ}
+    {d : Cut (atlas μ) δ F (φ.subst θ)} {τ : F.1 ⟶ G.1} {k : d.F.1 ⟶ c.F.1}
+    {p : Horizontal.Points (γ.withFace φ) c.F.1}
+    {q : Horizontal.Points (δ.withFace (φ.subst θ)) d.F.1} {t : TermSubst}
+
+attribute [local instance] Cut.mono
+
+theorem cubeSquare (sc : φ.checkScope γ.cubes = true)
+    (rows : CubeRows θ (c.points.pull τ) d.points) :
+    ∃ k, IsPullback k d.i c.i τ := by
+  apply namedSquare c.names
+  intro m n z
+  have a := ShapeContexts.holds_subst horizontalInterval θ (d.points.row z) sc
+  rw [rows] at a
+  exact (d.names z).trans a
+
+theorem faceRows (rows : CubeRows θ (c.points.pull τ) d.points)
+    (face : IsPullback k d.i c.i τ)
+    (src : (atlas μ).points (γ.withFace φ) c.F = some p)
+    (dst : (atlas μ).points (δ.withFace (φ.subst θ)) d.F = some q) :
+    CubeRows (γ := γ.withFace φ) (δ := δ.withFace (φ.subst θ)) θ (p.pull k) q := by
+  obtain ⟨p', e, u⟩ := c.target
+  obtain ⟨q', f, v⟩ := d.target
+  have a := Option.some.inj (e.symm.trans src)
+  have b := Option.some.inj (f.symm.trans dst)
+  subst p' q'
+  intro m n z
+  have eq := ConcreteCategory.congr_hom (NatTrans.congr_app (NatTrans.congr_app face.w m) n) z
+  change ((c.i.app m).app n) (((k.app m).app n) z) =
+    ((τ.app m).app n) (((d.i.app m).app n) z) at eq
+  have l : q.row z = d.points.row (((d.i.app m).app n) z) := Subtype.ext (v z)
+  apply Subtype.ext
+  rw [l]
+  erw [rows (((d.i.app m).app n) z)]
+  change _ = (p.row (((k.app m).app n) z)).val
+  rw [u, eq]
+  rfl
+
+theorem mixedRead {v : Section (ordinalSplit μ) (X.reindex c.i)}
+    (face : IsPullback k d.i c.i τ)
+    (rows : CubeRows θ (c.points.pull τ) d.points)
+    (src : (atlas μ).points (γ.withFace φ) c.F = some p)
+    (dst : (atlas μ).points (δ.withFace (φ.subst θ)) d.F = some q)
+    (dep : c.F.2.depth = G.2.depth)
+    (u : Images G F d.points (t.reindexCube θ) τ)
+    {n : Nat} (scope : t.Scoped γ.cubes G.2.depth n)
+    (sc : x.checkScope γ.cubes G.2.depth = true)
+    (h : read c.F (X.reindex c.i) p (𝟙 c.F.1) x = some v) :
+    let T := (X.reindex τ).reindex d.i
+    let w := c.value (X := X) (v := v) face
+    read d.F T q (𝟙 d.F.1) ((x.substTerm γ.cubes t).substCube θ) = some w ∧
+    read d.F T q (𝟙 d.F.1) ((x.substCube θ).substTerm δ.cubes (t.reindexCube θ)) = some w := by
+  have g := faceRows rows face src dst
+  have m := faceImages face dst dep u
+  rw [← dep] at scope sc
+  obtain ⟨s, b⟩ := mixed_section (G := c.F) (F := d.F) (ρ := t) g (m.sends _) scope sc h
+  have r := c.value_pack (X := X) (v := v) face
+  exact ⟨transfer (d := d) r s, transfer (d := d) r b⟩
+
+/-- Recompute an ordinary assignment over the changed shape context. The map
+is the composite with the cartesian projection, even for non-variable images. -/
+theorem changeAssignment {Ξ : CubeCtx} (θ : CubeSubst Ξ γ.cubes)
+    (sc : γ.topes.all (Tope.checkScope γ.cubes) = true)
+    (src : Telescope H γ.types) (dst : Telescope H Δ)
+    (e : telescope H large (base γ.cubes γ.topes) γ.types = some G)
+    (f : telescope H large (base γ.cubes γ.topes) Δ = some F)
+    (scope : t.Scoped γ.cubes γ.types.length Δ.length)
+    (assigned : assign F ((points (γ.retype Δ)).pull (dropTo F (root f).1)) G.2
+      (over F G ((root f).1.trans (root e).1.symm)) t = some τ) :
+    let δ := (γ.retype Δ).substCube θ
+    ∃ (W : Tel μ) (σ : W.1 ⟶ F.1)
+      (g : telescope H large (base Ξ (γ.topes.subst θ)) δ.types = some W),
+      IsPullback σ (dropTo W (root g).1) (dropTo F (root f).1) (realizeMap (cube θ sc)) ∧
+      assign W ((points δ).pull (dropTo W (root g).1)) G.2
+        (dropTo W (root g).1 ≫ realizeMap (cube θ sc) ≫ eqToHom (root e).1.symm)
+        (t.reindexCube θ) = some (σ ≫ τ) := by
+  let δ := (γ.retype Δ).substCube θ
+  obtain ⟨D, W, σ, u, v, a, b, m, n, pb, r, _⟩ :=
+    dst.cartesian (hμ := large) (realizeMap (cube θ sc))
+  have same := Option.some.inj (a.symm.trans f)
+  subst D
+  obtain ⟨h, rfl⟩ := projects m
+  obtain ⟨i, rfl⟩ := projects n
+  have g : telescope H large (base Ξ (γ.topes.subst θ)) δ.types = some W := by
+    rw [show δ.types = Δ from constantTypes (γ := γ.retype Δ) dst θ]
+    exact b
+  refine ⟨W, σ, g, pb, (assign_iff (G := G)).mpr ?_⟩
+  obtain ⟨k, images⟩ := (assign_iff (G := G)).mp assigned
+  constructor
+  · rw [Category.assoc, k]
+    erw [← Category.assoc (dropTo W i) (realizeMap (cube θ sc)), ← pb.w]
+    simp only [Shapes.over, dropTo, Category.assoc]
+    erw [eqToHom_trans]
+  · have row : CubeRows θ (((points (γ.retype Δ)).pull (dropTo F h)).pull σ)
+        ((points δ).pull (dropTo W i)) := by
+      have z : ((points (γ.retype Δ)).pull (dropTo F h)).pull σ =
+          (points (γ.retype Δ)).pull (dropTo W i ≫ realizeMap (cube θ sc)) :=
+        congrArg (points (γ.retype Δ)).pull pb.w
+      rw [z]
+      exact fun _ _ _ => rfl
+    obtain ⟨D, tD, dep, _⟩ := src.compute (hμ := large) (base γ.cubes γ.topes)
+    have eq := Option.some.inj (tD.symm.trans e)
+    subst D
+    intro j y slotY
+    have bound : j < G.2.depth := by
+      apply of_decide_eq_true
+      rw [← slot_isSome, slotY]
+      rfl
+    rw [dep] at bound
+    rw [pull_comp]
+    exact cube_section row r (scope bound) (images slotY)
+
+/-- Recompute the restriction and its explicit forgetting after a checked
+ordinary assignment and a typed cube substitution. The result for either
+order is the reindexing of the entire source output along the same composite. -/
+theorem mixed {Ξ : CubeCtx} (θ : CubeSubst Ξ γ.cubes)
+    {F₀ : Tel μ} {τ₀ : F₀.1 ⟶ G.1} {l : Level} (hints : Terms.Hints)
+    (src : Telescope H γ.types) (dst : Telescope H Δ)
+    (e : telescope H large (base γ.cubes γ.topes) γ.types = some G)
+    (f₀ : telescope H large (base γ.cubes γ.topes) Δ = some F₀)
+    (a : Form H γ.types A l) (ev : evaluate H large γ.types G A = some X)
+    (hit : faces H large γ G φ = some c)
+    (pts : (atlas μ).points (γ.withFace φ) c.F = some p)
+    (rule : LocalBranches.Rule c.F (X.reindex c.i) p L A (𝟙 c.F.1) (γ.withFace φ) x)
+    (typed : CheckedTermSubst L γ Δ t) (codes : CodeImages L γ.types Δ t)
+    (sc : γ.topes.all (Tope.checkScope γ.cubes) = true)
+    (xsc : x.checkScope γ.cubes γ.types.length = true)
+    (a₀ : assign F₀ ((points (γ.retype Δ)).pull (dropTo F₀ (root f₀).1)) G.2
+      (Shapes.over F₀ G ((root f₀).1.trans (root e).1.symm)) t = some τ₀) :
+    let R := Expr.restrict A φ x
+    let j := Judgment.isType γ R l
+    let k := Judgment.subType γ R A (.lam R (.var 0))
+    let J := model (L := L) H large hints
+    let ψ := ShapeContextMap.substitution (Γ := γ.retype Δ) θ sc
+    let u := (j.substTerm Δ t).reindexCube ψ
+    let w := (k.substTerm Δ t).reindexCube ψ
+    (Derivable L j ∧ J.Valid j ∧ Derivable L u ∧ J.Valid u) ∧
+    (Derivable L k ∧ J.Valid k ∧ Derivable L w ∧ J.Valid w) ∧
+    let δ := (γ.retype Δ).substCube θ
+    ∃ (F : Tel μ) (σ : F.1 ⟶ F₀.1) (o : Output G)
+      (f : telescope H large (base Ξ (γ.topes.subst θ)) δ.types = some F),
+      IsPullback σ (dropTo F (root f).1) (dropTo F₀ (root f₀).1) (realizeMap (cube θ sc)) ∧
+      resolve H large hints γ G A φ x = some o ∧
+      let Y := (A.substTerm γ.cubes t).substCube θ
+      resolve H large hints δ F Y (φ.subst θ) ((x.substTerm γ.cubes t).substCube θ) =
+        some (o.reindex (F := F) (σ ≫ τ₀)) ∧
+      resolve H large hints δ F ((A.substCube θ).substTerm Ξ (t.reindexCube θ)) (φ.subst θ)
+        ((x.substCube θ).substTerm Ξ (t.reindexCube θ)) = some (o.reindex (F := F) (σ ≫ τ₀)) := by
+  obtain ⟨F, σ, f, square, assigned⟩ :=
+    changeAssignment (γ := γ) θ sc src dst e f₀ typed.scopeProof a₀
+  let τ := σ ≫ τ₀
+  obtain ⟨b, v, read⟩ := rule.sound
+  have scopes : (φ :: γ.topes).all (Tope.checkScope γ.cubes) = true := b.checkedContext.topeScope
+  rw [List.all_cons, Bool.and_eq_true] at scopes
+  have ok := src.checked (ctx := γ) rfl sc
+  have raw := Derivable.restrictForm (a.erase ok rfl) b
+  obtain ⟨ready, s⟩ := slotsOfTelescope (base := base) (γ := γ) src e ok
+  let δ := (γ.retype Δ).substCube θ
+  have fixed : δ.types = Δ := constantTypes (γ := γ.retype Δ) dst θ
+  have dst' : Telescope H δ.types := by rw [fixed]; exact dst
+  obtain ⟨target, w⟩ := slotsOfTelescope (base := base) (γ := δ) dst' f (typed.target.substCube θ)
+  obtain ⟨hl, Y, ty, sm⟩ := a.compute (hμ := large) s
+  have eq := Option.some.inj (ty.symm.trans ev)
+  subst Y
+  obtain ⟨c', h, source, _⟩ := placed (γ := γ) (φ := φ) src e
+  have same := Option.some.inj (h.symm.trans hit)
+  subst c'
+  obtain ⟨d, next, last, _⟩ := placed (γ := δ) (φ := φ.subst θ) dst' f
+  obtain ⟨q, sel, _⟩ := d.target
+  have first := ((assign_iff (G := G)).mp assigned).2
+  have code : CodeImages L γ.types δ.types (t.reindexCube θ) := by
+    rw [fixed]
+    intro i k h
+    change UniverseType L Δ ((t i).substCube θ) k
+    rw [constantType (H := H) (Form.basic (codes h)) θ]
+    exact codes h
+  have m := first.moves s w code
+  have moved := a.natural (Ξ := Ξ) m ev
+  have tr := assignedRows (G := G) (F := F) (γ := γ) (Δ := Δ) sc (root e).1 (root f).1 assigned
+  have r := Option.some.inj ((selected (G := G) (γ := γ) (root e).1).symm.trans c.source)
+  have r' := Option.some.inj
+    ((selected (G := F) (γ := δ) (root f).1).symm.trans d.source)
+  rw [r, r'] at tr
+  rw [r'] at first
+  obtain ⟨k, pb⟩ := cubeSquare (c := c) (d := d) scopes.1 tr
+  obtain ⟨W, tw, dep, _⟩ := src.compute (hμ := large) (base γ.cubes (φ :: γ.topes))
+  have wf := Option.some.inj (tw.symm.trans source)
+  subst W
+  have scope := typed.scopeProof
+  rw [← ready.2.2] at scope xsc
+  obtain ⟨one, two⟩ := mixedRead pb tr pts sel (dep.trans ready.2.2.symm) first scope xsc read
+  have l := sound hints raw ready hit source ev pts read hl sm
+  have ev' : evaluate H large δ.types F ((A.substTerm γ.cubes t).substCube θ) =
+      some (X.reindex τ) := by
+    rw [Expr.substTerm_substCube, constantType a θ]
+    exact moved
+  have u := sound hints ((raw.substTerm typed).substCube θ) target next last ev' sel one hl
+    (sm.reindex τ)
+  refine ⟨⟨l.1.1, l.1.2, u.1⟩, ⟨l.2.1.1, l.2.1.2, u.2.1⟩,
+    F, σ, _, f, square, localRead hit source ev pts read, ?_⟩
+  rw [c.output_reindex (d := d) pb]
+  refine ⟨localRead next last ev' sel one, ?_⟩
+  rw [constantType a θ]
+  exact localRead next last moved sel two
+
+end
+end RzkBridge.Direct.Nested
