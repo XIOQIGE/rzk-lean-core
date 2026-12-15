@@ -11,9 +11,9 @@ Those fields are intrinsic indices of the input grammar. At runtime replay check
 the guard, selected index and literal result comparisons at their occurrences.
 
 This fragment covers formation of marked extensions with arbitrary ordered
-patch lists, the displayed atomic rules, level-zero decoding, family
-conversion, evaluation typing on admitted tuples, and forced evaluation at level
-zero with a variable, line or star result at an atomic type. The lookup and
+patch lists, the displayed atomic rules, level-zero quotation and decoding,
+family conversion, evaluation typing on admitted tuples, and forced evaluation
+at level zero with a variable, line or star result at an atomic type. The lookup and
 forcing nodes expand to `Valid.variable` and `TermEq.forcePatch`. The latter
 builds both endpoint typings by insertion from the checked section, patch and
 entailment premises.
@@ -22,10 +22,15 @@ derived rules. The occurrence forest retains the written premises of these
 macros. The theorem `verify_iff_decorated` characterizes success by a decoration
 of the exact supplied tree, retaining occurrences for later traversal.
 Decoding retains the exact code typing at `U₀` and `verifyDecoding` checks the
-ambient prefix. The evaluation typing node retains formation of the written
-label, section typing, the domain test and formation of the instantiated fiber.
-This replay has no proof search, normalization, abstraction,
-safety replay or parser.
+ambient prefix. The decode-quote rule retains both endpoint formations and
+`verifyTypeEq` checks the ambient prefix. The evaluation typing node retains
+formation of the written label, section typing, the domain test and formation
+of the instantiated fiber.
+Abstraction retains the ordered patch agreements and a separate mark
+introduction. A moving observer needs safety throughout the domain. A fixed
+observer can also use equality there to a weakened ambient term. A forced
+equation may be reused only through the full forcing request.
+This replay has no proof search, normalization or parser.
 -/
 
 namespace RzkCore.C1.Verify
@@ -110,6 +115,11 @@ inductive Goal where
   | typing (Γ : Block k n) (t : Term k n) (A : TypeAt k n level)
   | typeEq (Γ : Block k n) (A B : TypeAt k n level)
   | termEq (Γ : Block k n) (t u : Term k n) (A : TypeAt k n level)
+  | safe (Γ : Block k n) (subject : Term k n)
+  | agreements (Γ : Block k n) (body : Term k n) (B : TypeAt k n level)
+      (patches : PatchList k n)
+  | markIntro (Γ : Block k n) (arity : Nat) (ψ : Tope (k + arity))
+      (tag : Mark (k + arity) n) (body : Term (k + arity) n)
   | mark (Γ : Block k n) (B : TypeAt k n level) (tag : Mark k n)
   | patchTypes (Γ : Block k n) (B : TypeAt k n level) (patches : PatchList k n)
   | overlapRow (Γ : Block k n) (B : TypeAt k n level) (face : Tope k)
@@ -129,6 +139,10 @@ def Goal.holds : Goal → Prop
   | .typing Γ t A => HasType Γ t A
   | .typeEq Γ A B => TypeEq Γ A B
   | .termEq Γ t u A => TermEq Γ t u A
+  | .safe Γ subject => Safe Γ subject
+  | .agreements Γ body B patches =>
+    ∀ {i face value}, PatchAt patches i face value → TermEq (Γ.restrict face) body value B
+  | .markIntro Γ arity ψ tag body => MarkIntro (arity := arity) Γ ψ tag body
   | .mark Γ B tag => MarkForm Γ B tag
   | .patchTypes Γ B patches =>
     ∀ {i face value}, PatchAt patches i face value → HasType (Γ.restrict face) value B
@@ -167,6 +181,8 @@ inductive Rule : List Goal → Goal → Type
   | lookup {Γ : Block k n} (i : Fin n) : Rule [.valid Γ] (.typing Γ (.var i) (Γ.lookup i).type)
   | star {Γ : Block k n} : Rule [.form Γ .unit] (.typing Γ .star .unit)
   | line {Γ : Block k n} : Rule [.form Γ .marked] (.typing Γ (.line r) .marked)
+  | quote {Γ : Block k n} {A : TypeAt k n 0} :
+      Rule [.form Γ A, .form Γ (.universe 0)] (.typing Γ (.quote A) (.universe 0))
   | eval {Γ : Block k n} {ψ : Tope (k + arity)} {fiber : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n}
       {s : Term k n} {tuple : ShapeTuple k arity} :
@@ -176,6 +192,8 @@ inductive Rule : List Goal → Goal → Type
         (.typing Γ (.eval (.mk arity ψ fiber patches tag) s tuple) (instanceType fiber tuple))
   | convert {Γ : Block k n} {A : TypeAt k n level} {B : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A, .typeEq Γ A B, .form Γ B] (.typing Γ t B)
   | reflType {Γ : Block k n} {A : TypeAt k n level} : Rule [.form Γ A] (.typeEq Γ A A)
+  | elQuote {Γ : Block k n} {A : TypeAt k n 0} :
+      Rule [.form Γ (.el 0 (.quote A)), .form Γ A] (.typeEq Γ (.el 0 (.quote A)) A)
   | familyEq {Γ : Block k n} {t : Term k n} {u : Term k n} : Rule [.form Γ (.family t), .form Γ (.family u), .termEq Γ t u .marked]
       (.typeEq Γ (.family t) (.family u))
   | reflTerm {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A] (.termEq Γ t t A)
@@ -189,6 +207,54 @@ inductive Rule : List Goal → Goal → Type
       Rule [.form Γ A, .typing (Γ.snoc A) observer .marked] (.mark Γ A (.fixed observer))
   | moving {Γ : Block k n} {A : TypeAt k n level} {observer : Term k (n + 1)} :
       Rule [.form Γ A, .typing (Γ.snoc A) observer .marked] (.mark Γ A (.moving observer))
+  | forcedEquation {Γ : Block k n} {E : Label k n arity 0} {s : Term k n}
+      {tuple : ShapeTuple k arity} {position : Nat}
+      {result : LiteralTerm k n} {type : LiteralType k n} :
+      Rule [.forced Γ E s tuple position result type]
+        (.termEq Γ (.eval E s tuple) result.term type.type)
+  | agreementsNil {Γ : Block k n} {body : Term k n} {B : TypeAt k n level} :
+      Rule [] (.agreements Γ body B .nil)
+  | agreementsCons {Γ : Block k n} {body value : Term k n} {B : TypeAt k n level}
+      {φ : Tope k} {tail : PatchList k n} :
+      Rule [.termEq (Γ.restrict φ) body value B, .agreements Γ body B tail]
+        (.agreements Γ body B (.cons φ value tail))
+  | safeLine {Γ : Block k n} {r : IntervalExpr k} :
+      Rule [.typing Γ (.line r) .marked] (.safe Γ (.line r))
+  | safeEq {Γ : Block k n} {t u : Term k n} :
+      Rule [.typing Γ u .marked, .safe Γ t, .termEq Γ t u .marked] (.safe Γ u)
+  | safeMoving {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
+      {patches : PatchList (k + arity) n} {observer : Term (k + arity) (n + 1)}
+      {s : Term k n} {tuple : ShapeTuple k arity} :
+      Rule [.typing Γ (observationAt observer tuple
+          (.eval (.mk arity ψ B patches (.moving observer)) s tuple)) .marked,
+        .typing Γ (.eval (.mk arity ψ B patches (.moving observer)) s tuple) (instanceType B tuple),
+        .typing Γ s (.extension (.mk arity ψ B patches (.moving observer))),
+        .entails Γ.guard (ψ.subst tuple.insert)]
+        (.safe Γ (observationAt observer tuple
+          (.eval (.mk arity ψ B patches (.moving observer)) s tuple)))
+  | introPlain {Γ : Block k n} {ψ : Tope (k + arity)} {body : Term (k + arity) n} :
+      Rule [] (.markIntro Γ arity ψ .plain body)
+  | introMoving {Γ : Block k n} {ψ : Tope (k + arity)}
+      {observer : Term (k + arity) (n + 1)} {body : Term (k + arity) n} :
+      Rule [.safe (Γ.domain arity ψ) (observation observer body)]
+        (.markIntro Γ arity ψ (.moving observer) body)
+  | introFixedSafe {Γ : Block k n} {ψ : Tope (k + arity)}
+      {observer : Term (k + arity) (n + 1)} {body : Term (k + arity) n} :
+      Rule [.safe (Γ.domain arity ψ) (observation observer body)]
+        (.markIntro Γ arity ψ (.fixed observer) body)
+  | introFixedConstant {Γ : Block k n} {ψ : Tope (k + arity)}
+      {observer : Term (k + arity) (n + 1)} {body : Term (k + arity) n} {d : Term k n} :
+      Rule [.typing Γ d .marked, .termEq (Γ.domain arity ψ) (observation observer body)
+        (d.subst (Substitution.weakenShapes (root k n) arity)) .marked]
+        (.markIntro Γ arity ψ (.fixed observer) body)
+  | abs {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
+      {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} {body : Term (k + arity) n} :
+      Rule [.form Γ (.extension (.mk arity ψ B patches tag)),
+        .typing (Γ.domain arity ψ) body B,
+        .agreements (Γ.domain arity ψ) body B patches,
+        .markIntro Γ arity ψ tag body]
+        (.typing Γ (.abs (.mk arity ψ B patches tag) body)
+          (.extension (.mk arity ψ B patches tag)))
   | typesNil {Γ : Block k n} {A : TypeAt k n level} : Rule [] (.patchTypes Γ A .nil)
   | typesCons {Γ : Block k n} {φ : Tope k} {A : TypeAt k n level} {t : Term k n} {tail : PatchList k n} :
       Rule [.typing (Γ.restrict φ) t A, .patchTypes Γ A tail]
@@ -263,6 +329,7 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact HasType.star children.1
   | line =>
     exact HasType.line children.1
+  | quote => exact HasType.quote children.1 children.2.1
   | eval =>
     obtain ⟨hE, hs, hDomain, hFiber, _⟩ := children
     exact HasType.eval hE hs hDomain hFiber
@@ -271,6 +338,7 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact HasType.convert h he hB
   | reflType =>
     exact TypeEq.refl children.1
+  | elQuote => exact TypeEq.elQuote children.1 children.2.1
   | familyEq =>
     obtain ⟨hA, hB, he, _⟩ := children
     exact TypeEq.family hA hB he
@@ -289,6 +357,32 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | moving =>
     obtain ⟨hB, ho, _⟩ := children
     exact MarkForm.moving hB ho
+  | forcedEquation =>
+    have result : ForcedAt .. := children.1
+    exact result.equation.derives
+  | agreementsNil =>
+    intro _ _ _ h
+    cases h
+  | agreementsCons =>
+    obtain ⟨head, tail, _⟩ := children
+    intro _ _ _ h
+    cases h with
+    | first => exact head
+    | next h => exact tail h
+  | safeLine => exact Safe.line children.1
+  | safeEq =>
+    obtain ⟨typed, safe, same, _⟩ := children
+    exact Safe.eq typed safe same
+  | safeMoving =>
+    obtain ⟨typed, evaluated, head, admitted, _⟩ := children
+    exact Safe.movingEval typed evaluated head admitted
+  | introPlain => exact MarkIntro.plain
+  | introMoving => exact MarkIntro.moving children.1
+  | introFixedSafe => exact MarkIntro.fixedSafe children.1
+  | introFixedConstant => exact MarkIntro.fixedConstant children.1 children.2.1
+  | abs =>
+    obtain ⟨formed, typed, agree, intro, _⟩ := children
+    exact HasType.abs formed typed agree intro
   | typesNil =>
     intro _ _ _ h
     cases h
@@ -346,8 +440,10 @@ inductive Forest : List Goal → Type where
       Forest (goal :: goals)
 
 /-- Replay visits only the written occurrences and returns exact mathematical
-evidence. The local side tests use literal syntax or finite entailment. -/
-private def Forest.replay : Forest goals → Option (PLift (HoldsAll goals))
+evidence for the listed goals. It checks ambient validity only where a
+validity premise is written. The local side tests use literal syntax or
+finite entailment. -/
+def Forest.replay : Forest goals → Option (PLift (HoldsAll goals))
   | .nil => some ⟨True.intro⟩
   | .cons rule children rest => do
     let checkedChildren ← children.replay
@@ -395,6 +491,16 @@ theorem verifyDecoding_sound {Γ : Block k n} {code : Term k n}
     (accepted : (verifyDecoding proof).isSome = true) : CheckedForm Γ (.el 0 code) :=
   ((verifyDecoding proof).get (by simpa using accepted)).down
 
+/-- Replay the ambient validity and both exact endpoints of a type equality. -/
+def verifyTypeEq {Γ : Block k n} {A B : TypeAt k n level}
+    (proof : Forest [.valid Γ, .typeEq Γ A B]) : Option (PLift (CheckedTypeEq Γ A B)) :=
+  proof.replay.map (fun evidence => ⟨⟨evidence.down.1, evidence.down.2.1⟩⟩)
+
+theorem verifyTypeEq_sound {Γ : Block k n} {A B : TypeAt k n level}
+    {proof : Forest [.valid Γ, .typeEq Γ A B]}
+    (accepted : (verifyTypeEq proof).isSome = true) : CheckedTypeEq Γ A B :=
+  ((verifyTypeEq proof).get (by simpa using accepted)).down
+
 /-- A separate mathematical decoration. Side evidence here states entailment or
 literal agreement, with no reference to executable acceptance. -/
 inductive Decorated : List Goal → Type where
@@ -437,24 +543,40 @@ theorem verifyDecoding_complete {Γ : Block k n} {code : Term k n}
     (verifyDecoding proof.erase).isSome = true := by
   simpa [verifyDecoding] using proof.replays
 
+theorem verifyTypeEq_complete {Γ : Block k n} {A B : TypeAt k n level}
+    (proof : Decorated [.valid Γ, .typeEq Γ A B]) :
+    (verifyTypeEq proof.erase).isSome = true := by
+  simpa [verifyTypeEq] using proof.replays
+
 /-- Successful traversal certifies the very same occurrences, including
 the ordered children of every conversion and overlap node. -/
+private theorem Forest.replay_cons {rule : Rule premises goal}
+    {children : Forest premises} {rest : Forest goals}
+    (pass : (Forest.cons rule children rest).replay.isSome = true) :
+    children.replay.isSome = true ∧ rule.condition ∧ rest.replay.isSome = true := by
+  cases hc : children.replay with
+  | none => simp [Forest.replay, hc] at pass
+  | some _ =>
+    by_cases h : rule.condition
+    · cases hr : rest.replay with
+      | none => simp [Forest.replay, hc, hr, h] at pass
+      | some _ => exact ⟨rfl, h, rfl⟩
+    · simp [Forest.replay, hc, h] at pass
+
+/-- Reconstruct the local side evidence of a successfully replayed forest. -/
+def Forest.decorate (proof : Forest goals) (pass : proof.replay.isSome = true) :
+    { d : Decorated goals // d.erase = proof } :=
+  match proof with
+  | .nil => ⟨.nil, rfl⟩
+  | .cons rule children rest =>
+    have evidence := Forest.replay_cons pass
+    let child := children.decorate evidence.1
+    let tail := rest.decorate evidence.2.2
+    ⟨.cons rule evidence.2.1 child.val tail.val, by simp [Decorated.erase, child.property, tail.property]⟩
+
 private theorem Forest.decorates (proof : Forest goals)
-    (accepted : proof.replay.isSome = true) : ∃ d : Decorated goals, d.erase = proof := by
-  induction proof with
-  | nil => exact ⟨.nil, rfl⟩
-  | cons rule children rest childrenIH restIH =>
-    cases hc : children.replay with
-    | none => simp [Forest.replay, hc] at accepted
-    | some _ =>
-      by_cases h : rule.condition
-      · cases hr : rest.replay with
-        | none => simp [Forest.replay, hc, h, hr] at accepted
-        | some _ =>
-          obtain ⟨child, rfl⟩ := childrenIH (by simp [hc])
-          obtain ⟨tail, rfl⟩ := restIH (by simp [hr])
-          exact ⟨.cons rule h child tail, rfl⟩
-      · simp [Forest.replay, hc, h] at accepted
+    (pass : proof.replay.isSome = true) : ∃ d : Decorated goals, d.erase = proof :=
+  ⟨(proof.decorate pass).val, (proof.decorate pass).property⟩
 
 /-- A successful certificate has an independent decoration of its exact
 occurrence tree. This retains the supplied evidence for later traversal. -/
@@ -491,5 +613,16 @@ theorem verifyDecoding_iff_decorated {Γ : Block k n} {code : Term k n}
     exact proof.decorates (by simpa [verifyDecoding] using h)
   · rintro ⟨d, rfl⟩
     exact verifyDecoding_complete d
+
+/-- Acceptance of a type equality certifies the exact supplied forest. -/
+theorem verifyTypeEq_iff_decorated {Γ : Block k n} {A B : TypeAt k n level}
+    (proof : Forest [.valid Γ, .typeEq Γ A B]) :
+    (verifyTypeEq proof).isSome = true ↔
+      ∃ d : Decorated [.valid Γ, .typeEq Γ A B], d.erase = proof := by
+  constructor
+  · intro h
+    exact proof.decorates (by simpa [verifyTypeEq] using h)
+  · rintro ⟨d, rfl⟩
+    exact verifyTypeEq_complete d
 
 end RzkCore.C1.Verify
