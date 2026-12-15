@@ -11,8 +11,9 @@ forced readback is limited to the literal endpoints and types of the #1667
 public verifier. Reindexing acts on the whole annotated application and
 runs the evaluator again in the changed block.
 
-The next decoding case needs formation and replay of `El₀(c)` with
-`c : U₀` in a valid level-one frame (#1675). Termination of general
+The verifier checks formation of `El₀(c)` for `c : U₀` (#1709). Readback
+at such a fiber still needs comparison and computation certificates
+beyond the current literal result grammar. Termination of general
 normalization, completeness of conversion, and canonicity of scoped
 normal forms are separate open obligations.
 -/
