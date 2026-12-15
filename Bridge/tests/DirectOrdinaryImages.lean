@@ -1,0 +1,133 @@
+import RzkBridge.DirectOrdinaryImages
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+open RzkBridge.Direct RzkBridge.Direct.Formation RzkBridge.Direct.Substitution
+open RzkBridge.IntervalObstruction
+
+noncomputable section
+
+variable {μ : Cardinal.{0}} (K : OrdinalHierarchy μ 3) (large : μ.IsInaccessible)
+
+private def redex := Expr.app (.lam A (.var 0)) x
+private def replace : TermSubst
+  | 1 => redex
+  | i => .var i
+
+-- Reconstruct the hint from the code variable in the annotation, including
+-- after shifts and identifications of variables in a further test.
+private def hints : Terms.Hints := fun _ e =>
+  match e with
+  | .app (.lam (.var j) (.var 0)) (.var _) => some (.var j, .var (j+1))
+  | _ => none
+
+private theorem code {Δ : TyCtx} {i : ℕ} (e : Δ[i]? = some (.id, U)) :
+    Form (L := L) K Δ (.var i) .zero :=
+  .basic ((PrincipalLevel.var e).universeType zero)
+
+private theorem tel : Telescope (L := L) K Γ.types :=
+  .extend (.extend (.extend .nil
+    (.basic ((PrincipalLevel.univ .zero).universeType ⟨trivial, by decide⟩)))
+    (code K (i := 0) rfl)) (code K (i := 1) rfl)
+
+private theorem redexTyping {keys : Terms.Hints} (key : keys Γ.types redex = some (A, .var 3)) :
+    Terms.Typing (L := L) K keys Γ.cubes Γ.types redex A :=
+  .app (code K (i := 2) rfl) (code K (i := 3) rfl)
+    (.lam (code K (i := 2) rfl) (code K (i := 3) rfl) (.var (i := 0) (A := A) rfl))
+    (.var (i := 1) (A := .var 0) rfl) (by intro l eq; cases eq) key
+
+private theorem portable :
+    Terms.Portable hints hints Γ.cubes Γ.types redex := by
+  intro Δ ρ _
+  refine ⟨?_, trivial, trivial⟩
+  intro D C key
+  change some (A, Expr.var 3) = some (D, C) at key
+  cases key
+  rfl
+
+private theorem fits :
+    OrdinaryImages.Fits (L := L) K hints Γ.cubes Γ.types Γ.types replace := by
+  intro i B e
+  match i with
+  | 0 => cases e; exact ⟨.var (i := 0) (A := .var 1) rfl, by intro _ _ _; trivial, by nofun⟩
+  | 1 => cases e; exact ⟨redexTyping K rfl, portable, by nofun⟩
+  | 2 => cases e; refine ⟨.var (i := 2) (A := U) rfl, by intro _ _ _; trivial, ?_⟩
+         intro l eq
+         cases eq
+         exact ⟨2, rfl, rfl⟩
+  | i + 3 => cases e
+
+-- Use the nonidentity endpoint inclusion as the shape base map. The
+-- new ordinary evaluator reads the redex, and the old local reader
+-- cannot construct any assignment with this image.
+private theorem endpointImages :
+    ∃ (G F : Tel μ) (σ : F.1 ⟶ G.1) (p : G.1 ⟶ Shapes.base Γ.cubes Γ.topes)
+      (q : F.1 ⟶ Shapes.base Γ.cubes (left :: Γ.topes)),
+      telescope (L := L) K large (Shapes.base Γ.cubes Γ.topes) Γ.types = some G ∧
+      telescope (L := L) K large (Shapes.base Γ.cubes (left :: Γ.topes)) Γ.types = some F ∧
+      σ ≫ p = q ≫ Shapes.face Γ left ∧
+      (∃ z, slot G 1 = some z ∧
+        Terms.run (L := L) K large hints Γ.types F redex = some (pull σ z)) ∧
+      ∀ (rows : Horizontal.Points (Γ.withFace left) F.1)
+        (f : F.1 ⟶ LocalBranches.origin G.2),
+        LocalBranches.assign F rows G.2 f replace = none := by
+  obtain ⟨G, F, σ, p, q, e, e', _, _, sq, move, images⟩ :=
+    (fits K).over (large := large) (tel K) (tel K) (Shapes.face Γ left)
+  obtain ⟨G', hit, _, _, vars⟩ := (tel K).compute (hμ := large) (Shapes.base Γ.cubes Γ.topes)
+  have eq := Option.some.inj (hit.symm.trans e)
+  subst G'
+  obtain ⟨_, z, _, _, lookup⟩ := vars (i := 1) (A := .var 0) rfl
+  have run := images.here move.dst lookup
+  refine ⟨G, F, σ, p, q, e, e', sq, ⟨z, lookup, run⟩, ?_⟩
+  intro rows f
+  cases h : LocalBranches.assign F rows G.2 f replace with
+  | none => rfl
+  | some τ =>
+    have impossible := ((LocalBranches.assign_iff (G := G)).mp h).2 lookup
+    change none = some (pull τ z).2 at impossible
+    cases impossible
+
+private theorem restriction :
+    Restricted.Rule (L := L) K large hints (Shapes.faces (L := L) K large)
+      Shapes.base Γ A left x .zero :=
+  Shapes.restriction (tel K) rfl rfl (code K (i := 2) rfl)
+    (.term (.var (i := 1) (A := .var 0) rfl))
+
+-- The redex becomes the actual boundary prescription after substitution.
+private theorem movedRestriction :
+    let I := Shapes.combined (L := L) K large hints
+    let R := Expr.restrict A left redex
+    let j := Judgment.isType Γ R .zero
+    let k := Judgment.subType Γ R A (.lam R (.var 0))
+    (Derivable L j ∧ I.Valid j) ∧ (Derivable L k ∧ I.Valid k) := by
+  have h := Shapes.actionSoundOfImages (restriction K large) (tel K) (fits K) (by trivial)
+  exact ⟨h.1.2.2, h.2.2.2⟩
+
+private def localHint : Terms.Hints := fun _ e =>
+  if e = redex then some (A, .var 3) else none
+
+-- The source application typechecks with this hint table, but a
+-- one-slot weakening loses the hint for the renamed image.
+private theorem missingWeakenedHint :
+    Terms.Typing (L := L) K localHint Γ.cubes Γ.types redex A ∧
+      ¬ OrdinaryImages.Fits (L := L) K localHint Γ.cubes Γ.types Γ.types replace := by
+  have key : localHint Γ.types redex = some (A, .var 3) := by simp [localHint]
+  refine ⟨redexTyping K key, ?_⟩
+  intro h
+  have p := (h (i := 1) (A := .var 0) rfl).2.1
+    (Δ := (.id, A) :: Γ.types) (ρ := Nat.succ) (by intro i l e; exact e)
+  have bad := p.1 key
+  let moved := redex.substTerm Γ.cubes (fun i => .var (Nat.succ i))
+  have neq : moved ≠ redex := by decide
+  have miss : localHint ((.id, A) :: Γ.types) moved = none := by
+    simp [localHint, neq]
+  change localHint ((.id, A) :: Γ.types) moved = _ at bad
+  rw [miss] at bad
+  cases bad
+
+#print axioms endpointImages
+#print axioms movedRestriction
+#print axioms missingWeakenedHint
+
+end
