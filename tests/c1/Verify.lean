@@ -153,6 +153,16 @@ example : ∃ face value,
   let ⟨face, value, patch, _⟩ := selected
   ⟨face, value, patch⟩
 
+-- Even though both occurrences have the same formula and value, the
+-- certificate for the second position cannot answer the first request.
+example : ∃ d, Decorated.erase d = zeroFirst :=
+  (verify_iff_decorated zeroFirst).mp rfl
+
+example : ¬ ∃ d, Decorated.erase d = forceSecond .top zeroFace zeroFace .zero 0 := by
+  intro h
+  have bad := (verify_iff_decorated _).mpr h
+  exact Bool.noConfusion (show false = true from bad)
+
 -- Only the requested index changes. Both positions really are forced at zero.
 #guard (verify (forceSecond .top zeroFace zeroFace .zero 0)).isNone
 

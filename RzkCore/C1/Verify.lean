@@ -18,7 +18,9 @@ type. The lookup and forcing nodes expand to the checked derived rules
 typings by insertion from the checked section, patch and entailment premises.
 Validity under domain extension and restriction also uses the corresponding
 derived rules. The occurrence forest retains the written premises of these
-macros. This replay has no proof search, normalization, abstraction, safety
+macros. The theorem `verify_iff_decorated` characterizes success by a decoration
+of the exact supplied tree, retaining occurrences for later traversal.
+This replay has no proof search, normalization, abstraction, safety
 replay or parser.
 -/
 
@@ -217,95 +219,64 @@ instance Rule.decideCondition (rule : Rule prem goal) : Decidable rule.condition
   | typeLiteral => exact decidable_of_iff (_ = true) (LiteralType.checkLiteral_iff _ _)
   | _ => exact isTrue True.intro
 
-inductive HoldsAll : List Goal → Prop where
-  | nil : HoldsAll []
-  | cons : goal.holds → HoldsAll rest → HoldsAll (goal :: rest)
-
-private theorem HoldsAll.head (holds : HoldsAll (goal :: rest)) : goal.holds := by
-  cases holds with
-  | cons h _ => exact h
-
-private theorem HoldsAll.tail (holds : HoldsAll (goal :: rest)) : HoldsAll rest := by
-  cases holds with
-  | cons _ h => exact h
+/-- Truth of every premise, in the order recorded by the rule. -/
+def HoldsAll : List Goal → Prop
+  | [] => True
+  | goal :: rest => goal.holds ∧ HoldsAll rest
 
 theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     (children : HoldsAll prem) : goal.holds := by
   cases rule with
   | empty => exact Valid.empty
   | snoc =>
-    have hΓ := @HoldsAll.head _ _ children
-    have hA := @HoldsAll.head _ _ children.tail
+    obtain ⟨hΓ, hA, _⟩ := children
     exact Valid.snoc hΓ hA
   | restrict =>
-    have hΓ := @HoldsAll.head _ _ children
-    exact Valid.restrict hΓ _
+    exact Valid.restrict children.1 _
   | domain =>
-    have hΓ := @HoldsAll.head _ _ children
-    exact Valid.domain hΓ _
+    exact Valid.domain children.1 _
   | unit => exact Form.unit
   | marked => exact Form.marked
   | universeForm => exact Form.universe
   | family =>
-    have h := @HoldsAll.head _ _ children
-    exact Form.family h
+    exact Form.family children.1
   | extension =>
-    have hB := @HoldsAll.head _ _ children
-    have hTypes := @HoldsAll.head _ _ children.tail
-    have hOverlaps := @HoldsAll.head _ _ children.tail.tail
-    have hMark := @HoldsAll.head _ _ children.tail.tail.tail
+    obtain ⟨hB, hTypes, hOverlaps, hMark, _⟩ := children
     exact Form.extension hB hTypes hOverlaps hMark
   | lookup i =>
-    have hΓ := @HoldsAll.head _ _ children
-    exact Valid.variable hΓ i
+    exact Valid.variable children.1 i
   | star =>
-    have h := @HoldsAll.head _ _ children
-    exact HasType.star h
+    exact HasType.star children.1
   | line =>
-    have h := @HoldsAll.head _ _ children
-    exact HasType.line h
+    exact HasType.line children.1
   | convert =>
-    have h := @HoldsAll.head _ _ children
-    have he := @HoldsAll.head _ _ children.tail
-    have hB := @HoldsAll.head _ _ children.tail.tail
+    obtain ⟨h, he, hB, _⟩ := children
     exact HasType.convert h he hB
   | reflType =>
-    have h := @HoldsAll.head _ _ children
-    exact TypeEq.refl h
+    exact TypeEq.refl children.1
   | familyEq =>
-    have hA := @HoldsAll.head _ _ children
-    have hB := @HoldsAll.head _ _ children.tail
-    have he := @HoldsAll.head _ _ children.tail.tail
+    obtain ⟨hA, hB, he, _⟩ := children
     exact TypeEq.family hA hB he
   | reflTerm =>
-    have h := @HoldsAll.head _ _ children
-    exact TermEq.refl h
+    exact TermEq.refl children.1
   | lineEq =>
-    have h := @HoldsAll.head _ _ children
-    have h' := @HoldsAll.head _ _ children.tail
-    have le := @HoldsAll.head _ _ children.tail.tail
-    have ge := @HoldsAll.head _ _ children.tail.tail.tail
+    obtain ⟨h, h', le, ge, _⟩ := children
     exact TermEq.line h h' ⟨le, ge⟩
   | falseTermEq =>
-    have h := @HoldsAll.head _ _ children
-    have h' := @HoldsAll.head _ _ children.tail
-    have hf := @HoldsAll.head _ _ children.tail.tail
+    obtain ⟨h, h', hf, _⟩ := children
     exact TermEq.falseGuard h h' hf
   | plain => exact MarkForm.plain
   | fixed =>
-    have hB := @HoldsAll.head _ _ children
-    have ho := @HoldsAll.head _ _ children.tail
+    obtain ⟨hB, ho, _⟩ := children
     exact MarkForm.fixed hB ho
   | moving =>
-    have hB := @HoldsAll.head _ _ children
-    have ho := @HoldsAll.head _ _ children.tail
+    obtain ⟨hB, ho, _⟩ := children
     exact MarkForm.moving hB ho
   | typesNil =>
     intro _ _ _ h
     cases h
   | typesCons =>
-    have head := @HoldsAll.head _ _ children
-    have tail := @HoldsAll.head _ _ children.tail
+    obtain ⟨head, tail, _⟩ := children
     intro _ _ _ h
     cases h with
     | first => exact head
@@ -314,8 +285,7 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     intro _ _ _ h
     cases h
   | rowCons =>
-    have head := @HoldsAll.head _ _ children
-    have tail := @HoldsAll.head _ _ children.tail
+    obtain ⟨head, tail, _⟩ := children
     intro _ _ _ h
     cases h with
     | first => exact head
@@ -324,8 +294,7 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     intro _ _ _ _ _ _ _ h _
     cases h
   | overlapsCons =>
-    have head := @HoldsAll.head _ _ children
-    have tail := @HoldsAll.head _ _ children.tail
+    obtain ⟨head, tail, _⟩ := children
     intro _ _ _ _ _ _ lt h h'
     cases h with
     | first =>
@@ -338,18 +307,10 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
       | next h' => exact tail (Nat.lt_of_succ_lt_succ lt) h h'
   | patchFirst => exact PatchAt.first
   | patchNext =>
-    have h := @HoldsAll.head _ _ children
-    exact PatchAt.next h
+    exact PatchAt.next children.1
   | entails | index | termLiteral | typeLiteral => exact side
   | force =>
-    have hΓ := @HoldsAll.head _ _ children
-    have hs := @HoldsAll.head _ _ children.tail
-    have hψ := @HoldsAll.head _ _ children.tail.tail
-    have hpatch := @HoldsAll.head _ _ children.tail.tail.tail
-    have hface := @HoldsAll.head _ _ children.tail.tail.tail.tail
-    have hindex := @HoldsAll.head _ _ children.tail.tail.tail.tail.tail
-    have hu := @HoldsAll.head _ _ children.tail.tail.tail.tail.tail.tail
-    have hA := @HoldsAll.head _ _ children.tail.tail.tail.tail.tail.tail.tail
+    obtain ⟨hΓ, hs, hψ, hpatch, hface, hindex, hu, hA, _⟩ := children
     change Valid _ at hΓ
     change HasType _ _ _ at hs
     change PatchAt _ _ _ _ at hpatch
@@ -370,12 +331,12 @@ inductive Forest : List Goal → Type where
 /-- Replay visits only the written occurrences and returns exact mathematical
 evidence. The local side tests use literal syntax or finite entailment. -/
 private def Forest.replay : Forest goals → Option (PLift (HoldsAll goals))
-  | .nil => some ⟨.nil⟩
+  | .nil => some ⟨True.intro⟩
   | .cons rule children rest => do
     let checkedChildren ← children.replay
     if h : rule.condition then
       let checkedRest ← rest.replay
-      pure ⟨.cons (rule.sound h checkedChildren.down) checkedRest.down⟩
+      pure ⟨And.intro (rule.sound h checkedChildren.down) checkedRest.down⟩
     else
       none
 
@@ -388,7 +349,7 @@ variable {k n arity : Nat} {Γ : Block k n} {E : Label k n arity 0} {s : Term k 
 ambient validity, the typed equation and the requested ordered position. -/
 def verify (proof : Forest [.forced Γ E s tuple i result type]) :
     Option (PLift (ForcedAt Γ E s tuple i result.term type.type)) :=
-  proof.replay.map (fun evidence => ⟨evidence.down.head⟩)
+  proof.replay.map (fun evidence => ⟨evidence.down.1⟩)
 
 theorem verify_sound {proof : Forest [.forced Γ E s tuple i result type]}
     (accepted : (verify proof).isSome = true) : ForcedAt Γ E s tuple i result.term type.type :=
@@ -427,5 +388,37 @@ theorem verify_complete {k n arity : Nat} {Γ : Block k n} {E : Label k n arity 
     (proof : Decorated [.forced Γ E s tuple i result type]) :
     (verify proof.erase).isSome = true := by
   simpa [verify] using proof.replays
+
+/-- Successful traversal certifies the very same occurrences, including
+the ordered children of every conversion and overlap node. -/
+private theorem Forest.decorates (proof : Forest goals)
+    (accepted : proof.replay.isSome = true) : ∃ d : Decorated goals, d.erase = proof := by
+  induction proof with
+  | nil => exact ⟨.nil, rfl⟩
+  | cons rule children rest childrenIH restIH =>
+    cases hc : children.replay with
+    | none => simp [Forest.replay, hc] at accepted
+    | some _ =>
+      by_cases h : rule.condition
+      · cases hr : rest.replay with
+        | none => simp [Forest.replay, hc, h, hr] at accepted
+        | some _ =>
+          obtain ⟨child, rfl⟩ := childrenIH (by simp [hc])
+          obtain ⟨tail, rfl⟩ := restIH (by simp [hr])
+          exact ⟨.cons rule h child tail, rfl⟩
+      · simp [Forest.replay, hc, h] at accepted
+
+/-- A successful certificate has an independent decoration of its exact
+occurrence tree. This retains the supplied evidence for later traversal. -/
+theorem verify_iff_decorated {k n arity : Nat} {Γ : Block k n} {E : Label k n arity 0}
+    {s : Term k n} {tuple : ShapeTuple k arity} {i : Nat} {result : LiteralTerm k n}
+    {type : LiteralType k n} (proof : Forest [.forced Γ E s tuple i result type]) :
+    (verify proof).isSome = true ↔
+      ∃ d : Decorated [.forced Γ E s tuple i result type], d.erase = proof := by
+  constructor
+  · intro h
+    exact proof.decorates (by simpa [verify] using h)
+  · rintro ⟨d, rfl⟩
+    exact verify_complete d
 
 end RzkCore.C1.Verify
