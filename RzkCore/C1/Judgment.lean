@@ -10,8 +10,9 @@ premise convention of structural §§1–4. With no locks, all local guards appl
 within a single block. Its extension types can use ordinary dependent
 variables in the body, ordered patches and observer.
 
-The fragment includes unit, the directed signature, universe formation and
-directed extensions. Congruence is provided for the line term and family type.
+The fragment includes unit, the directed signature, universe formation,
+level-zero decoding formation and directed extensions. Congruence is provided
+for the line term and family type.
 Hub #1666 supplies this first closed set of rules for explicit replay in
 #1667. A `Checked` judgment pairs an open derivation with validity of its
 ambient block. Executable verification and model interpretation are separate
@@ -20,8 +21,8 @@ obligations under #705 and #710.
 The wider rule set tracked under #1590 still needs extension, abstraction
 and evaluation congruence (including entailed equal tuples), product formation
 and abstraction/application, sum formation and pairing/projections, identity
-formation and reflexivity/J, modal formation and box/open, universe quotation
-and decoding, lifts with up/down, and the equations for these constructors.
+formation and reflexivity/J, modal formation and box/open, universe quotation,
+higher-level decoding, lifts with up/down, and the equations for these constructors.
 Flat and locked contexts and block maps, comparison of equal substitutions,
 context conversion and specified coercions (structural §§6–7) are further work.
 -/
@@ -126,6 +127,7 @@ inductive Form : {k n level : Nat} → Block k n → TypeAt k n level → Prop
   | unit : Form Γ .unit
   | marked : Form Γ .marked
   | universe : Form Γ (.universe u)
+  | el : HasType Γ code (.universe 0) → Form Γ (.el 0 code)
   | family : HasType Γ t .marked → Form Γ (.family t)
   | extension {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} :
@@ -576,6 +578,7 @@ private theorem transportForm (T : Transport) {k n level : Nat} {Γ : Block k n}
   | .unit => .unit
   | .marked => .marked
   | .«universe» => .universe
+  | .el hc => .el (transportTyping T hc hs)
   | .family ht => .family (transportTyping T ht hs)
   | .extension hB hP hO hM => by
     refine Form.extension (transportForm T hB (T.domain _ hs)) ?_ ?_
