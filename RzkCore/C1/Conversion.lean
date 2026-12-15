@@ -1,0 +1,325 @@
+import RzkCore.C1.Verify
+
+/-!
+# Certified readback of explicit C1 extension applications
+
+This implements the forcing step of N §§6, 8–10 and the certified comparison
+interface of K §2, at specification `8c97f8ab716bc372` in reading edition
+`d63a8dfb6a436b5d542b22ddfd3334722b48b9c6`. The section is a variable in a
+single directed block, and its level-zero fiber may depend on the tuple. A
+forced readback is limited to the literal endpoints and types of the #1667
+public verifier. Reindexing acts on the whole annotated application and
+runs the evaluator again in the changed block.
+
+The next decoding case needs formation and replay of `El₀(c)` with
+`c : U₀` in a valid level-one frame (#1675). Termination of general
+normalization, completeness of conversion, and canonicity of scoped
+normal forms are separate open obligations.
+-/
+
+namespace RzkCore.C1.Conversion
+
+open Judgment Verify
+
+variable {k n l arity : Nat} {Γ : Block k n}
+
+/-- A neutral head at its explicit label, before checking the application. -/
+structure Application (Γ : Block k n) (arity : Nat) where
+  domain : Tope (k + arity)
+  fiber : TypeAt (k + arity) n 0
+  patches : PatchList (k + arity) n
+  mark : Mark (k + arity) n
+  head : Fin n
+  tuple : ShapeTuple k arity
+
+namespace Application
+
+def label (app : Application Γ arity) : Label k n arity 0 :=
+  .mk arity app.domain app.fiber app.patches app.mark
+
+def term (app : Application Γ arity) : Term k n :=
+  .eval app.label (.var app.head) app.tuple
+
+def type (app : Application Γ arity) : TypeAt k n 0 :=
+  instanceType app.fiber app.tuple
+
+def Admitted (app : Application Γ arity) : Prop :=
+  Γ.guard.Entails (app.domain.subst app.tuple.insert)
+
+/-- Shape substitution preserves the variable and pulls back all label fields. -/
+def onShapes (app : Application Γ arity) (σ : ShapeTuple l k) (φ : Tope l) :
+    Application (Γ.onShapes σ φ) arity :=
+  let s := (shapeMap σ n).extendShapes arity
+  ⟨app.domain.subst s.shapeTuple, app.fiber.subst s, app.patches.subst s,
+    app.mark.subst s, app.head, σ.comp app.tuple⟩
+
+theorem term_onShapes (app : Application Γ arity) (σ : ShapeTuple l k) (φ : Tope l) :
+    (app.onShapes σ φ).term = app.term.subst (shapeMap σ n) :=
+  rfl
+
+theorem type_onShapes (app : Application Γ arity) (σ : ShapeTuple l k) (φ : Tope l) :
+    (app.onShapes σ φ).type = app.type.subst (shapeMap σ n) :=
+  (Ty.subst_insertShapes (a := root k n) (b := root l n) arity
+    app.fiber (shapeMap σ n) app.tuple).symm
+
+end Application
+
+variable {app : Application Γ arity}
+
+/-- Supplied validity and head-typing premises. Decoration supplies evidence
+for local side conditions. Comparison builds and replays its own root. -/
+structure Premises (app : Application Γ arity) where
+  valid : Decorated [.valid Γ]
+  head : Decorated [.typing Γ (.var app.head) (.extension app.label)]
+
+private theorem decoratedHolds : (forest : Decorated goals) → HoldsAll goals
+  | .nil => True.intro
+  | .cons rule side children rest => ⟨rule.sound side (decoratedHolds children), decoratedHolds rest⟩
+
+private def leaf (rule : Rule [] goal) : Forest [goal] :=
+  .cons rule .nil .nil
+
+private def prepend : Forest [goal] → Forest rest → Forest (goal :: rest)
+  | .cons rule children .nil, rest => .cons rule children rest
+
+local infixr:65 " ::ᶠ " => prepend
+
+/-- A forced occurrence carries both mathematical selection evidence and the
+position proof tree to use when producing a certificate. -/
+structure Hit (app : Application Γ arity) (patches : PatchList (k + arity) n) where
+  index : Nat
+  face : Tope (k + arity)
+  value : Term (k + arity) n
+  member : PatchAt patches index face value
+  path : Forest [.patchAt patches index face value]
+  forced : Γ.guard.Entails (face.subst app.tuple.insert)
+
+private def Hit.next (hit : Hit app tail) (face : Tope (k + arity))
+    (value : Term (k + arity) n) : Hit app (.cons face value tail) :=
+  ⟨hit.index + 1, hit.face, hit.value, .next hit.member,
+    .cons .patchNext hit.path .nil, hit.forced⟩
+
+/-- A successful scan retains every forced occurrence in the actual list,
+including distinct positions whose faces or values coincide. -/
+structure Scan (app : Application Γ arity) (patches : PatchList (k + arity) n) where
+  hits : List (Hit app patches)
+  complete : ∀ {index face value}, PatchAt patches index face value →
+    Γ.guard.Entails (face.subst app.tuple.insert) →
+    ∃ hit ∈ hits, hit.index = index ∧ hit.face = face ∧ hit.value = value
+
+private def Scan.nil : Scan app .nil :=
+  ⟨[], fun atNil => nomatch atNil⟩
+
+private def Scan.cons (rest : Scan app tail) (face : Tope (k + arity))
+    (value : Term (k + arity) n) : Scan app (.cons face value tail) :=
+  let later := rest.hits.map (fun hit => hit.next face value)
+  if h : Γ.guard.checkEntails (face.subst app.tuple.insert) = true then
+    let first : Hit app (.cons face value tail) :=
+      ⟨0, face, value, .first, leaf .patchFirst, (Tope.checkEntails_eq_true_iff ..).mp h⟩
+    ⟨first :: later, by
+      intro _ _ _ member forced
+      cases member with
+      | first => exact ⟨first, List.mem_cons_self, rfl, rfl, rfl⟩
+      | next member =>
+        obtain ⟨hit, present, rfl, rfl, rfl⟩ := rest.complete member forced
+        exact ⟨hit.next face value, List.mem_cons_of_mem _ (List.mem_map_of_mem present),
+          rfl, rfl, rfl⟩⟩
+  else
+    ⟨later, by
+      intro _ _ _ member forced
+      cases member with
+      | first => exact (h ((Tope.checkEntails_eq_true_iff ..).mpr forced)).elim
+      | next member =>
+        obtain ⟨hit, present, rfl, rfl, rfl⟩ := rest.complete member forced
+        exact ⟨hit.next face value, List.mem_map_of_mem present, rfl, rfl, rfl⟩⟩
+
+/-- One unit of fuel per patch occurrence. A partial scan returns no hits. -/
+def scan (app : Application Γ arity) : Nat → (patches : PatchList (k + arity) n) →
+    Option (Scan app patches)
+  | _, .nil => some .nil
+  | 0, .cons .. => none
+  | fuel + 1, .cons face value tail =>
+    (scan app fuel tail).map (fun rest => rest.cons face value)
+
+private theorem sameValue {patches : PatchList k n} {index : Nat} {face other : Tope k}
+    {value right : Term k n}
+    (first : PatchAt patches index face value) (second : PatchAt patches index other right) :
+    value = right := by
+  induction first with
+  | first => cases second; rfl
+  | next _ ih => cases second with | next second => exact ih second
+
+/-- The ordered agreement premise of the checked extension is cut along
+tuple insertion into the intersection of both forced faces. -/
+theorem Hit.reconcile (premises : Premises app) (admitted : app.Admitted)
+    (left right : Hit app app.patches) :
+    CheckedTermEq Γ (instanceTerm left.value app.tuple)
+      (instanceTerm right.value app.tuple) app.type := by
+  have valid : Valid Γ := (decoratedHolds premises.valid).1
+  have head : HasType Γ (.var app.head) (.extension app.label) := (decoratedHolds premises.head).1
+  have ordered : ∀ (first second : Hit app app.patches), first.index < second.index →
+      TermEq Γ (instanceTerm first.value app.tuple) (instanceTerm second.value app.tuple)
+        app.type := by
+    intro first second lt
+    cases head.formation with
+    | extension _ _ agreements _ =>
+      let cut := OpenMap.insertShapes valid admitted
+      exact (agreements lt first.member second.member).subst
+        ((cut.intoFace first.face first.forced).intoFace second.face second.forced)
+  refine ⟨valid, ?_⟩
+  rcases Nat.lt_trichotomy left.index right.index with lt | eq | gt
+  · exact ordered left right lt
+  · have equal : left.value = right.value :=
+      sameValue left.member (eq.symm ▸ right.member)
+    rw [← equal]
+    exact .refl (TermEq.forcePatch head valid admitted left.member left.forced).typings.2
+  · exact .symm (ordered right left gt).typings.2 (ordered right left gt).typings.1
+      (ordered right left gt)
+
+/-- Positive conversion retains its generated certificate and the evidence
+returned by the public replay, at exactly the requested literals. -/
+structure Replay (app : Application Γ arity) (index : Nat)
+    (result : LiteralTerm k n) (type : LiteralType k n) where
+  certificate : Forest [.forced Γ app.label (.var app.head) app.tuple index result type]
+  checked : ForcedAt Γ app.label (.var app.head) app.tuple index result.term type.type
+  accepted : verify certificate = some ⟨checked⟩
+
+theorem Replay.type_eq {index : Nat} {result : LiteralTerm k n} {type : LiteralType k n}
+    (proof : Replay app index result type) : type.type = app.type := by
+  obtain ⟨_, _, _, _, _, _, exactType⟩ := proof.checked.selection
+  exact exactType
+
+private def Hit.replay (hit : Hit app app.patches) (premises : Premises app)
+    (result : LiteralTerm k n) (type : LiteralType k n) :
+    Option (Replay app hit.index result type) :=
+  let certificate := Forest.cons (.force hit.index)
+    (premises.valid.erase ::ᶠ premises.head.erase ::ᶠ leaf .entails ::ᶠ hit.path ::ᶠ
+      leaf .entails ::ᶠ leaf .index ::ᶠ leaf .termLiteral ::ᶠ leaf .typeLiteral) .nil
+  match accepted : verify certificate with
+  | none => none
+  | some checked => some ⟨certificate, checked.down, accepted⟩
+
+/-- Fuel exhaustion, domain refutation, unsupported literal readback and
+failure to find a replayable comparison are distinct outcomes. -/
+inductive Failure (app : Application Γ arity) where
+  | exhausted
+  | inadmissible (refutes : ¬ app.Admitted)
+  | unsupportedReadback
+  | noCertificate
+
+private def prepare (fuel : Nat) (app : Application Γ arity) :
+    Except (Failure app) (PLift app.Admitted × Scan app app.patches) :=
+  if admitted : Γ.guard.checkEntails (app.domain.subst app.tuple.insert) = true then
+    match scan app fuel app.patches with
+    | none => .error .exhausted
+    | some found => .ok (⟨(Tope.checkEntails_eq_true_iff ..).mp admitted⟩, found)
+  else
+    .error (.inadmissible (fun h => admitted ((Tope.checkEntails_eq_true_iff ..).mpr h)))
+
+private def quoteTerm : Term k n → Option (LiteralTerm k n)
+  | .var i => some (.var i)
+  | .line r => some (.line r)
+  | .star => some .star
+  | _ => none
+
+private def quoteType : TypeAt k n 0 → Option (LiteralType k n)
+  | .unit => some .unit
+  | .marked => some .marked
+  | .family t => (quoteTerm t).map LiteralType.family
+  | _ => none
+
+/-- An uncovered application has a checked neutral reading. A forced reading
+carries the literal equation and selected index accepted by replay. -/
+inductive Reading (app : Application Γ arity) where
+  | neutral (typed : CheckedTyping Γ app.term app.type)
+  | forced (index : Nat) (result : LiteralTerm k n) (type : LiteralType k n)
+      (proof : Replay app index result type)
+
+def Reading.term : Reading app → Term k n
+  | .neutral _ => app.term
+  | .forced _ result _ _ => result.term
+
+theorem Reading.sound (reading : Reading app) :
+    CheckedTermEq Γ app.term reading.term app.type := by
+  cases reading with
+  | neutral typed => exact ⟨typed.valid, .refl typed.derives⟩
+  | forced _ _ _ proof =>
+    simpa only [Reading.term, Application.term, proof.type_eq] using proof.checked.equation
+
+structure Evaluation (app : Application Γ arity) where
+  admitted : app.Admitted
+  found : Scan app app.patches
+  readback : Reading app
+  neutralUnforced : ∀ typed, readback = .neutral typed → found.hits = []
+  reconcile : ∀ left right : Hit app app.patches,
+    CheckedTermEq Γ (instanceTerm left.value app.tuple)
+      (instanceTerm right.value app.tuple) app.type
+
+theorem Evaluation.neutral_not_forced (e : Evaluation app)
+    {typed : CheckedTyping Γ app.term app.type} (neutral : e.readback = .neutral typed)
+    {index : Nat} {face : Tope (k + arity)} {value : Term (k + arity) n}
+    (member : PatchAt app.patches index face value) :
+    ¬ Γ.guard.Entails (face.subst app.tuple.insert) := by
+  intro forced
+  obtain ⟨_, present, _⟩ := e.found.complete member forced
+  rw [e.neutralUnforced typed neutral] at present
+  exact List.not_mem_nil present
+
+/-- Scan, choose a representative, and construct its checked readback. -/
+def evaluate (fuel : Nat) (premises : Premises app) : Except (Failure app) (Evaluation app) := do
+  let (admitted, found) ← prepare fuel app
+  match hh : found.hits with
+  | [] =>
+    let valid : Valid Γ := (decoratedHolds premises.valid).1
+    let head : HasType Γ (.var app.head) (.extension app.label) := (decoratedHolds premises.head).1
+    return ⟨admitted.down, found, .neutral ⟨valid, head.evaluate valid admitted.down⟩,
+      fun _ _ => hh, fun left right => left.reconcile premises admitted.down right⟩
+  | hit :: _ =>
+    let some result := quoteTerm (instanceTerm hit.value app.tuple)
+      | throw .unsupportedReadback
+    let some type := quoteType app.type
+      | throw .unsupportedReadback
+    let some proof := hit.replay premises result type
+      | throw .noCertificate
+    return ⟨admitted.down, found, .forced hit.index result type proof,
+      (fun _ h => nomatch h), fun left right => left.reconcile premises admitted.down right⟩
+
+/-- The requested endpoint may be the literal value of any forced occurrence.
+The verifier checks the exact requested result and common type. A search
+failure carries no assertion of inequivalence. -/
+def compare (fuel : Nat) (premises : Premises app) (result : LiteralTerm k n)
+    (type : LiteralType k n) :
+    Except (Failure app) ((index : Nat) × Replay app index result type) := do
+  let (_, found) ← prepare fuel app
+  let some proof := found.hits.findSome? (fun hit =>
+    (hit.replay premises result type).map (fun proof => ⟨hit.index, proof⟩))
+    | throw .noCertificate
+  return proof
+
+theorem compare_sound {fuel : Nat} {premises : Premises app} {result : LiteralTerm k n}
+    {type : LiteralType k n} {proof : (index : Nat) × Replay app index result type}
+    (_accepted : compare fuel premises result type = .ok proof) :
+    CheckedTermEq Γ app.term result.term type.type :=
+  proof.2.checked.equation
+
+/-- Recompute in the changed block with premises indexed by the pulled
+application. The rebuilt reading is compared to the transported source
+reading by the typed shape action. -/
+def Evaluation.reevaluate (source : Evaluation app) (σ : ShapeTuple l k) (φ : Tope l)
+    (guard : φ.Entails (Γ.guard.subst σ)) (fuel : Nat)
+    (premises : Premises (app.onShapes σ φ)) :
+    Except (Failure (app.onShapes σ φ))
+      { target : Evaluation (app.onShapes σ φ) //
+        CheckedTermEq (Γ.onShapes σ φ) (source.readback.term.subst (shapeMap σ n))
+          target.readback.term (app.onShapes σ φ).type } := do
+  let target ← evaluate fuel premises
+  return ⟨target, by
+    have sourceEq := source.readback.sound.subst
+      (TypedMap.onShapes source.readback.sound.valid σ φ guard)
+    rw [← app.term_onShapes σ φ, ← app.type_onShapes σ φ] at sourceEq
+    have targetEq := target.readback.sound
+    exact ⟨targetEq.valid, .trans sourceEq.typings.2.derives targetEq.typings.2.derives
+      (.symm sourceEq.typings.2.derives sourceEq.typings.1.derives sourceEq.derives)
+      targetEq.derives⟩⟩
+
+end RzkCore.C1.Conversion
