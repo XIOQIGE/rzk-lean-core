@@ -330,45 +330,12 @@ theorem compatible {a : Value T (c.i ≫ σ)} {b : Value T (c.j ≫ σ)}
   obtain ⟨v, k, s⟩ := map_read f c.r (ζ := (c.r ≫ c.j) ≫ σ) (Category.assoc _ _ _).symm
   exact r.symm.trans ((congrArg Subtype.val (d.equal g k)).trans s)
 
-variable (L : UniverseLimits) (G T p)
-
-inductive Rule (A : Expr) : {C : BisimplicialSet.{u}} → (C ⟶ G.1) → Context → Expr → Prop where
-  | var {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context} {i : Nat}
-      {v : Section (ordinalSplit μ) T} :
-      Derivable L (.hasType δ (.var i) A) →
-      slot G i = some ⟨T, v⟩ → Rule A σ δ (.var i)
-  | join {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context}
-      {φ ψ : Tope} {x y : Expr} {l : Level} {c : Cover C} :
-      Derivable L (.isType δ A l) →
-      find p σ φ ψ = some c →
-      Rule A (c.i ≫ σ) (δ.withFace φ) x →
-      Rule A (c.j ≫ σ) (δ.withFace ψ) y →
-      Derivable L (.convTerm ((δ.withFace φ).withFace ψ) x y A) →
-      OverlapAgreement (p.pull ((c.r ≫ c.j) ≫ σ)) x y →
-      TopeEntails δ.cubes δ.topes (.disj φ ψ) →
-      Rule A σ δ (.recOr φ x ψ y)
-
-variable {L G T p} {δ : Context} {A : Expr}
-
-theorem Rule.sound (d : Rule G T p L A σ δ x) :
-    Derivable L (.hasType δ x A) ∧ ∃ v, read G T p σ x = some v := by
-  induction d with
-  | var h e =>
-    refine ⟨h, ?_⟩
-    rw [read, e, Option.bind_some, check_ok]
-    exact ⟨_, rfl⟩
-  | join f geo _ _ eq agree ent ix iy =>
-    obtain ⟨hx, a, ea⟩ := ix
-    obtain ⟨hy, b, eb⟩ := iy
-    refine ⟨.recOr f hx hy eq ent, ?_⟩
-    rw [read, geo, Option.bind_some, ea, Option.bind_some, eb, Option.bind_some]
-    exact ⟨_, accept _ _ _ (compatible ea eb agree)⟩
-
 end Local
 
 section Conversion
-variable {γ : Context} {G : Tel μ} {p : Points γ G.1}
-    {T : RealizedTable μ μ G.1} {σ : C ⟶ G.1} {φ ψ : Tope} {x y : Expr}
+open Substitution
+variable {γ : Context} {G : Tel μ} {T : RealizedTable μ μ G.1}
+    {p : Points γ G.1} {σ : C ⟶ G.1} {φ ψ : Tope} {x y : Expr}
 
 /-- A conversion certificate for branches whose overlap calculation
 uses only reflexivity, contradiction or a selected disjunction leg. -/
@@ -437,6 +404,130 @@ theorem Supports.face {p : Points γ C} (h : Supports p Φ)
   rcases List.mem_cons.mp e with rfl | f
   · exact (n w).mp ⟨⟨w, rfl⟩⟩
   · exact h w _ f
+
+section
+variable (G T p L A)
+
+/-- Typed equality on a test. Transitivity checks that its middle term
+can actually be read there. A face split needs a named geometric cover. -/
+inductive Equality : {C : BisimplicialSet.{u}} → (C ⟶ G.1) → Context → Expr → Expr → Prop where
+  | step {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context} {x y : Expr} :
+      Derivable L (.hasType δ x A) → Derivable L (.hasType δ y A) →
+      LocalConversion L δ A x y → Equality σ δ x y
+  | symm {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context} {x y : Expr} :
+      Equality σ δ x y → Equality σ δ y x
+  | trans {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context} {x y z : Expr} :
+      Equality σ δ x y → Equality σ δ y z →
+      (read G T p σ y).isSome = true → Equality σ δ x z
+  | cover {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context} {x y : Expr}
+      {φ ψ : Tope} {c : Cover C} :
+      Derivable L (.hasType δ x A) → Derivable L (.hasType δ y A) →
+      Geometry p σ φ ψ c →
+      Equality (c.i ≫ σ) (δ.withFace φ) x y →
+      Equality (c.j ≫ σ) (δ.withFace ψ) x y →
+      TopeEntails δ.cubes δ.topes (.disj φ ψ) → Equality σ δ x y
+end
+
+theorem Equality.raw (d : Equality G T p L A σ δ x y) :
+    Derivable L (.termEq δ x y A) := by
+  induction d with
+  | step a b e => exact .termEqStep a b e.raw
+  | symm _ i => exact .termSymm i
+  | trans _ _ _ i j => exact .termTrans i j
+  | cover a b _ _ _ e i j => exact .termCover a b i j e
+
+theorem Supports.piece {Φ : TopeCtx} {D : BisimplicialSet.{u}} {φ : Tope} {i : D ⟶ C}
+    (h : Supports (p.pull σ) Φ) (n : Names (p.pull σ) φ i) :
+    Supports (p.pull (i ≫ σ)) (φ :: Φ) := by
+  intro m k w χ e
+  let t := ((i.app m).app k) w
+  rcases List.mem_cons.mp e with rfl | f
+  · exact (n t).mp ⟨⟨w, rfl⟩⟩
+  · exact h t _ f
+
+theorem Equality.equal {v w : Value T σ} (d : Equality G T p L A σ δ x y)
+    (cube : δ.cubes = γ.cubes) (h : Supports (p.pull σ) δ.topes)
+    (a : read G T p σ x = some v) (b : read G T p σ y = some w) : v = w := by
+  induction d with
+  | step _ _ e => exact (e.agree cube h).equal a b
+  | symm _ ih => exact (ih cube h b a).symm
+  | trans _ _ mid i j =>
+    obtain ⟨_, e⟩ := Option.isSome_iff_exists.mp mid
+    exact (i cube h a e).trans (j cube h e b)
+  | @cover C σ δ x y φ ψ c _ _ g _ _ _ i j =>
+    let := c.left
+    let := c.right
+    apply Subtype.ext
+    apply (c.covers.isPushout c.meet).hom_ext
+    · exact congrArg Subtype.val
+        (i cube (h.piece g.1) (restrict_read a c.i) (restrict_read b c.i))
+    · exact congrArg Subtype.val
+        (j cube (h.piece g.2) (restrict_read a c.j) (restrict_read b c.j))
+
+theorem Equality.matching {φ ψ : Tope} {c : Cover C}
+    {a : Value T (c.i ≫ σ)} {b : Value T (c.j ≫ σ)}
+    (d : Equality G T p L A ((c.r ≫ c.j) ≫ σ) ((δ.withFace φ).withFace ψ) x y)
+    (cube : δ.cubes = γ.cubes) (h : Supports (p.pull σ) δ.topes)
+    (g : Geometry p σ φ ψ c)
+    (e : read G T p (c.i ≫ σ) x = some a)
+    (f : read G T p (c.j ≫ σ) y = some b) : Match c a b := by
+  obtain ⟨u, i, r⟩ := map_read e c.l (ζ := (c.r ≫ c.j) ≫ σ)
+    (by rw [← Category.assoc, c.meet.w])
+  obtain ⟨v, j, s⟩ := map_read f c.r (ζ := (c.r ≫ c.j) ≫ σ) (Category.assoc _ _ _).symm
+  exact r.symm.trans ((congrArg Subtype.val (d.equal cube (h.meet g) i j)).trans s)
+
+section Typed
+variable (L G T p)
+
+inductive Rule (A : Expr) : {C : BisimplicialSet.{u}} → (C ⟶ G.1) → Context → Expr → Prop where
+  | var {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context} {i : Nat}
+      {v : Section (ordinalSplit μ) T} :
+      Derivable L (.hasType δ (.var i) A) →
+      slot G i = some ⟨T, v⟩ → Rule A σ δ (.var i)
+  | join {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context}
+      {φ ψ : Tope} {x y : Expr} {l : Level} {c : Cover C} :
+      Derivable L (.isType δ A l) →
+      find p σ φ ψ = some c →
+      Rule A (c.i ≫ σ) (δ.withFace φ) x →
+      Rule A (c.j ≫ σ) (δ.withFace ψ) y →
+      Derivable L (.convTerm ((δ.withFace φ).withFace ψ) x y A) →
+      OverlapAgreement (p.pull ((c.r ≫ c.j) ≫ σ)) x y →
+      TopeEntails δ.cubes δ.topes (.disj φ ψ) →
+      Rule A σ δ (.recOr φ x ψ y)
+  | joinEq {C : BisimplicialSet.{u}} {σ : C ⟶ G.1} {δ : Context}
+      {φ ψ : Tope} {x y : Expr} {l : Level} {c : Cover C} :
+      Derivable L (.isType δ A l) →
+      find p σ φ ψ = some c →
+      Rule A (c.i ≫ σ) (δ.withFace φ) x →
+      Rule A (c.j ≫ σ) (δ.withFace ψ) y →
+      δ.cubes = γ.cubes → Supports (p.pull σ) δ.topes →
+      Equality G T p L A ((c.r ≫ c.j) ≫ σ) ((δ.withFace φ).withFace ψ) x y →
+      TopeEntails δ.cubes δ.topes (.disj φ ψ) →
+      Rule A σ δ (.recOr φ x ψ y)
+
+variable {L G T p}
+
+theorem Rule.sound (d : Rule G T p L A σ δ x) :
+    Derivable L (.hasType δ x A) ∧ ∃ v, read G T p σ x = some v := by
+  induction d with
+  | var h e =>
+    refine ⟨h, ?_⟩
+    rw [read, e, Option.bind_some, check_ok]
+    exact ⟨_, rfl⟩
+  | join f geo _ _ eq agree ent ix iy =>
+    obtain ⟨hx, a, ea⟩ := ix
+    obtain ⟨hy, b, eb⟩ := iy
+    refine ⟨.recOr f hx hy eq ent, ?_⟩
+    rw [read, geo, Option.bind_some, ea, Option.bind_some, eb, Option.bind_some]
+    exact ⟨_, accept _ _ _ (compatible ea eb agree)⟩
+  | joinEq f geo _ _ cube h eq ent ix iy =>
+    obtain ⟨hx, a, ea⟩ := ix
+    obtain ⟨hy, b, eb⟩ := iy
+    refine ⟨.recOrEq f hx hy eq.raw ent, ?_⟩
+    rw [read, geo, Option.bind_some, ea, Option.bind_some, eb, Option.bind_some]
+    exact ⟨_, accept _ _ _ (eq.matching cube h (found geo) ea eb)⟩
+
+end Typed
 
 /-- A checked overlap yields both the required raw conversion and the
 agreement on the actual geometric intersection. -/
@@ -842,14 +933,39 @@ theorem denotes (cmp : I.comprehension = ordinalComprehension μ)
     · rw [later, old, r]
   | _ => simp only [read, reduceCtorEq] at r
 
+/-- The equality proof compares lifts on each piece. The middle terms
+of transitivity need a read only on the test where that step is used. -/
+theorem Equality.common (d : Equality G T p L A (𝟙 G.1) γ x y)
+    (a : Rule G T p L A (𝟙 G.1) γ x) (b : Rule G T p L A (𝟙 G.1) γ y) :
+    ∃ v : Section (ordinalSplit μ) T, read G T p (𝟙 G.1) x = some v ∧
+      read G T p (𝟙 G.1) y = some v := by
+  obtain ⟨v, h⟩ := a.sound.2
+  obtain ⟨w, k⟩ := b.sound.2
+  have e := d.equal rfl (fun _ _ t => (p.pull (𝟙 G.1)).ok t) h k
+  exact ⟨v, h, k.trans (congrArg some e.symm)⟩
+
+theorem Equality.valid (d : Equality G T p L A (𝟙 G.1) γ x y)
+    (a : Rule G T p L A (𝟙 G.1) γ x) (b : Rule G T p L A (𝟙 G.1) γ y)
+    (cmp : I.comprehension = ordinalComprehension μ)
+    (ctx : I.ContextReady γ G) (ty : I.interpType γ G A = some T)
+    (points : atlas.points γ G = some p)
+    (fx : Compatible I G p T x) (fy : Compatible I G p T y) :
+    Derivable L (.termEq γ x y A) ∧ (model I atlas).Valid (.termEq γ x y A) ∧
+    ∃ v : Section (ordinalSplit μ) T, ∀ {C : BisimplicialSet.{u}} (σ : C ⟶ G.1),
+      ∃ w, read G T p σ x = some w ∧ read G T p σ y = some w ∧ w.val = σ ≫ v.val := by
+  obtain ⟨v, h, k⟩ := d.common a b
+  exact ⟨d.raw, ⟨G, ctx, T, ty, v, denotes cmp points fx h, denotes cmp points fy k⟩,
+    v, fun σ => by
+      obtain ⟨u, r, t⟩ := map_read h σ (Category.comp_id σ)
+      obtain ⟨w, s, j⟩ := map_read k σ (Category.comp_id σ)
+      exact ⟨u, r, s.trans (congrArg some (Subtype.ext (j.trans t.symm))), t⟩⟩
+
 theorem LocalConversion.common (d : LocalConversion L γ A x y)
     (a : Rule G T p L A (𝟙 G.1) γ x) (b : Rule G T p L A (𝟙 G.1) γ y) :
     ∃ v : Section (ordinalSplit μ) T,
       read G T p (𝟙 G.1) x = some v ∧ read G T p (𝟙 G.1) y = some v := by
-  obtain ⟨v, h⟩ := a.sound.2
-  obtain ⟨w, k⟩ := b.sound.2
-  have ok := d.agree (p := p.pull (𝟙 G.1)) rfl (fun _ _ t => (p.pull (𝟙 G.1)).ok t)
-  exact ⟨v, h, k.trans (congrArg some (ok.equal h k).symm)⟩
+  have j : Equality G T p L A (𝟙 G.1) γ x y := .step a.sound.1 b.sound.1 d
+  exact j.common a b
 
 theorem conversion
     (cmp : I.comprehension = ordinalComprehension μ)
@@ -861,18 +977,38 @@ theorem conversion
     Derivable L (.convTerm γ x y A) ∧ (model I atlas).Valid (.convTerm γ x y A) ∧
     ∃ v : Section (ordinalSplit μ) T, ∀ {C : BisimplicialSet.{u}} (σ : C ⟶ G.1),
       ∃ w, read G T p σ x = some w ∧ read G T p σ y = some w ∧ w.val = σ ≫ v.val := by
-  obtain ⟨v, h, k⟩ := d.common a b
-  exact ⟨d.raw, ⟨G, ctx, T, ty, v, denotes cmp points fx h, denotes cmp points fy k⟩,
-    v, fun σ => by
-      obtain ⟨u, r, t⟩ := map_read h σ (Category.comp_id σ)
-      obtain ⟨w, s, j⟩ := map_read k σ (Category.comp_id σ)
-      exact ⟨u, r, s.trans (congrArg some (Subtype.ext (j.trans t.symm))), t⟩⟩
+  have j : Equality G T p L A (𝟙 G.1) γ x y := .step a.sound.1 b.sound.1 d
+  exact ⟨d.raw, (j.valid a b cmp ctx ty points fx fy).2⟩
 
 variable {F : Tel μ} {τ : F.1 ⟶ G.1}
     {ρ : TermSubst}
 
 /-- The substituted pair uses the same pulled section in the new chart.
 The target telescope, type and variable images must compute there. -/
+theorem Equality.valid_subst (d : Equality G T p L A (𝟙 G.1) γ x y) {Δ : TyCtx} {q : Points (γ.retype Δ) F.1}
+    (typed : CheckedTermSubst L γ Δ ρ)
+    (g : Tracks (G := G) (F := F) p q τ) (r : Sends G F T q ρ τ)
+    (a : Rule G T p L A (𝟙 G.1) γ x) (b : Rule G T p L A (𝟙 G.1) γ y)
+    (cmp : I.comprehension = ordinalComprehension μ)
+    (ctx : I.ContextReady (γ.retype Δ) F)
+    (ty : I.interpType (γ.retype Δ) F (A.substTerm γ.cubes ρ) = some (T.reindex τ))
+    (points : atlas.points (γ.retype Δ) F = some q)
+    (fx : Compatible I F q (T.reindex τ) (x.substTerm γ.cubes ρ))
+    (fy : Compatible I F q (T.reindex τ) (y.substTerm γ.cubes ρ)) :
+    Derivable L ((Judgment.termEq γ x y A).substTerm Δ ρ) ∧
+    (model I atlas).Valid (.termEq (γ.retype Δ) (x.substTerm γ.cubes ρ) (y.substTerm γ.cubes ρ)
+        (A.substTerm γ.cubes ρ)) ∧
+    ∃ v : Section (ordinalSplit μ) T, read G T p (𝟙 G.1) x = some v ∧
+      read G T p (𝟙 G.1) y = some v ∧
+      read F (T.reindex τ) q (𝟙 F.1) (x.substTerm γ.cubes ρ) =
+        some ((ordinalComprehension μ).reindex τ v) ∧
+      read F (T.reindex τ) q (𝟙 F.1) (y.substTerm γ.cubes ρ) =
+        some ((ordinalComprehension μ).reindex τ v) := by
+  obtain ⟨v, h, k⟩ := d.common a b
+  have l := subst_section g r γ.cubes h
+  have s := subst_section g r γ.cubes k
+  exact ⟨d.raw.substTerm typed, ⟨F, ctx, _, ty, _, denotes cmp points fx l, denotes cmp points fy s⟩, v, h, k, l, s⟩
+
 theorem conversion_subst {Δ : TyCtx} {q : Points (γ.retype Δ) F.1}
     (typed : CheckedTermSubst L γ Δ ρ)
     (g : Tracks (G := G) (F := F) p q τ) (r : Sends G F T q ρ τ)
@@ -893,10 +1029,8 @@ theorem conversion_subst {Δ : TyCtx} {q : Points (γ.retype Δ) F.1}
         some ((ordinalComprehension μ).reindex τ v) ∧
       read F (T.reindex τ) q (𝟙 F.1) (y.substTerm γ.cubes ρ) =
         some ((ordinalComprehension μ).reindex τ v) := by
-  obtain ⟨v, h, k⟩ := d.common a b
-  have l := subst_section g r γ.cubes h
-  have s := subst_section g r γ.cubes k
-  exact ⟨d.raw.substTerm typed, ⟨F, ctx, _, ty, _, denotes cmp points fx l, denotes cmp points fy s⟩, v, h, k, l, s⟩
+  have j : Equality G T p L A (𝟙 G.1) γ x y := .step a.sound.1 b.sound.1 d
+  exact ⟨d.raw.substTerm typed, (j.valid_subst typed g r a b cmp ctx ty points fx fy).2⟩
 
 end
 end RzkBridge.Direct.LocalBranches
@@ -1279,6 +1413,114 @@ theorem Images.of_replaces {L : UniverseLimits}
     retains ((s e).here ctx)
   exact r.trans (congrArg some ((model I atlas).termDenotes_unique
     (denotes cmp points fit r) old))
+
+end
+end RzkBridge.Direct.LocalBranches
+
+open CategoryTheory RzkCore RzkBridge
+open Semantics hiding BisimplicialSet
+open LeanFormalizations.CompleteSegalSpaces
+
+namespace RzkBridge.Direct.LocalBranches
+open Horizontal
+noncomputable section
+
+variable {μ : Cardinal.{0}} {W : World μ PointedSyntax.L}
+    {atlas : Atlas μ} {γ : Context} {G : Tel μ} {Q : Program μ} {ops : LocalOps G}
+    {T : RealizedTable μ μ G.1} {t A : Expr}
+
+/-- Local descent as a last resort in the common replay model. -/
+def shared (W : World μ PointedSyntax.L) (atlas : Atlas μ) :=
+  model (Weakened.model W) atlas
+
+theorem mounted {s : Mounted.Case} (h : Mounted.Proof W s) :
+    Derivable PointedSyntax.L s.raw ∧ (shared W atlas).Valid s.raw ∧ Mounted.Action W s := by
+  obtain ⟨d, v, a⟩ := Composite.shared h
+  exact ⟨d, preserve (Weakened.preserve (Extensions.preserve v)), a⟩
+
+theorem readyAt (hit : W.charts γ = Q γ) (s : Selected PointedSyntax.L Q γ ops) :
+    (shared W atlas).ContextReady γ G := by
+  apply Extensions.ready
+  refine ⟨?_, s.checked, s.depth⟩
+  change (W.atContext γ).interpCtx γ = some G
+  have live : (W.charts γ).isSome := by rw [hit, s.found]; rfl
+  rw [World.atContext, ite_eq_left live]
+  change (W.charts γ).map Sigma.fst = some G
+  rw [hit, s.found, Option.map_some]
+
+theorem typeAt (hit : W.charts γ = Q γ) (s : Selected PointedSyntax.L Q γ ops)
+    (ty : ops.ty A = some T) : (shared W atlas).interpType γ G A = some T := by
+  apply Weakened.keep
+  apply Composite.keep
+  exact (World.type_at (W := W) (G := G) (a := A) hit
+    (by rw [s.found]; rfl)).trans ((s.type (H := W.H) A).trans ty)
+
+theorem denotesAt {v : Section (ordinalSplit μ) T}
+    (hit : W.charts γ = Q γ) (s : Selected PointedSyntax.L Q γ ops)
+    (h : (model (interpret PointedSyntax.L W.H Q) atlas).TermDenotes γ G T t v) :
+    (shared W atlas).TermDenotes γ G T t v := by
+  have old := World.term_at (W := W) (G := G) (X := T) (a := t) hit
+    (by rw [s.found]; rfl)
+  have e : (shared W atlas).interpOtherTerm γ G T t =
+      (model (interpret PointedSyntax.L W.H Q) atlas).interpOtherTerm γ G T t := by
+    change later W.model atlas γ G T t = later (interpret PointedSyntax.L W.H Q) atlas γ G T t
+    rw [later, old, later]
+  cases t with
+  | var => exact h
+  | _ => exact e.trans h
+
+theorem atChart {j : Judgment} (hit : W.charts j.context = Q j.context)
+    (s : Selected PointedSyntax.L Q j.context ops)
+    (v : (model (interpret PointedSyntax.L W.H Q) atlas).Valid j) :
+    (shared W atlas).Valid j := by
+  have old := World.selected_chart (W := W) (j := j) hit s rfl
+  have lift : (interpret PointedSyntax.L W.H Q).Valid j → (shared W atlas).Valid j :=
+    fun e => preserve (Weakened.preserve (Extensions.preserve (Composite.preserve (old.mpr e))))
+  have uniq : ∀ F, (model (interpret PointedSyntax.L W.H Q) atlas).ContextReady
+      j.context F → F = G :=
+    fun _ h => Option.some.inj (h.1.symm.trans (s.ready (H := W.H)).1)
+  have ty : ∀ {A : Expr} {Z : RealizedTable μ μ G.1},
+      (model (interpret PointedSyntax.L W.H Q) atlas).interpType j.context G A = some Z →
+      (shared W atlas).interpType j.context G A = some Z :=
+    fun {A} {_} e => typeAt hit s ((s.type (H := W.H) A).symm.trans e)
+  cases j with
+  | hasType =>
+    obtain ⟨F, ok, X, e, u, h⟩ := v
+    have same := uniq F ok
+    subst F
+    exact ⟨G, readyAt hit s, X, ty e, u, denotesAt hit s h⟩
+  | convTerm | termEq =>
+    obtain ⟨F, ok, X, e, u, h, k⟩ := v
+    have same := uniq F ok
+    subst F
+    exact ⟨G, readyAt hit s, X, ty e, u, denotesAt hit s h, denotesAt hit s k⟩
+  | _ => exact lift v
+
+private theorem termMiss {φ ψ : Tope} {x y : Expr}
+    (I : PartialInterpretation (ordinary μ) PointedSyntax.L)
+    (ok : I.ContextReady γ G) (ty : I.interpType γ G A = some T)
+    (miss : I.interpOtherTerm γ G T (.recOr φ x ψ y) = none) :
+    ¬ I.Valid (.hasType γ (.recOr φ x ψ y) A) := by
+  rintro ⟨F, ctx, Z, e, v, h⟩
+  have hf := Option.some.inj (ctx.1.symm.trans ok.1)
+  subst F
+  have hz := Option.some.inj (e.symm.trans ty)
+  subst Z
+  change I.interpOtherTerm γ G T (.recOr φ x ψ y) = some v at h
+  cases h.symm.trans miss
+
+/-- An actual miss at the selected chart cannot be repaired by reading
+the same raw term at another telescope or display. -/
+theorem missingAt {φ ψ : Tope} {x y : Expr}
+    (hit : W.charts γ = Q γ) (s : Selected PointedSyntax.L Q γ ops)
+    (ty : ops.ty A = some T) (miss : ops.term T (.recOr φ x ψ y) = none) :
+    ¬ (Weakened.model W).Valid (.hasType γ (.recOr φ x ψ y) A) := by
+  refine termMiss (G := G) (T := T) (Weakened.model W) ?_ ?_ ?_
+  · exact readyAt (W := W) (atlas := W.atlas) hit s
+  · exact typeAt (W := W) (atlas := W.atlas) hit s ty
+  · change W.model.interpOtherTerm γ G T (.recOr φ x ψ y) = none
+    exact (World.term_at (W := W) (G := G) (X := T) (a := .recOr φ x ψ y)
+      hit (by rw [s.found]; rfl)).trans ((s.term (H := W.H) T _).trans miss)
 
 end
 end RzkBridge.Direct.LocalBranches
