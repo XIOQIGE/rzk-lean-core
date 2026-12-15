@@ -219,11 +219,9 @@ theorem Hit.reconcile (premises : Premises app) (admitted : app.Admitted)
       TermEq Γ (instanceTerm first.value app.tuple) (instanceTerm second.value app.tuple)
         app.type := by
     intro first second lt
-    cases head.formation with
-    | extension _ _ agreements _ =>
-      let cut := OpenMap.insertShapes valid admitted
-      exact (agreements lt first.member second.member).subst
-        ((cut.intoFace first.face first.forced).intoFace second.face second.forced)
+    let cut := OpenMap.insertShapes valid admitted
+    exact (head.formation.extensionOverlaps lt first.member second.member).subst
+      ((cut.intoFace first.face first.forced).intoFace second.face second.forced)
   refine ⟨valid, ?_⟩
   rcases Nat.lt_trichotomy left.index right.index with lt | eq | gt
   · exact ordered left right lt

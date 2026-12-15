@@ -11,18 +11,19 @@ within a single block. Its extension types can use ordinary dependent
 variables in the body, ordered patches and observer.
 
 The fragment includes unit, the directed signature, universe formation,
-level-zero quotation and decoding with their computation, and directed
-extensions. Congruence is provided for the line term and family type.
+level-zero quotation and decoding with their computation, dependent products
+with annotated abstraction, application and beta, and directed extensions.
+Congruence is provided for the line term and family type.
 Hub #1666 supplies this first closed set of rules for explicit replay in
 #1667. A `Checked` judgment pairs an open derivation with validity of its
 ambient block. Executable verification and model interpretation are separate
 obligations under #705 and #710.
 
-The wider rule set tracked under #1590 still needs extension, abstraction
-and evaluation congruence (including entailed equal tuples), product formation
-and abstraction/application, sum formation and pairing/projections, identity
-formation and reflexivity/J, modal formation and box/open, higher-level quotation
-and decoding, lifts with up/down, and the equations for these constructors.
+The wider rule set tracked under #1590 still needs congruence for products,
+extensions and their terms (including entailed equal tuples), sum formation
+and pairing/projections, identity formation and reflexivity/J, modal formation
+and box/open, higher-level quotation and decoding, lifts with up/down, and the
+equations for the missing constructors.
 Flat and locked contexts and block maps, comparison of equal substitutions,
 context conversion and specified coercions (structural §§6–7) are further work.
 -/
@@ -129,6 +130,8 @@ inductive Form : {k n level : Nat} → Block k n → TypeAt k n level → Prop
   | universe : Form Γ (.universe u)
   | el : HasType Γ code (.universe 0) → Form Γ (.el 0 code)
   | family : HasType Γ t .marked → Form Γ (.family t)
+  | pi {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel} :
+      Form Γ A → Form (Γ.snoc A) B → Form Γ (.pi (.mk A B))
   | extension {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} :
       Form (Γ.domain arity ψ) B →
@@ -148,6 +151,15 @@ inductive HasType : {k n level : Nat} → Block k n → Term k n → TypeAt k n 
   | line : Form Γ .marked → HasType Γ (.line r) .marked
   | quote {A : TypeAt k n 0} : Form Γ A → Form Γ (.universe 0) →
       HasType Γ (.quote A) (.universe 0)
+  | lam {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {body : Term k (n + 1)} :
+      Form Γ (.pi (.mk A B)) → HasType (Γ.snoc A) body B →
+      HasType Γ (.lam (.mk A B) body) (.pi (.mk A B))
+  | app {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {f a : Term k n} :
+      Form Γ (.pi (.mk A B)) → HasType Γ f (.pi (.mk A B)) → HasType Γ a A →
+      Form Γ (B.subst (Substitution.single a)) →
+      HasType Γ (.app (.mk A B) f a) (B.subst (Substitution.single a))
   | abs {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} {body} :
       Form Γ (.extension (.mk arity ψ B patches tag)) →
@@ -189,6 +201,14 @@ inductive TermEq : {k n level : Nat} →
   | line {Γ : Block k n} {a b : IntervalExpr k} :
       HasType Γ (.line a) .marked → HasType Γ (.line b) .marked →
       ShapeEqual Γ.guard a b → TermEq Γ (.line a) (.line b) .marked
+  | piBeta {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {body : Term k (n + 1)} {a : Term k n} :
+      HasType Γ (.app (.mk A B) (.lam (.mk A B) body) a) (B.subst (Substitution.single a)) →
+      HasType Γ (body.subst (Substitution.single a)) (B.subst (Substitution.single a)) →
+      HasType Γ (.lam (.mk A B) body) (.pi (.mk A B)) →
+      HasType (Γ.snoc A) body B → HasType Γ a A →
+      TermEq Γ (.app (.mk A B) (.lam (.mk A B) body) a)
+        (body.subst (Substitution.single a)) (B.subst (Substitution.single a))
   | beta {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n}
       {body : Term (k + arity) n} {tuple : ShapeTuple k arity} :
@@ -299,6 +319,42 @@ structure TypedMap (Γ : Block k n) (Δ : Block l m) (s : RawMap k n l m) : Prop
 
 theorem HasType.formation (h : HasType Γ t A) : Form Γ A := by
   cases h <;> assumption
+
+-- Eliminate before specifying the result level, since product formation
+-- computes its level from the two binder slots.
+private theorem Form.constructorPremises {Γ : Block k n} {P : TypeAt k n level}
+    (h : Form Γ P) :
+    match P with
+    | .pi (.mk A B) => Form Γ A ∧ Form (Γ.snoc A) B
+    | .el 0 code => HasType Γ code (.universe 0)
+    | .extension (.mk arity ψ B patches _) =>
+      ∀ {i j face other value right}, i < j →
+        PatchAt patches i face value → PatchAt patches j other right →
+        TermEq (((Γ.domain arity ψ).restrict face).restrict other) value right B
+    | _ => True := by
+  cases h
+  case pi hA hB => exact ⟨hA, hB⟩
+  case el hCode => exact hCode
+  case extension _ _ hOverlaps _ => exact hOverlaps
+  all_goals trivial
+
+/-- Recover the domain and codomain formations in their respective prefixes. -/
+theorem Form.piPremises {Γ : Block k n} {A : TypeAt k n domainLevel}
+    {B : TypeAt k (n + 1) bodyLevel} (h : Form Γ (.pi (.mk A B))) :
+    Form Γ A ∧ Form (Γ.snoc A) B :=
+  h.constructorPremises
+
+theorem Form.elTyping {Γ : Block k n} {code : Term k n} (h : Form Γ (.el 0 code)) :
+    HasType Γ code (.universe 0) :=
+  h.constructorPremises
+
+theorem Form.extensionOverlaps {Γ : Block k n} {ψ : Tope (k + arity)}
+    {B : TypeAt (k + arity) n level} {patches : PatchList (k + arity) n}
+    {tag : Mark (k + arity) n} (h : Form Γ (.extension (.mk arity ψ B patches tag))) :
+    ∀ {i j face other value right}, i < j →
+      PatchAt patches i face value → PatchAt patches j other right →
+      TermEq (((Γ.domain arity ψ).restrict face).restrict other) value right B :=
+  h.constructorPremises
 
 theorem TypeEq.formations (h : TypeEq Γ A B) : Form Γ A ∧ Form Γ B := by
   cases h <;> exact ⟨by assumption, by assumption⟩
@@ -586,6 +642,9 @@ private theorem transportForm (T : Transport) {k n level : Nat} {Γ : Block k n}
   | .«universe» => .universe
   | .el hc => .el (transportTyping T hc hs)
   | .family ht => .family (transportTyping T ht hs)
+  | .pi hA hB =>
+    have hA' := transportForm T hA hs
+    .pi hA' (transportForm T hB (T.bind hs hA'))
   | .extension hB hP hO hM => by
     refine Form.extension (transportForm T hB (T.domain _ hs)) ?_ ?_
       (transportMarkForm T hM (T.domain _ hs))
@@ -607,6 +666,16 @@ private theorem transportTyping (T : Transport) {k n level : Nat} {Γ : Block k 
   | .star hA => .star (transportForm T hA hs)
   | .line hA => .line (transportForm T hA hs)
   | .quote hA hU => .quote (transportForm T hA hs) (transportForm T hU hs)
+  | .lam hProduct hb =>
+    have hProduct' := transportForm T hProduct hs
+    .lam hProduct' (transportTyping T hb (T.bind hs hProduct'.piPremises.1))
+  | .app hProduct hf ha hB => by
+    rw (config := { transparency := .default }) [Ty.subst_single]
+    refine HasType.app (transportForm T hProduct hs) (transportTyping T hf hs)
+      (transportTyping T ha hs) ?_
+    have hB' := transportForm T hB hs
+    rw (config := { transparency := .default }) [Ty.subst_single] at hB'
+    exact hB'
   | .abs hE hv hP hM => by
     refine HasType.abs (transportForm T hE hs) (transportTyping T hv (T.domain _ hs))
       ?_ (transportMarkIntro T hM hs)
@@ -661,6 +730,17 @@ private theorem transportTermEq (T : Transport) {k n level : Nat} {Γ : Block k 
   | .line ht hu heq => by
     exact .line (transportTyping T ht hs) (transportTyping T hu hs)
       ⟨(T.guarded hs).entails heq.1, (T.guarded hs).entails heq.2⟩
+  | .piBeta hl hr hLam hBody hArg => by
+    rw (config := { transparency := .default }) [Ty.subst_single, Tm.subst_single]
+    have hArg' := transportTyping T hArg hs
+    refine TermEq.piBeta ?_ ?_ (transportTyping T hLam hs)
+      (transportTyping T hBody (T.bind hs hArg'.formation)) hArg'
+    · have hl' := transportTyping T hl hs
+      rw (config := { transparency := .default }) [Ty.subst_single] at hl'
+      exact hl'
+    · have hr' := transportTyping T hr hs
+      rw (config := { transparency := .default }) [Ty.subst_single, Tm.subst_single] at hr'
+      exact hr'
   | .beta hl hr hAbs hBody hψ => by
     rw (config := { transparency := .default }) [instanceType_subst, instanceTerm_subst]
     refine TermEq.beta ?_ ?_ (transportTyping T hAbs hs)
@@ -1074,6 +1154,13 @@ theorem OpenMap.single (h : Valid Γ) (ht : HasType Γ t A) :
       declImage_id, Substitution.variables_single_earlier]
     exact h.variable j
 
+/-- In a valid block, a typed argument instantiates the product's codomain. -/
+theorem HasType.apply {Γ : Block k n} {A : TypeAt k n domainLevel}
+    {B : TypeAt k (n + 1) bodyLevel} {f a : Term k n}
+    (hf : HasType Γ f (.pi (.mk A B))) (hΓ : Valid Γ) (ha : HasType Γ a A) :
+    HasType Γ (.app (.mk A B) f a) (B.subst (Substitution.single a)) :=
+  .app hf.formation hf ha (hf.formation.piPremises.2.subst (.single hΓ ha))
+
 private theorem insertShapesProjection (tuple : ShapeTuple k arity) :
     (Substitution.insertShapes (Guard := Tope) (scope := root k n) arity tuple).comp
         (Substitution.weakenShapes (root k n) arity) =
@@ -1231,6 +1318,15 @@ end PublicJudgments
 
 
 section Computation
+
+/-- Compute with the shared product annotation at the instantiated codomain. -/
+theorem TermEq.computeLam {Γ : Block k n} {A : TypeAt k n domainLevel}
+    {B : TypeAt k (n + 1) bodyLevel} {body : Term k (n + 1)} {a : Term k n}
+    (h : HasType Γ (.lam (.mk A B) body) (.pi (.mk A B)))
+    (hb : HasType (Γ.snoc A) body B) (hΓ : Valid Γ) (ha : HasType Γ a A) :
+    TermEq Γ (.app (.mk A B) (.lam (.mk A B) body) a)
+      (body.subst (Substitution.single a)) (B.subst (Substitution.single a)) :=
+  .piBeta (h.apply hΓ ha) (hb.subst (.single hΓ ha)) h hb ha
 
 variable {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
   {patches : PatchList (k + arity) n} {tuple : ShapeTuple k arity}

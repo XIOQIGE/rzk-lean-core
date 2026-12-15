@@ -1,0 +1,215 @@
+import RzkSource.C1.Files
+import RzkSource.C1.Syntax
+import RzkSource.C1.Application
+import RzkSource.Ordered
+
+/-!
+# Ordered C1v1 source projects
+
+One directed root, one explicit section parameter and any nonempty list
+of definitions. Resolve every reference against the already checked prefix.
+An imported alias reuses the exact earlier typing tree. The result keeps
+the signature, parameter, declaration keys, dependencies and proof forests.
+The statement starts at the manifest and module bytes read by the driver.
+-/
+
+namespace RzkSource.C1
+
+open RzkCore (DeclarationKey)
+open RzkCore.C1.Judgment (CheckedTyping)
+
+def ModuleFile.words (f : ModuleFile) := f.tokens.map Token.text
+
+/-- Keys use the full local revision and the actual hierarchy reserve.
+There are no level parameters or ordinary schema arguments in this grammar. -/
+def ModuleFile.keyFor (file : ModuleFile) (name : String) (reserve : Nat) : DeclarationKey :=
+  ⟨⟨file.key.owner, file.key.revision, file.path, [], name⟩, [], reserve, []⟩
+
+structure Result (h : Header) (expected : Point) where
+  actual : Point
+  dependency : DeclarationKey
+  evidence : Evidence h.bound.point actual expected
+
+structure Entry (h : Header) where
+  file : ModuleFile
+  decl : Definition
+  result : Result h decl.expected.point
+
+def Entry.name (row : Entry h) := row.decl.name
+
+def Entry.key (row : Entry h) :=
+  row.file.keyFor row.name row.result.evidence.report.reserve
+
+/-- The section parameter is an assumption in the base telescope. Its type
+is the level-zero extension in context, with one level of reserve. -/
+def parameterKey (base : ModuleFile) (h : Header) :=
+  base.keyFor h.parameter 1
+
+/-- Resolution concerns an earlier entry in this very run. In the reference
+case the earlier term, the key and the actual input to conversion all come
+from the same selected row. -/
+inductive Resolves (base : ModuleFile) (h : Header) (prior : List (Entry h)) (expected : Point) :
+    Body → Result h expected → Prop where
+  | apply (a : Index) {proof : Evidence h.bound.point a.point expected}
+      (pass : checkApplication h.bound.point a.point expected = .ok proof) :
+      Resolves base h prior expected (.apply a) ⟨a.point, parameterKey base h, proof⟩
+  | reference (row : Entry h) {name : String}
+      {proof : Evidence h.bound.point row.result.actual expected}
+      (earlier : row ∈ prior) (named : row.name = name)
+      (pass : checkAlias row.result.evidence expected = .ok proof) :
+      Resolves base h prior expected (.reference name) ⟨row.result.actual, row.key, proof⟩
+
+def freshName (h : Header) (prior : List (Entry h)) (name : String) : Prop :=
+  available name ∧ name ≠ h.parameter ∧ name ≠ h.shape ∧ name ∉ prior.map Entry.name
+
+instance (h : Header) (prior : List (Entry h)) (name : String) :
+    Decidable (freshName h prior name) := by unfold freshName; infer_instance
+
+/-- Import spelling covers the complete file prefix in declaration order. -/
+inductive History (base : ModuleFile) (h : Header) : List (Entry h) → Prop where
+  | start : History base h []
+  | extend (earlier : History base h prior) (row : Entry h)
+      (spelling : row.file.words = row.decl.spell h (base.name :: prior.map (·.file.name)))
+      (fresh : freshName h prior row.name)
+      (checked : Resolves base h prior row.decl.expected.point row.decl.body row.result) :
+      History base h (prior ++ [row])
+
+private def reason : RzkCore.C1.Check.Failure → String
+  | .inadmissibleTuple => "argument outside section domain"
+  | .noComparison => "no comparison for the expected fiber"
+  | .missingAnnotation => "missing annotation"
+  | .unsupported => "unsupported C1 request"
+  | .differentLevels => "different levels"
+  | .exhausted => "comparison exhausted"
+  | .invalidDecoration => "invalid proof evidence"
+
+private def resolve (base : ModuleFile) (h : Header) (prior : List (Entry h)) (expected : Point)
+    (body : Body) : Except String { r : Result h expected // Resolves base h prior expected body r } :=
+  match body with
+  | .apply a =>
+    match pass : checkApplication h.bound.point a.point expected with
+    | .error e => .error (reason e)
+    | .ok proof => .ok ⟨⟨a.point, parameterKey base h, proof⟩, .apply a pass⟩
+  | .reference name =>
+    match found : Ordered.lookup prior Entry.name name with
+    | none => .error s!"unknown earlier definition '{name}'"
+    | some row =>
+      match pass : checkAlias row.result.evidence expected with
+      | .error e => .error (reason e)
+      | .ok proof =>
+        let earlier := Ordered.lookup_sound found
+        .ok ⟨⟨row.result.actual, row.key, proof⟩, .reference row earlier.1 earlier.2 pass⟩
+
+private def nextEntry (base : ModuleFile) (h : Header) (prior : List (Entry h))
+    (history : History base h prior) (file : ModuleFile) :
+    Except String { row : Entry h // row.file = file ∧ History base h (prior ++ [row]) } := do
+  let d ← definition h (base.name :: prior.map (·.file.name)) file.words
+  if fresh : freshName h prior d.val.name then
+    let result ← resolve base h prior d.val.expected.point d.val.body
+    let row : Entry h := ⟨file, d.val, result.val⟩
+    return ⟨row, rfl, .extend history row d.property fresh result.property⟩
+  else
+    throw "invalid, shadowed or duplicate definition name"
+
+private def located (file : ModuleFile) (r : Except String α) : Except Project.Failure α :=
+  r.mapError fun message => ⟨file.path, ⟨(file.tokens.head?.map (·.span.start)).getD 0, message⟩⟩
+
+structure ProjectResult where
+  base : ModuleFile
+  signature : Header
+  prior : List (Entry signature)
+  client : Entry signature
+
+def ProjectResult.files (p : ProjectResult) : List ModuleFile :=
+  p.base :: (p.prior ++ [p.client]).map Entry.file
+
+/-- The tokens, declarations and conclusion are attached to the same payloads. -/
+structure Corresponds (contents : ByteArray) (payloads : List (String × ByteArray))
+    (p : ProjectResult) : Prop where
+  sources : ReadFiles contents payloads p.files
+  signature : p.signature.fresh
+  header : p.base.words = p.signature.spell
+  checked : History p.base p.signature (p.prior ++ [p.client])
+
+private def finish (base : ModuleFile) (h : Header) (prior : List (Entry h))
+    (history : History base h prior) (file : ModuleFile) (rest : List ModuleFile) :
+    Except Project.Failure { out : List (Entry h) × Entry h //
+      History base h (out.1 ++ [out.2]) ∧
+      (out.1 ++ [out.2]).map Entry.file = prior.map Entry.file ++ file :: rest } := do
+  let current ← located file (nextEntry base h prior history file)
+  match shape : rest with
+  | [] => return ⟨(prior, current.val), current.property.2, by simp [current.property.1, shape]⟩
+  | next :: tail =>
+    let result ← finish base h (prior ++ [current.val]) current.property.2 next tail
+    return ⟨result.val, result.property.1, by
+      rw [result.property.2]
+      simp [current.property.1, shape]⟩
+
+def checkProject (contents : ByteArray) (payloads : List (String × ByteArray)) :
+    Except Project.Failure { p : ProjectResult // Corresponds contents payloads p } := do
+  match loaded : readFiles contents payloads with
+  | .error err => throw err
+  | .ok (base :: file :: rest) =>
+    let h ← located base (header base.words)
+    let result ← finish base h.val [] .start file rest
+    let p : ProjectResult := ⟨base, h.val, result.val.1, result.val.2⟩
+    have source : ReadFiles contents payloads p.files := by
+      change ReadFiles _ _ (base :: (result.val.1 ++ [result.val.2]).map Entry.file)
+      rw [result.property.2]
+      exact readFiles_sound loaded
+    return ⟨p, source, h.property.1, h.property.2, result.property.1⟩
+  | .ok _ => throw ⟨"<manifest>", ⟨0, "expected a signature module and client"⟩⟩
+
+/-- Pure processing used by the installed driver, after the file reads. -/
+def process (contents : ByteArray) (payloads : List (String × ByteArray)) :
+    Except Project.Failure ProjectResult :=
+  (checkProject contents payloads).map Subtype.val
+
+theorem process_sound {contents payloads p} (pass : process contents payloads = .ok p) :
+    Corresponds contents payloads p ∧
+      CheckedTyping (context p.signature.bound.point)
+        (application p.signature.bound.point p.client.result.actual)
+        (fiber p.client.decl.expected.point) := by
+  unfold process at pass
+  cases ok : checkProject contents payloads with
+  | error => simp [ok, Except.map] at pass
+  | ok result =>
+    have same : result.val = p := by simpa [ok, Except.map] using pass
+    subst p
+    exact ⟨result.property, result.val.client.result.evidence.sound⟩
+
+private theorem History.last {base : ModuleFile} {h : Header} {prior : List (Entry h)} {row : Entry h}
+    (history : History base h (prior ++ [row])) :
+    Resolves base h prior row.decl.expected.point row.decl.body row.result := by
+  generalize eq : prior ++ [row] = rows at history
+  cases history with
+  | start => simp at eq
+  | extend earlier next spelling fresh checked =>
+    obtain ⟨rfl, rfl⟩ := List.append_singleton_inj.mp eq
+    exact checked
+
+open RzkCore.C1.Footprint (occurrenceAt)
+
+/-- An imported definition resolves to the actual earlier declaration, with
+its checked instance and the exact earlier proof at the conversion child.
+The first address component selects typing after ambient validity. -/
+theorem process_imported {contents payloads p name}
+    (pass : process contents payloads = .ok p)
+    (ref : p.client.decl.body = .reference name) :
+    ∃ earlier ∈ p.prior, earlier.name = name ∧
+      p.client.result.dependency = earlier.key ∧
+      p.client.result.actual = earlier.result.actual ∧
+      CheckedTyping (context p.signature.bound.point)
+        (application p.signature.bound.point earlier.result.actual)
+        (fiber earlier.decl.expected.point) ∧
+      ∀ tail, occurrenceAt [] 0 p.client.result.evidence.forest (1 :: 0 :: tail) =
+        occurrenceAt [1] 0 earlier.result.evidence.typingCertificate.forest (0 :: tail) := by
+  have resolved := (process_sound pass).1.checked.last
+  rw [ref] at resolved
+  generalize eq : p.client.result = result at resolved ⊢
+  cases resolved with
+  | reference row earlier named accepted =>
+    exact ⟨row, earlier, named, rfl, rfl, row.result.evidence.sound,
+      checkAlias_occurrence accepted⟩
+
+end RzkSource.C1
