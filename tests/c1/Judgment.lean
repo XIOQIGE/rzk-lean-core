@@ -122,14 +122,45 @@ example : CheckedTyping baseWithSection (.eval sectionLabel neutral zeroTuple) (
 example : CheckedTyping baseWithSection (.eval sectionLabel neutral oneTuple) (familyAt .one) :=
   (CheckedTermEq.typings ⟨sectionContextValid, forcedOne⟩).1
 
--- A zero-only domain admits the zero tuple and rejects the one tuple.
-example : baseWithSection.guard.Entails (face0.subst zeroTuple.insert) :=
-  (Tope.checkEntails_eq_true_iff _ _).mp (by decide)
+-- Even a change of type cannot bypass the domain of a neutral evaluation.
+private def guardAt {k n} (Γ : Block k n) : Term k n → Prop
+  | .eval (.mk _ ψ _ _ _) _ tuple => Γ.guard.Entails (ψ.subst (ShapeTuple.insert tuple))
+  | _ => True
 
-example : ¬ baseWithSection.guard.Entails (face0.subst oneTuple.insert) := by
+private theorem guardOfType {Γ : Block k n} {t : Term k n} {A : TypeAt k n level}
+    (h : HasType Γ t A) : guardAt Γ t := by
+  apply HasType.rec (motive_1 := fun _ _ _ => True)
+    (motive_2 := fun Γ t _ _ => guardAt Γ t)
+    (motive_3 := fun _ _ _ _ => True)
+    (motive_4 := fun _ _ _ _ _ => True)
+    (motive_5 := fun _ _ _ => True)
+    (motive_6 := fun _ _ _ _ => True)
+    (motive_7 := fun _ _ _ _ _ => True) (t := h)
+  all_goals intros; first | exact True.intro | assumption
+
+private def zeroLabel : Label 1 0 1 0 := .mk 1 face0 .marked .nil .plain
+private def zeroBlock := base.snoc (.extension zeroLabel)
+private theorem zeroValid : Valid zeroBlock := by
+  refine Valid.snoc .empty (Form.extension .marked ?_ ?_ .plain)
+  · intro _ _ _ h
+    cases h
+  · intro _ _ _ _ _ _ _ h _
+    cases h
+
+private def zeroSection : Label 1 1 1 0 := .mk 1 face0 .marked .nil .plain
+private theorem zeroTyped : HasType zeroBlock (.var (Fin.last 0)) (.extension zeroSection) := by
+  have h := zeroValid.variable (Fin.last 0)
+  rw [show zeroBlock = base.snoc (.extension zeroLabel) from rfl, Block.lookup_last] at h
+  exact h
+
+example : CheckedTyping zeroBlock (.eval zeroSection (.var (Fin.last 0)) zeroTuple) .marked :=
+  ⟨zeroValid, zeroTyped.evaluate zeroValid ((Tope.checkEntails_eq_true_iff _ _).mp (by decide))⟩
+
+example {level : Nat} (A : TypeAt 1 1 level) :
+    ¬ HasType zeroBlock (.eval zeroSection (.var (Fin.last 0)) oneTuple) A := by
   intro h
-  have hh := (Tope.checkEntails_eq_true_iff _ _).mpr h
-  exact Bool.noConfusion (show false = true from hh)
+  have hg : zeroBlock.guard.Entails (face0.subst oneTuple.insert) := guardOfType h
+  exact Bool.noConfusion (show false = true from (Tope.checkEntails_eq_true_iff _ _).mpr hg)
 
 -- The right endpoint cannot select the patch at the left position.
 example : ¬ PatchAt patches 0 face1 p₁ := by
