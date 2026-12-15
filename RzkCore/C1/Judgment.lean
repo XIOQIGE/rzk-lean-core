@@ -7,12 +7,17 @@ import RzkCore.C1.Substitution
 Common specification `8c97f8ab716bc372`, reading edition
 `d63a8dfb6a436b5d542b22ddfd3334722b48b9c6`. The rules use the prefix and open
 premise convention of structural §§1–4. With no locks, all local guards apply
-within a single block, and the full directed extension can use ordinary
-dependent variables in its body, patches and observer.
+within a single block. Its extension types can use ordinary dependent
+variables in the body, ordered patches and observer.
 
 The fragment includes unit, the directed signature, universe formation and
 directed extensions. Congruence is provided for the line term and family type.
-The wider rule set under Hub #1666 and #1590 includes extension, abstraction
+Hub #1666 supplies this first closed set of rules for explicit replay in
+#1667. A `Checked` judgment pairs an open derivation with validity of its
+ambient block. Executable verification and model interpretation are separate
+obligations under #705 and #710.
+
+The wider rule set tracked under #1590 still needs extension, abstraction
 and evaluation congruence (including entailed equal tuples), product formation
 and abstraction/application, sum formation and pairing/projections, identity
 formation and reflexivity/J, modal formation and box/open, universe quotation
