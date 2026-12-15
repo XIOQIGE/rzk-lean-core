@@ -142,6 +142,41 @@ example : atIdentity.verify.isSome = true :=
 example : Polarized .negative (Display.relative 1 pulledGuard second : Display signature 1) :=
   .relative (.atom .negative second)
 
+namespace TwoCoordinates
+
+-- The domain requires j₀ ≤ x and j₁ ≤ y. Check each bound independently.
+private abbrev sig : Signature := ⟨2⟩
+private abbrev rootProbe : Probe sig 2 0 := ⟨.top, .nil⟩
+private abbrev bounds : Tope 4 :=
+  .and (.le (.coord 2) (.coord 0)) (.le (.coord 3) (.coord 1))
+private abbrev overPair : Display sig 2 := .relative 2 bounds 2
+
+private def generic := Proof.projection rootProbe overPair
+private def swap : ShapeTuple 2 2 := Fin.cases (.coord 1) (fun _ => .coord 0)
+private def diagonal : ShapeTuple 1 2 := fun _ => .coord 0
+private def atPair := generic.evaluate (ShapeTuple.id 2)
+private def atSwap := generic.evaluate swap
+
+#guard (atPair.sharpenForest.bind verifyTyping).isSome
+#guard atSwap.sharpenForest.isNone
+#guard (generic.evaluate (Fin.cases (.coord 1) (fun _ => .coord 1))).sharpenForest.isNone
+#guard (generic.evaluate (Fin.cases (.coord 0) (fun _ => .coord 0))).sharpenForest.isNone
+
+-- Pulling back the valid deduction swaps both the guard and the tuple.
+-- A pullback to the diagonal cannot repair a previously inadmissible evaluation.
+#guard ((atPair.reindex swap .top).sharpenForest.bind verifyTyping).isSome
+#guard (atSwap.reindex diagonal .top).sharpenForest.isNone
+private def afterDiagonal := (generic.reindex diagonal .top).evaluate (diagonal.comp swap)
+#guard (afterDiagonal.sharpenForest.bind verifyTyping).isSome
+
+example : CheckedTyping (rootProbe.snoc overPair).sharpen
+    (.eval (.mk 2 bounds (.el 0 (.var (2 : Fin 4))) .nil .plain) (.var (3 : Fin 4)) (ShapeTuple.id 2))
+    (.el 0 (.var (2 : Fin 4))) :=
+  (Proof.sharpen_sound (proof := atPair) rfl).2.2
+
+end TwoCoordinates
+
+#print axioms Proof.decideAdmitted
 #print axioms Proof.sharpenForest
 #print axioms Proof.verify
 #print axioms Proof.sharpen_sound
