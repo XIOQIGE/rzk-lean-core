@@ -1,8 +1,10 @@
+import RzkBridge.DirectNested
 import RzkBridge.DirectFaces
 
 open CategoryTheory RzkCore RzkBridge
 open Semantics hiding BisimplicialSet
 open LeanFormalizations.CompleteSegalSpaces
+
 open RzkBridge.Direct RzkBridge.Direct.Formation RzkBridge.Direct.Substitution
 open RzkBridge.IntervalObstruction
 
@@ -46,7 +48,8 @@ private theorem wrongSlot {G : Tel μ}
       cuts Γ G face = some c ∧
       Horizontal.select (Shapes.atlas μ) (Γ.withFace face) c.F left right = some C ∧
       (Restricted.build (L := L) K hμ hints cuts Shapes.base Γ G A face b).isSome = true ∧
-      Restricted.build (L := L) K hμ hints cuts Shapes.base Γ G A face bad = none := by
+      Restricted.build (L := L) K hμ hints cuts Shapes.base Γ G A face bad = none ∧
+      Nested.resolve (L := L) K hμ hints Γ G A face bad = none := by
   obtain ⟨_, c, X, _, _, hit, ty, _, good, f, _⟩ := (rule K hμ).compute e
   obtain ⟨p, s, _⟩ := c.target
   obtain ⟨C, sel, _⟩ := Shapes.selects (G := c.F) (γ := Γ.withFace face)
@@ -69,8 +72,21 @@ private theorem wrongSlot {G : Tel μ}
     change Horizontal.evaluateOr (L := L) K hμ hints (Shapes.atlas μ) (Γ.withFace face)
       c.F _ left (.var 3) right y = none
     simp only [Horizontal.evaluateOr, sel, branch, Option.bind_eq_bind, Option.bind_none]
-  simp only [Restricted.build, hit, Option.bind_eq_bind, Option.bind_some,
-    Projected.keep ty, f, ite_true, fail, Option.bind_none]
+  have old : Restricted.build (L := L) K hμ hints (Shapes.faces (L := L) K hμ) Shapes.base
+      Γ G A face bad = none := by
+    simp only [Restricted.build, hit, Option.bind_eq_bind, Option.bind_some,
+      Projected.keep ty, f, ite_true, fail, Option.bind_none]
+  refine ⟨old, ?_⟩
+  have badRead : LocalBranches.read c.F (X.reindex c.i) p (𝟙 c.F.1) bad = none := by
+    unfold bad
+    rw [LocalBranches.read]
+    cases LocalBranches.find p (𝟙 c.F.1) left right with
+    | none => rfl
+    | some d =>
+      rw [Option.bind_some, LocalBranches.read, miss]
+      rfl
+  simp only [Nested.resolve, old, hit, Option.bind_some, ty, f, ite_true, s, badRead, Option.map_none]
+  rfl
 
 #print axioms wrongSlot
 
@@ -176,4 +192,118 @@ private theorem nestedFailure (G : Tel μ) :
     split <;> simp
 
 #print axioms nestedFailure
+
+private def δ := (Γ.withTerm A).withFace face
+private def V := Expr.var 3
+
+private theorem deep :
+    let J := Nested.model (L := L) K hμ hints
+    let R := Expr.restrict V face nested
+    let j := Judgment.isType (Γ.withTerm A) R .zero
+    let k := Judgment.subType (Γ.withTerm A) R V (.lam R (.var 0))
+    (Derivable L j ∧ J.Valid j) ∧ (Derivable L k ∧ J.Valid k) := by
+  have src : Telescope (L := L) K Δ := .extend (tel K) (formA K)
+  have a : Form (L := L) K Δ V .zero :=
+    .basic ((PrincipalLevel.var (i := 3) (l := .zero) rfl).universeType zero)
+  refine Nested.ofRule (large := hμ) (γ := Γ.withTerm A) (φ := face) (x := nested)
+    hints src rfl a ?_
+  intro F Y p f e hit
+  obtain ⟨W, t, _, _, vars⟩ := src.compute (hμ := hμ) (Shapes.base δ.cubes δ.topes)
+  have same := Option.some.inj (t.symm.trans f)
+  subst W
+  obtain ⟨_, ⟨Z, u⟩, _, l, i⟩ := vars (i := 2) (A := .var 0) rfl
+  obtain ⟨_, ⟨Z', v⟩, _, r, j⟩ := vars (i := 1) (A := .var 1) rfl
+  have q : Z = Y := Option.some.inj (l.symm.trans e)
+  have q' : Z' = Y := Option.some.inj (r.symm.trans e)
+  subst Z Z'
+  have ent : TopeEntails δ.cubes δ.topes (.disj left right) := .assume (.head _)
+  obtain ⟨c, outer⟩ := Shapes.split (γ := δ) (G := F) hit ent (𝟙 F.1)
+  have both : TopeEntails δ.cubes δ.topes (.disj .top .top) := .disjIntroL .topIntro
+  obtain ⟨d, inner⟩ := Shapes.split (γ := δ) (G := F) hit both (c.i ≫ 𝟙 F.1)
+  have ok : CheckedContext L δ := typedShift.target.assumeFace rfl
+  have z : Derivable L (.isType δ V .zero) := .typeOfMember (.var (A := U) (i := 3) ok rfl) zero
+  have h := (Derivable.var (A := .var 0) (i := 2) ok rfl).assumeFace (φ := left) rfl
+  have k := h.assumeFace (φ := .top) rfl
+  have w := Derivable.var (A := .var 1) (i := 1) ok rfl
+  have sub : LocalBranches.Rule F Y p L V (c.i ≫ 𝟙 F.1) (δ.withFace left) copy :=
+    .join (z.assumeFace (φ := left) rfl) inner
+      (.var (v := u) (i := 2) k i) (.var (v := u) (i := 2) k i)
+      (.termRefl (k.assumeFace (φ := .top) rfl)) (.refl _) (.disjIntroL .topIntro)
+  have empty : TopeEntails δ.cubes ((δ.withFace left).withFace right).topes .bot :=
+    verifyTopeCert_sound (c := .zeroNeOne (.eqTrans (.var 0) (.eqSymm (.assume 1)) (.assume 0))) rfl
+  exact .ofConversion z rfl (fun _ _ t => p.ok t) outer sub
+    (.var (v := v) (i := 1) (w.assumeFace (φ := right) rfl) j)
+    (.absurd (sub.sound.1.assumeFace (φ := right) rfl)
+      ((w.assumeFace (φ := left) rfl).assumeFace (φ := right) rfl) empty) ent
+
+#print axioms deep
+
+private theorem duplicateImage {G : Tel μ} {Z : RealizedTable μ μ G.1}
+    {q : Horizontal.Points (Γ.retype Δ) (push G Z).1}
+    (hit : (Shapes.atlas μ).points (Γ.retype Δ) (push G Z) = some q) :
+    LocalBranches.Images G (push G Z) q nest Z.display.proj := by
+  have both : TopeEntails (Γ.retype Δ).cubes (Γ.retype Δ).topes (.disj .top .top) :=
+    .disjIntroL .topIntro
+  obtain ⟨d, inner⟩ := Shapes.split (G := push G Z) hit both (𝟙 (push G Z).1)
+  intro i b e
+  have good := LocalBranches.Images.rename (q := q) (Renames.drop G Z) e
+  unfold nest
+  split
+  · subst i
+    exact LocalBranches.repeat_read (LocalBranches.found inner) good
+  · exact good
+
+private theorem moved :
+    let J := Nested.model (L := L) K hμ hints
+    let R := Expr.restrict V face nested
+    let j := Judgment.isType (Γ.withTerm A) R .zero
+    let k := Judgment.subType (Γ.withTerm A) R V (.lam R (.var 0))
+    (Derivable L j ∧ J.Valid j) ∧ (Derivable L k ∧ J.Valid k) ∧
+    ∃ (G : Tel μ) (Z : RealizedTable μ μ G.1) (o : Restricted.Output G),
+      Nested.resolve (L := L) K hμ hints Γ G A face b = some o ∧
+      Nested.resolve (L := L) K hμ hints (Γ.withTerm A) (push G Z) V face nested =
+        some (o.reindex (F := push G Z) Z.display.proj) := by
+  obtain ⟨G, e, _, s, vars⟩ := (tel K).compute (hμ := hμ) (Shapes.base Γ.cubes Γ.topes)
+  obtain ⟨_, Z, a, _⟩ := (formA K).compute (hμ := hμ) s
+  have f : Formation.telescope (L := L) K hμ (Shapes.base Γ.cubes Γ.topes) Δ = some (push G Z) := by
+    change (Formation.telescope (L := L) K hμ (Shapes.base Γ.cubes Γ.topes) Γ.types).bind
+      (fun B => (evaluate (L := L) K hμ Γ.types B A).map (push B)) = _
+    rw [e, Option.bind_some, a, Option.map_some]
+  obtain ⟨c, hit, _⟩ := Shapes.placed (γ := Γ) (φ := face) (tel K) e
+  obtain ⟨p, pts, _⟩ := c.target
+  obtain ⟨_, ⟨B, u⟩, _, l, i⟩ := vars (i := 1) (A := .var 0) rfl
+  obtain ⟨_, ⟨C, v⟩, _, r, j⟩ := vars (i := 0) (A := .var 1) rfl
+  have m : B = Z := Option.some.inj (l.symm.trans a)
+  have m' : C = Z := Option.some.inj (r.symm.trans a)
+  subst B C
+  have ent : TopeEntails Γ.cubes (Γ.withFace face).topes (.disj left right) := .assume (.head _)
+  obtain ⟨d, cut⟩ := Shapes.split (G := c.F) pts ent (𝟙 c.F.1)
+  have xl := (first.assumeFace (φ := face) rfl).assumeFace (φ := left) rfl
+  have w := second.assumeFace (φ := face) rfl
+  have empty : TopeEntails Γ.cubes [right, left, face] .bot :=
+    verifyTopeCert_sound (c := .zeroNeOne (.eqTrans (.var 0) (.eqSymm (.assume 1)) (.assume 0))) rfl
+  have src : LocalBranches.Rule c.F (Z.reindex c.i) p L A (𝟙 c.F.1) (Γ.withFace face) b :=
+    .ofConversion (form.assumeFace (φ := face) rfl) rfl (fun _ _ t => p.ok t) cut
+      (.var (v := (ordinalComprehension μ).reindex c.i u) (i := 1) xl (c.slots i))
+      (.var (v := (ordinalComprehension μ).reindex c.i v) (i := 0)
+        (w.assumeFace (φ := right) rfl) (c.slots j))
+      (.absurd (xl.assumeFace (φ := right) rfl)
+        ((w.assumeFace (φ := left) rfl).assumeFace (φ := right) rfl) empty) ent
+  have codes : CodeImages L Γ.types Δ nest := by
+    intro i l h
+    match i with
+    | 0 | 1 => cases h
+    | 2 =>
+      cases h
+      exact (PrincipalLevel.var (i := 3) (l := .zero) rfl).universeType zero
+    | n + 3 => cases h
+  have q := Shapes.selected (γ := Γ.retype Δ) (G := push G Z) (Shapes.root f).1
+  have h := Nested.action (G := G) (F := push G Z) (Δ := Δ) (τ := Z.display.proj) hints (tel K) (.extend (tel K) (formA K))
+    e f (formA K) a hit pts src typedNest codes
+    ((LocalBranches.assign_iff (G := G) (F := push G Z) (τ := Z.display.proj)).mpr
+      ⟨by change _ = (Z.display.proj ≫ LocalBranches.projection G.2) ≫ 𝟙 _
+          exact (Category.comp_id _).symm, duplicateImage q⟩)
+  exact ⟨h.1.2.2, h.2.1.2.2, G, Z, h.2.2⟩
+
+#print axioms moved
 end
