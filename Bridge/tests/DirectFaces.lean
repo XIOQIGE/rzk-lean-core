@@ -87,4 +87,93 @@ private theorem together :
 #print axioms together
 
 #print axioms interval
+
+private def Δ := (Γ.withTerm A).types
+private def shift : TermSubst := fun i => .var (i+1)
+private def shifted := Expr.restrict (.var 3) face (.recOr left (.var 2) right (.var 1))
+
+private theorem typedShift : CheckedTermSubst L Γ Δ shift where
+  target := .extendContext ctx form rfl
+  scopeProof := by
+    intro i h
+    change i < 3 at h
+    match i with
+    | 0 | 1 | 2 => rfl
+    | n + 3 => omega
+  imageTyping := by
+    intro i B h
+    have v : CheckedContext L (Γ.withTerm A) := .extendContext ctx form rfl
+    match i with
+    | 0 => cases h; exact .var (A := .var 1) (i := 1) v rfl
+    | 1 => cases h; exact .var (A := .var 0) (i := 2) v rfl
+    | 2 => cases h; exact .var (A := U) (i := 3) v rfl
+    | n + 3 => cases h
+
+private theorem weakened :
+    let J := Shapes.combined (L := L) K hμ hints
+    let j := Judgment.isType (Γ.withTerm A) shifted .zero
+    let k := Judgment.subType (Γ.withTerm A) shifted (.var 3) (.lam shifted (.var 0))
+    (Derivable L j ∧ J.Valid j) ∧ (Derivable L k ∧ J.Valid k) := by
+  obtain ⟨G, e, _, s, _⟩ := (tel K).compute (hμ := hμ) (Shapes.base Γ.cubes Γ.topes)
+  obtain ⟨_, Z, a, _⟩ := (formA K).compute (hμ := hμ) s
+  have f : Formation.telescope (L := L) K hμ (Shapes.base Γ.cubes Γ.topes) Δ = some (push G Z) := by
+    change (Formation.telescope (L := L) K hμ (Shapes.base Γ.cubes Γ.topes) Γ.types).bind
+      (fun B => (evaluate (L := L) K hμ Γ.types B A).map (push B)) = _
+    rw [e, Option.bind_some, a, Option.map_some]
+  have r := Renames.drop G Z
+  have m := Moves.renaming r s (extend_slots s a) (by intro _ _ h; exact h)
+  have ok := Shapes.actionSound (rule K hμ) (.extend (tel K) (formA K)) e f
+    (by unfold Shapes.dropTo; rw [← Category.assoc]; rfl) m
+    (Terms.Images.renaming r) ⟨trivial, trivial⟩ typedShift
+  exact ⟨ok.1.2.2, ok.2.2.2⟩
+
+#print axioms weakened
+
+-- This checked substitution has the same target and preserves the universe slot.
+-- Its older element is now a join. The ordinary branch reader cannot read it.
+private def copy := Expr.recOr .top (.var 2) .top (.var 2)
+private def nest : TermSubst := fun i => if i = 1 then copy else shift i
+private def nested := Expr.recOr left copy right (.var 1)
+
+private theorem typedNest : CheckedTermSubst L Γ Δ nest where
+  target := typedShift.target
+  scopeProof := by
+    intro i h
+    change i < 3 at h
+    match i with
+    | 0 | 1 | 2 => rfl
+    | n + 3 => omega
+  imageTyping := by
+    intro i B h
+    have v : CheckedContext L (Γ.withTerm A) := typedShift.target
+    match i with
+    | 0 => cases h; exact .var (A := .var 1) (i := 1) v rfl
+    | 1 =>
+      cases h
+      have a : Derivable L (.isType (Γ.withTerm A) (.var 3) .zero) :=
+        .typeOfMember (.var (A := U) (i := 3) v rfl) zero
+      have z := (Derivable.var (A := .var 0) (i := 2) v rfl).assumeFace (φ := .top) rfl
+      exact .recOr a z z (.termRefl (z.assumeFace (φ := .top) rfl)) (.disjIntroL .topIntro)
+    | 2 => cases h; exact .var (A := U) (i := 3) v rfl
+    | n + 3 => cases h
+
+private theorem nestedFailure (G : Tel μ) :
+    Derivable L (.isType (Γ.withTerm A) (.restrict (.var 3) face nested) .zero) ∧
+    Restricted.build (L := L) K hμ hints (Shapes.faces (L := L) K hμ) Shapes.base
+      (Γ.withTerm A) G (.var 3) face nested = none := by
+  refine ⟨formed.substTerm typedNest, ?_⟩
+  have fail (F : Tel μ) (Y : RealizedTable μ μ F.1) :
+      Restricted.boundary (L := L) K hμ hints (Shapes.atlas μ) ((Γ.withTerm A).withFace face)
+        F Y nested = none := by
+    change Horizontal.evaluateOr (L := L) K hμ hints (Shapes.atlas μ) ((Γ.withTerm A).withFace face)
+      F Y left copy right (.var 1) = none
+    unfold Horizontal.evaluateOr
+    split <;> rfl
+  unfold Restricted.build
+  split
+  · rfl
+  · simp only [Option.bind_eq_bind, fail, Option.bind_none]
+    split <;> simp
+
+#print axioms nestedFailure
 end
