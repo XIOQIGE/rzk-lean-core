@@ -69,6 +69,29 @@ local infixr:65 " ::ᵈ " => prependDecorated
 
 variable {k n arity level : Nat} {Γ : Block k n} {t : Term k n} {A : TypeAt k n level}
 
+/-- Export the supplied validity and typing occurrences as one public request.
+The indices require the same ambient block in both inputs. -/
+def Certificate.typingForest (valid : Certificate [.valid Γ])
+    (typed : Certificate [.typing Γ t A]) : Forest [.valid Γ, .typing Γ t A] :=
+  valid.forest ::ᶠ typed.forest
+
+theorem Certificate.verifyTyping_export (valid : Certificate [.valid Γ])
+    (typed : Certificate [.typing Γ t A]) :
+    (verifyTyping (valid.typingForest typed)).isSome = true := by
+  simpa only [typingForest, erase_prepend, Certificate.erase_decoration] using
+    verifyTyping_complete (valid.decoration ::ᵈ typed.decoration)
+
+/-- Keep both endpoints of a comparison when exporting it for public replay. -/
+def Certificate.typeEqForest {B : TypeAt k n level} (valid : Certificate [.valid Γ])
+    (eq : Certificate [.typeEq Γ A B]) : Forest [.valid Γ, .typeEq Γ A B] :=
+  valid.forest ::ᶠ eq.forest
+
+theorem Certificate.verifyTypeEq_export {B : TypeAt k n level} (valid : Certificate [.valid Γ])
+    (eq : Certificate [.typeEq Γ A B]) :
+    (verifyTypeEq (valid.typeEqForest eq)).isSome = true := by
+  simpa only [typeEqForest, erase_prepend, Certificate.erase_decoration] using
+    verifyTypeEq_complete (valid.decoration ::ᵈ eq.decoration)
+
 /-- The synthesized type belongs to its row, and the original term is unchanged. -/
 structure Synthesis (Γ : Block k n) (t : Term k n) where
   level : Nat
@@ -649,6 +672,22 @@ def compareForced (valid : Certificate [.valid Γ]) (fuel : Nat)
   | .error .unsupportedReadback => throw .unsupported
   | .error .noCertificate => throw .noComparison
 
+/-- Replaying a supplied tree cannot change the choice of a rule or a
+premise occurrence. The only fields lost by erasure are proofs. -/
+private theorem erase_injective {left right : Decorated goals}
+    (same : left.erase = right.erase) : left = right := by
+  induction left with
+  | nil => cases right; rfl
+  | cons rule side children rest childIH restIH =>
+    cases right with
+    | cons rule' side' children' rest' =>
+      simp only [Decorated.erase, Forest.cons.injEq] at same
+      obtain ⟨rfl, hr, hc, ht⟩ := same
+      cases hr
+      cases childIH (eq_of_heq hc)
+      cases restIH ht
+      rfl
+
 /-- Positive conversion is the only search premise. Endpoint checkability
 is stated separately in terms of formation, row types and local evidence. -/
 theorem compareForced_complete (valid : Certificate [.valid Γ]) (fuel : Nat)
@@ -664,9 +703,8 @@ theorem compareForced_complete (valid : Certificate [.valid Γ]) (fuel : Nat)
     (admitted : app.Admitted)
     (rightAtZero : (literalRowType Γ right).1 = 0)
     (rightMatches : LiteralComparison Γ (rightAtZero ▸ (literalRowType Γ right).2) expected)
-    (conversion : ∀ premises : Conversion.Premises app,
-      premises.valid.erase = valid.forest → premises.head.erase = headForest →
-      ∃ replay, Conversion.compare fuel premises right expected = .ok replay) :
+    (conversion : ∃ replay, Conversion.compare (app := app) fuel
+      ⟨valid.decoration, headDecoration⟩ right expected = .ok replay) :
     ∃ result, compareForced valid fuel app annotation (some headForest) right expected = .ok result := by
   obtain ⟨label, labelPass⟩ := form_complete annotation labelFormable valid
   obtain ⟨head, headPass⟩ := certify_complete headForest headDecoration originalHead
@@ -697,8 +735,10 @@ theorem compareForced_complete (valid : Certificate [.valid Γ]) (fuel : Nat)
     rfl
   have exactHead : head.decoration.erase = headForest :=
     head.erase_decoration.trans (certify_forest _ _ headPass)
-  obtain ⟨⟨index, replay⟩, success⟩ :=
-    conversion ⟨valid.decoration, head.decoration⟩ valid.erase_decoration exactHead
+  have same : headDecoration = head.decoration :=
+    erase_injective (originalHead.trans exactHead.symm)
+  obtain ⟨⟨index, replay⟩, success⟩ := conversion
+  rw [same] at success
   refine ⟨⟨parallel, index, replay⟩, ?_⟩
   simp only [compareForced, endpoints, Bind.bind, Except.bind]
   change (match Conversion.compare fuel ⟨valid.decoration, head.decoration⟩ right expected with

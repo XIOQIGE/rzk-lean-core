@@ -94,6 +94,28 @@ private def compare (fuel : Nat) (point result : IntervalExpr 0) :=
   compareForced valid fuel (app point) (.extension (.literal .marked) (some applicationPremises))
     (some (.cons (.lookup 0) valid.forest .nil)) (.line result) .marked
 
+-- Only the lower-level conversion is supplied here. Completeness constructs
+-- the independent endpoints and the result of the annotated checker.
+example : ∃ result, compare 2 .zero .zero = .ok result := by
+  let head : Decorated [.typing (origin.snoc sectionType) (.var (0 : Fin 1))
+      (.extension (app .zero).label)] := .cons (.lookup 0) trivial valid.decoration .nil
+  have decorate {goals : List Goal} (proof : Forest goals)
+      (h : proof.replay.isSome = true) : ∃ d, Decorated.erase d = proof :=
+    ⟨(proof.decorate h).val, (proof.decorate h).property⟩
+  have label : applicationPremises.WellDecorated :=
+    ⟨decorate _ (by rfl), decorate _ (by rfl), decorate _ (by rfl)⟩
+  have admitted : (app .zero).Admitted := (Tope.checkEntails_eq_true_iff _ _).mp rfl
+  refine compareForced_complete valid 2 (app .zero)
+    (.extension (.literal .marked) (some applicationPremises))
+    (.cons (.lookup 0) valid.forest .nil) (.line .zero) .marked
+    ⟨True.intro, label⟩ head ?_ True.intro rfl admitted rfl (.literal rfl) ?_
+  · show Forest.cons _ valid.decoration.erase .nil = _
+    rw [valid.erase_decoration]
+    rfl
+  · let search := Conversion.compare (app := app .zero) 2
+      ⟨valid.decoration, head⟩ (.line .zero) .marked
+    exact ⟨search.toOption.get (by rfl), rfl⟩
+
 example : CheckedTermEq (origin.snoc sectionType) (app .zero).term (.line .zero) .marked :=
   let result := (compare 2 .zero .zero).toOption.get (by rfl)
   compareForced_sound valid 2 (app .zero) (.extension (.literal .marked) (some applicationPremises))
@@ -138,7 +160,7 @@ example : CheckedTypeEq (origin.snoc sectionType) (.family (app .zero).term) (.f
   ⟨valid.checked.down.1, result.checked.down.1⟩
 
 #guard match compareFamilies .zero with
-  | .ok result => result.forest.replay.isSome
+  | .ok result => (verifyTypeEq (valid.typeEqForest result)).isSome
   | _ => false
 #guard match compareFamilies .one with
   | .error .noComparison => true
@@ -177,7 +199,9 @@ example : CheckedTyping origin
   synthLineApplication_sound validOrigin problem markedAnnotation i (some i) _ (result := result) rfl
 
 #guard (introduce i (some i)).toOption.isSome
-#guard applyAtOne.toOption.isSome
+#guard match applyAtOne with
+  | .ok result => (verifyTyping (validOrigin.typingForest result)).isSome
+  | _ => false
 
 -- The constant choice agrees on the patch but fails on the complete domain.
 #guard (lineDomain.restrict pointPatch).guard.checkEntails (.le i .zero)
