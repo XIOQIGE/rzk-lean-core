@@ -120,7 +120,7 @@ def main : IO Unit := do
   let project (signature : String) :=
     [("Base.rzk", signature.toUTF8), ("Client.rzk.md", useOne.toUTF8)]
   let .ok endpoint := process tiny (project (base.replace "j le i" "j le one"))
-    | throw (IO.userError "the constant bound must admit the right endpoint")
+    | throw (IO.userError "expected the right endpoint under the constant bound")
   require (endpoint.client.result.evidence.report.nodes.any fun node => node.address == [1, 0])
     "missing checked evaluation at one"
   reject tiny (project base) "Client.rzk.md" "argument outside section domain"
