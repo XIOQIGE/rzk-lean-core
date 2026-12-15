@@ -87,3 +87,4 @@ import RzkBridge.DirectFaces
 import RzkBridge.DirectRenaming
 import RzkBridge.DirectNested
 import RzkBridge.DirectBinder
+import RzkBridge.C1Patches
