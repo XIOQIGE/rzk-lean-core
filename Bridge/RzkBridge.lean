@@ -85,3 +85,4 @@ import RzkBridge.DirectLocalBranches
 import RzkBridge.DirectShapes
 import RzkBridge.DirectFaces
 import RzkBridge.DirectRenaming
+import RzkBridge.DirectNested
