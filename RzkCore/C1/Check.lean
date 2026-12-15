@@ -9,7 +9,11 @@ The request indices encode scope. A telescope, a synthesized result type
 and the root rule of a formation or typing certificate are reconstructed.
 An extension can carry the written proper-premise certificates for its
 ordered prescriptions, overlap equations and observer. Comparison uses
-separate typing checks for the endpoints before attempting the search.
+separate typing checks for the endpoints before attempting the search. Application
+synthesis replays tuple admission and formation of the instantiated fiber
+without requiring a forced patch. A separate conversion at a forced family
+uses the equation recovered by bounded search. Literal comparison is limited
+to reflexivity and line-family congruence even under an inconsistent guard.
 The marked fragment constructs line abstractions at the directed signature
 type, checking each prescribed agreement and the whole-domain line safety
 instruction, then synthesizes their application at an admitted tuple.
@@ -157,7 +161,8 @@ private def asLiteral : (t : Term k n) → Except Failure { lit : LiteralTerm k 
   | .line r => .ok ⟨.line r, rfl⟩
   | _ => .error .unsupported
 
-/-- Synthesize variables and the two literal introduction rules. -/
+/-- Synthesize variables, star, and lines. Labelled evaluations have their
+own annotated entry point, `synthApplication`. -/
 def synth (valid : Certificate [.valid Γ]) (t : Term k n) : Except Failure (Synthesis Γ t) := do
   let ⟨lit, h⟩ ← asLiteral t
   h ▸ synthLiteral valid lit
@@ -514,18 +519,44 @@ private theorem compareTypes_complete (valid : Certificate [.valid Γ])
       rw [ha]
       exact familyLineComparison_complete valid _ _ equal
 
-/-- Form the expectation, synthesize the subject, then check conversion at
-the common level. The returned proof concludes at the written type. -/
+private def convertAt (valid : Certificate [.valid Γ]) {actual : TypeAt k n 0}
+    (expected : LiteralType k n) (formed : Certificate [.form Γ expected.type])
+    (typing : Certificate [.typing Γ t actual]) :
+    Except Failure (Certificate [.typing Γ t expected.type]) := do
+  let equation ← compareTypes valid actual expected formed
+  certify (.cons .convert (typing.forest ::ᶠ equation.forest ::ᶠ formed.forest) .nil)
+
+private theorem convertAt_complete (valid : Certificate [.valid Γ]) {actual : TypeAt k n 0}
+    (expected : LiteralType k n) (formed : Certificate [.form Γ expected.type])
+    (typing : Certificate [.typing Γ t actual]) (comparison : LiteralComparison Γ actual expected) :
+    ∃ checked, convertAt valid expected formed typing = .ok checked := by
+  obtain ⟨equation, eqPass⟩ := compareTypes_complete valid actual expected formed comparison
+  let decoration : Decorated [.typing Γ t expected.type] :=
+    .cons (Rule.convert (Γ := Γ) (A := actual) (t := t)) True.intro
+      (typing.decoration ::ᵈ equation.decoration ::ᵈ formed.decoration) .nil
+  obtain ⟨checked, pass⟩ := certify_complete
+    (.cons .convert (typing.forest ::ᶠ equation.forest ::ᶠ formed.forest) .nil)
+    decoration (by
+      change Forest.cons .convert
+        (typing.decoration ::ᵈ equation.decoration ::ᵈ formed.decoration).erase Forest.nil = _
+      rw [erase_prepend, erase_prepend, typing.erase_decoration, equation.erase_decoration,
+        formed.erase_decoration])
+  refine ⟨checked, ?_⟩
+  simp only [convertAt, eqPass, Bind.bind, Except.bind]
+  exact pass
+
+/-- Check a variable, star, or line at a written literal type. Form the
+expectation before synthesizing the subject and comparing at the common
+level. A labelled section evaluation uses `atApplication`. -/
 def atType (valid : Certificate [.valid Γ]) (t : Term k n) (expected : LiteralType k n) :
     Except Failure (Certificate [.typing Γ t expected.type]) := do
   let formed ← formLiteral valid expected
   let ⟨actualLevel, actual, typing⟩ ← synth valid t
   if h : actualLevel = 0 then
-    let equation ← compareTypes valid (h ▸ actual) expected formed
     have checkedTyping : Certificate [.typing Γ t (h ▸ actual)] := by
       cases h
       exact typing
-    certify (.cons .convert (checkedTyping.forest ::ᶠ equation.forest ::ᶠ formed.forest) .nil)
+    convertAt valid expected formed checkedTyping
   else
     throw .differentLevels
 
@@ -547,20 +578,10 @@ theorem atType_complete (valid : Certificate [.valid Γ]) (t : LiteralTerm k n)
   have actualMatches :
       actual = (levelZero ▸ (literalRowType Γ t).2 : TypeAt k n 0) :=
     cast_row_type ⟨0, actual⟩ _ exactType rfl levelZero
-  obtain ⟨equation, eqPass⟩ := compareTypes_complete valid actual expected formed
+  obtain ⟨checked, pass⟩ := convertAt_complete valid expected formed typing
     (actualMatches.symm ▸ comparison)
-  let decoration : Decorated [.typing Γ t.term expected.type] :=
-    .cons (Rule.convert (Γ := Γ) (A := actual) (t := t.term)) True.intro
-      (typing.decoration ::ᵈ equation.decoration ::ᵈ formed.decoration) .nil
-  obtain ⟨checked, pass⟩ := certify_complete
-    (.cons .convert (typing.forest ::ᶠ equation.forest ::ᶠ formed.forest) .nil)
-    decoration (by
-      change Forest.cons .convert
-        (typing.decoration ::ᵈ equation.decoration ::ᵈ formed.decoration).erase Forest.nil = _
-      rw [erase_prepend, erase_prepend, typing.erase_decoration, equation.erase_decoration,
-        formed.erase_decoration])
   refine ⟨checked, ?_⟩
-  simp only [atType, formPass, synthPass, Bind.bind, Except.bind, dite_true, eqPass]
+  simp only [atType, formPass, synthPass, Bind.bind, Except.bind, dite_true]
   exact pass
 
 theorem atType_sound (valid : Certificate [.valid Γ]) {expected : LiteralType k n}
@@ -594,24 +615,121 @@ private def evalRule (app : Conversion.Application Γ arity) :
   .eval (Γ := Γ) (ψ := app.domain) (fiber := app.fiber) (patches := app.patches)
     (tag := app.mark) (s := .var app.head) (tuple := app.tuple)
 
+/-- Typing a written application retains its actual instantiated fiber and
+the evidence for each premise of the evaluation rule. -/
+structure ApplicationSynthesis (app : Conversion.Application Γ arity) where
+  label : Certificate [.form Γ (.extension app.label)]
+  head : Certificate [.typing Γ (.var app.head) (.extension app.label)]
+  domain : Certificate [.entails Γ.guard (app.domain.subst app.tuple.insert)]
+  fiber : Certificate [.form Γ app.type]
+  typing : Certificate [.typing Γ app.term app.type]
+
+/-- Synthesize a variable-headed application at its written label. Admitted
+tuples type at the instantiated fiber even when no patch is forced. -/
+def synthApplication (valid : Certificate [.valid Γ]) (app : Conversion.Application Γ arity)
+    (annotation : FormRequest Γ (.extension app.label))
+    (headDecoration : Option (Forest [.typing Γ (.var app.head) (.extension app.label)])) :
+    Except Failure (ApplicationSynthesis app) := do
+  let label ← form valid annotation
+  let some headForest := headDecoration | throw .missingAnnotation
+  let head ← certify headForest
+  let domain ← certify (leaf (.entails (φ := Γ.guard)
+    (χ := app.domain.subst app.tuple.insert))) .inadmissibleTuple
+  let fiber ← formInstance valid app.type
+  let typing ← certify (.cons (evalRule app)
+    (label.forest ::ᶠ head.forest ::ᶠ domain.forest ::ᶠ fiber.forest) .nil)
+  return ⟨label, head, domain, fiber, typing⟩
+
+theorem synthApplication_sound (valid : Certificate [.valid Γ])
+    (app : Conversion.Application Γ arity) (annotation : FormRequest Γ (.extension app.label))
+    (headDecoration : Option (Forest [.typing Γ (.var app.head) (.extension app.label)]))
+    {result : ApplicationSynthesis app}
+    (_accepted : synthApplication valid app annotation headDecoration = .ok result) :
+    CheckedTyping Γ app.term app.type :=
+  verifyTyping_sound (valid.verifyTyping_export result.typing)
+
+/-- Formation of the written problem, a decorated head, tuple admission,
+and literal formation of the inserted fiber suffice for synthesis. -/
+theorem synthApplication_complete (valid : Certificate [.valid Γ])
+    (app : Conversion.Application Γ arity) (annotation : FormRequest Γ (.extension app.label))
+    (headForest : Forest [.typing Γ (.var app.head) (.extension app.label)])
+    (labelFormable : annotation.WellDecorated)
+    (headDecoration : Decorated [.typing Γ (.var app.head) (.extension app.label)])
+    (originalHead : headDecoration.erase = headForest)
+    (admitted : app.Admitted) (fiber : LiteralType k n) (fiberMatches : fiber.type = app.type)
+    (fiberFormable : LiteralFormable Γ fiber) :
+    ∃ result, synthApplication valid app annotation (some headForest) = .ok result ∧
+      result.head.forest = headForest := by
+  obtain ⟨label, labelPass⟩ := form_complete annotation labelFormable valid
+  obtain ⟨head, headPass⟩ := certify_complete headForest headDecoration originalHead
+  let domainDecoration : Decorated [.entails Γ.guard (app.domain.subst app.tuple.insert)] :=
+    .cons .entails admitted .nil .nil
+  obtain ⟨domain, domainPass⟩ := certify_complete (leaf .entails) domainDecoration rfl .inadmissibleTuple
+  obtain ⟨actual, actualPass⟩ := formInstance_complete valid fiber app.type fiberMatches fiberFormable
+  let evaluation : Decorated [.typing Γ app.term app.type] :=
+    .cons (evalRule app) True.intro
+      (label.decoration ::ᵈ head.decoration ::ᵈ domain.decoration ::ᵈ actual.decoration) .nil
+  obtain ⟨typing, typingPass⟩ := certify_complete (.cons (evalRule app)
+    (label.forest ::ᶠ head.forest ::ᶠ domain.forest ::ᶠ actual.forest) .nil) evaluation (by
+      change Forest.cons (evalRule app)
+        (label.decoration ::ᵈ head.decoration ::ᵈ domain.decoration ::ᵈ actual.decoration).erase
+        Forest.nil = _
+      rw [erase_prepend, erase_prepend, erase_prepend, label.erase_decoration, head.erase_decoration,
+        domain.erase_decoration, actual.erase_decoration])
+  refine ⟨⟨label, head, domain, actual, typing⟩, ?_, certify_forest _ _ headPass⟩
+  simp only [synthApplication, labelPass, headPass, domainPass, actualPass, typingPass,
+    Bind.bind, Except.bind, Pure.pure, Except.pure]
+
+/-- Form the written expectation independently, then synthesize and convert
+the application from its instantiated fiber to that expectation. -/
+def atApplication (valid : Certificate [.valid Γ]) (app : Conversion.Application Γ arity)
+    (annotation : FormRequest Γ (.extension app.label))
+    (headDecoration : Option (Forest [.typing Γ (.var app.head) (.extension app.label)]))
+    (expected : LiteralType k n) : Except Failure (Certificate [.typing Γ app.term expected.type]) := do
+  let formed ← formLiteral valid expected
+  let actual ← synthApplication valid app annotation headDecoration
+  convertAt valid expected formed actual.typing
+
+theorem atApplication_sound (valid : Certificate [.valid Γ])
+    (app : Conversion.Application Γ arity) (annotation : FormRequest Γ (.extension app.label))
+    (headDecoration : Option (Forest [.typing Γ (.var app.head) (.extension app.label)]))
+    (expected : LiteralType k n) {result : Certificate [.typing Γ app.term expected.type]}
+    (_accepted : atApplication valid app annotation headDecoration expected = .ok result) :
+    CheckedTyping Γ app.term expected.type :=
+  verifyTyping_sound (valid.verifyTyping_export result)
+
+theorem atApplication_complete (valid : Certificate [.valid Γ])
+    (app : Conversion.Application Γ arity) (annotation : FormRequest Γ (.extension app.label))
+    (headForest : Forest [.typing Γ (.var app.head) (.extension app.label)])
+    (labelFormable : annotation.WellDecorated)
+    (headDecoration : Decorated [.typing Γ (.var app.head) (.extension app.label)])
+    (originalHead : headDecoration.erase = headForest)
+    (admitted : app.Admitted) (fiber : LiteralType k n) (fiberMatches : fiber.type = app.type)
+    (fiberFormable : LiteralFormable Γ fiber) (expected : LiteralType k n)
+    (expectedFormable : LiteralFormable Γ expected)
+    (comparison : LiteralComparison Γ app.type expected) :
+    ∃ result, atApplication valid app annotation (some headForest) expected = .ok result := by
+  obtain ⟨formed, formedPass⟩ := formLiteral_complete valid expected expectedFormable
+  obtain ⟨actual, synthPass, _⟩ :=
+    synthApplication_complete valid app annotation headForest labelFormable headDecoration originalHead
+      admitted fiber fiberMatches fiberFormable
+  obtain ⟨result, atPass⟩ := convertAt_complete valid expected formed actual.typing comparison
+  refine ⟨result, ?_⟩
+  simp only [atApplication, formedPass, synthPass, Bind.bind, Except.bind]
+  exact atPass
+
 private def checkParallel (valid : Certificate [.valid Γ])
     (app : Conversion.Application Γ arity)
     (annotation : FormRequest Γ (.extension app.label))
     (headDecoration : Option (Forest [.typing Γ (.var app.head) (.extension app.label)]))
     (right : LiteralTerm k n) (expected : LiteralType k n) :
     Except Failure (Parallel app expected right) := do
-  let label ← form valid annotation
-  let some headForest := headDecoration | throw .missingAnnotation
-  let head ← certify headForest
-  let domain ← certify (leaf (.entails (φ := Γ.guard)
-    (χ := app.domain.subst app.tuple.insert))) .inadmissibleTuple
-  let actualForm ← formInstance valid app.type
-  let typedLeft ← certify (.cons (evalRule app)
-    (label.forest ::ᶠ head.forest ::ᶠ domain.forest ::ᶠ actualForm.forest) .nil)
+  let left ← synthApplication valid app annotation headDecoration
   let expectedForm ← formLiteral valid expected
   let rightTyping ← atType valid right.term expected
   let expectedMatches ← agreeLiteral expected app.type .noComparison
-  return ⟨label, head, expectedForm, actualForm, expectedMatches.down, domain, typedLeft, rightTyping⟩
+  return ⟨left.label, left.head, expectedForm, left.fiber, expectedMatches.down, left.domain,
+    left.typing, rightTyping⟩
 
 structure ForcedResult (app : Conversion.Application Γ arity) (expected : LiteralType k n)
     (right : LiteralTerm k n) where
@@ -706,42 +824,26 @@ theorem compareForced_complete (valid : Certificate [.valid Γ]) (fuel : Nat)
     (conversion : ∃ replay, Conversion.compare (app := app) fuel
       ⟨valid.decoration, headDecoration⟩ right expected = .ok replay) :
     ∃ result, compareForced valid fuel app annotation (some headForest) right expected = .ok result := by
-  obtain ⟨label, labelPass⟩ := form_complete annotation labelFormable valid
-  obtain ⟨head, headPass⟩ := certify_complete headForest headDecoration originalHead
+  obtain ⟨left, leftPass, leftHead⟩ :=
+    synthApplication_complete valid app annotation headForest labelFormable headDecoration originalHead
+      admitted expected expectedMatches expectedFormable
   obtain ⟨formed, formPass⟩ := formLiteral_complete valid expected expectedFormable
-  obtain ⟨actual, actualPass⟩ := formInstance_complete valid expected app.type expectedMatches
-    expectedFormable
   obtain ⟨exactType, exactPass⟩ := agreeLiteral_complete expected app.type expectedMatches .noComparison
-  let domainDecoration : Decorated [.entails Γ.guard (app.domain.subst app.tuple.insert)] :=
-    .cons .entails admitted .nil .nil
-  obtain ⟨domain, domainPass⟩ := certify_complete (leaf .entails) domainDecoration rfl .inadmissibleTuple
   obtain ⟨checkedRight, rightPass⟩ := atType_complete valid right expected expectedFormable
     rightAtZero rightMatches
-  let evaluation : Decorated [.typing Γ app.term app.type] :=
-    .cons (evalRule app) True.intro
-      (label.decoration ::ᵈ head.decoration ::ᵈ domain.decoration ::ᵈ actual.decoration) .nil
-  obtain ⟨checkedLeft, leftPass⟩ := certify_complete (.cons (evalRule app)
-    (label.forest ::ᶠ head.forest ::ᶠ domain.forest ::ᶠ actual.forest) .nil) evaluation (by
-      change Forest.cons (evalRule app)
-        (label.decoration ::ᵈ head.decoration ::ᵈ domain.decoration ::ᵈ actual.decoration).erase
-        Forest.nil = _
-      rw [erase_prepend, erase_prepend, erase_prepend, label.erase_decoration, head.erase_decoration,
-        domain.erase_decoration, actual.erase_decoration])
   let parallel : Parallel app expected right :=
-    ⟨label, head, formed, actual, exactType.down, domain, checkedLeft, checkedRight⟩
+    ⟨left.label, left.head, formed, left.fiber, exactType.down, left.domain, left.typing, checkedRight⟩
   have endpoints : checkParallel valid app annotation (some headForest) right expected = .ok parallel := by
-    simp only [checkParallel, labelPass, headPass, formPass, exactPass, rightPass, domainPass,
-      actualPass, leftPass, Bind.bind, Except.bind]
+    simp only [checkParallel, leftPass, formPass, exactPass, rightPass, Bind.bind, Except.bind]
     rfl
-  have exactHead : head.decoration.erase = headForest :=
-    head.erase_decoration.trans (certify_forest _ _ headPass)
-  have same : headDecoration = head.decoration :=
+  have exactHead : left.head.decoration.erase = headForest := left.head.erase_decoration.trans leftHead
+  have same : headDecoration = left.head.decoration :=
     erase_injective (originalHead.trans exactHead.symm)
   obtain ⟨⟨index, replay⟩, success⟩ := conversion
   rw [same] at success
   refine ⟨⟨parallel, index, replay⟩, ?_⟩
   simp only [compareForced, endpoints, Bind.bind, Except.bind]
-  change (match Conversion.compare fuel ⟨valid.decoration, head.decoration⟩ right expected with
+  change (match Conversion.compare fuel ⟨valid.decoration, left.head.decoration⟩ right expected with
     | .ok ⟨i, certificate⟩ => Except.ok (⟨parallel, i, certificate⟩ : ForcedResult app expected right)
     | .error .exhausted => Except.error Failure.exhausted
     | .error (.inadmissible _) => Except.error .inadmissibleTuple
@@ -758,6 +860,66 @@ theorem compareForced_sound (valid : Certificate [.valid Γ]) (fuel : Nat)
     (_accepted : compareForced valid fuel app annotation headDecoration right expected = .ok result) :
     CheckedTermEq Γ app.term right.term expected.type :=
   ⟨valid.checked.down.1, result.equalityCertificate.checked.down.1⟩
+
+
+/-- Check at the written family P(right) when the supplied typing row
+has family P(s@r). Replay the untrusted row and form the expectation before
+search. The conversion must use the returned family equation at those endpoints. -/
+def atForcedFamily (valid : Certificate [.valid Γ]) (fuel : Nat)
+    (app : Conversion.Application Γ arity)
+    (annotation : FormRequest Γ (.extension app.label))
+    (head : Option (Forest [.typing Γ (.var app.head) (.extension app.label)]))
+    (right : LiteralTerm k n) (subject : Term k n)
+    (source : Option (Forest [.typing Γ subject (.family app.term)])) :
+    Except Failure (Certificate [.typing Γ subject (.family right.term)]) := do
+  let target ← formLiteral valid (.family right)
+  let some row := source | throw .missingAnnotation
+  let typed ← certify row
+  let comparison ← compareForced valid fuel app annotation head right .marked
+  certify (.cons .convert
+    (typed.forest ::ᶠ comparison.familyCertificate.forest ::ᶠ target.forest) .nil)
+
+theorem atForcedFamily_sound (valid : Certificate [.valid Γ]) (fuel : Nat)
+    (app : Conversion.Application Γ arity)
+    (annotation : FormRequest Γ (.extension app.label))
+    (head : Option (Forest [.typing Γ (.var app.head) (.extension app.label)]))
+    (right : LiteralTerm k n) (subject : Term k n)
+    (source : Option (Forest [.typing Γ subject (.family app.term)]))
+    {result : Certificate [.typing Γ subject (.family right.term)]}
+    (_accepted : atForcedFamily valid fuel app annotation head right subject source = .ok result) :
+    CheckedTyping Γ subject (.family right.term) :=
+  verifyTyping_sound (proof := valid.typingForest result) (valid.verifyTyping_export result)
+
+/-- Relative to the preceding comparison procedure, the proper typing
+decoration and independent formation of the written expectation suffice. -/
+theorem atForcedFamily_complete (valid : Certificate [.valid Γ]) (fuel : Nat)
+    (app : Conversion.Application Γ arity)
+    (annotation : FormRequest Γ (.extension app.label))
+    (head : Option (Forest [.typing Γ (.var app.head) (.extension app.label)]))
+    (right : LiteralTerm k n) (subject : Term k n)
+    (source : Forest [.typing Γ subject (.family app.term)])
+    (row : Decorated [.typing Γ subject (.family app.term)]) (original : row.erase = source)
+    (formable : LiteralFormable Γ (.family right))
+    (comparison : ∃ eq, compareForced valid fuel app annotation head right .marked = .ok eq) :
+    ∃ result, atForcedFamily valid fuel app annotation head right subject (some source) = .ok result := by
+  obtain ⟨target, htarget⟩ := formLiteral_complete valid (.family right) formable
+  obtain ⟨typed, htyped⟩ := certify_complete source row original
+  obtain ⟨eq, heq⟩ := comparison
+  let converted : Decorated [.typing Γ subject (.family right.term)] :=
+    .cons (Rule.convert (Γ := Γ) (A := .family app.term) (t := subject)
+        (B := .family right.term)) True.intro
+      (typed.decoration ::ᵈ eq.familyCertificate.decoration ::ᵈ target.decoration) .nil
+  obtain ⟨result, pass⟩ := certify_complete
+    (.cons .convert (typed.forest ::ᶠ eq.familyCertificate.forest ::ᶠ target.forest) .nil)
+    converted (by
+      change Forest.cons (Rule.convert (Γ := Γ) (t := subject) (A := .family app.term))
+        (typed.decoration ::ᵈ eq.familyCertificate.decoration ::ᵈ target.decoration).erase .nil = _
+      rw [erase_prepend, erase_prepend, typed.erase_decoration,
+        eq.familyCertificate.erase_decoration, target.erase_decoration]
+      rfl)
+  refine ⟨result, ?_⟩
+  simp only [atForcedFamily, htarget, htyped, heq, Bind.bind, Except.bind]
+  exact pass
 
 
 /-- The line fragment of the ordered prescriptions on a marked fiber. -/

@@ -219,6 +219,112 @@ example : CheckedTyping origin
   | .error .missingAnnotation => true
   | _ => false
 
+namespace NeutralApplication
+
+-- The #1716 fixture. The first inserted coordinate indexes the dependent
+-- fiber and the second is tested for admission.
+private abbrev r : IntervalExpr 1 := .coord 0
+private abbrev first : IntervalExpr 3 := .coord 1
+private abbrev second : IntervalExpr 3 := .coord 2
+private abbrev domainGuard : Tope 3 := .le second .zero
+private abbrev patchFace : Tope 3 := .le first .zero
+private abbrev familyAt (point : IntervalExpr k) : TypeAt k n 0 := .family (.line point)
+
+private abbrev base : Block 1 1 := (Block.empty .top).snoc (familyAt .zero)
+private abbrev label (x : Fin n) : Label 1 n 2 0 :=
+  .mk 2 domainGuard (familyAt first) (.cons patchFace (.var x) .nil) (.moving (.line first))
+private abbrev ambient : Block 1 2 := base.snoc (.extension (label (0 : Fin 1)))
+
+private def patchBlock (Γ : Block 1 n) : Block 3 n := (Γ.domain 2 domainGuard).restrict patchFace
+
+private def patchValidity (Γ : Block 1 n) (proof : Forest [.valid Γ]) :
+    Forest [.valid (patchBlock Γ)] :=
+  .cons .restrict (.cons .domain proof .nil) .nil
+
+private def problemAnnotation (Γ : Block 1 n) (x : Fin n)
+    (patch : Certificate [.typing (patchBlock Γ) (.var x) (familyAt first)]) :
+    FormRequest Γ (.extension (label x)) :=
+  let Y := Γ.domain 2 domainGuard
+  let fiber : Forest [.form Y (familyAt first)] := .cons .family (line Y first) .nil
+  .extension (.literal (.family (.line first))) (some
+    ⟨.cons .typesCons (patch.forest ::ᶠ leaf .typesNil) .nil,
+      .cons .overlapsCons (leaf .rowNil ::ᶠ leaf .overlapsNil) .nil,
+      .cons .moving (fiber ::ᶠ line (Y.snoc (familyAt first)) first) .nil⟩)
+
+private def validBase : Certificate [.valid base] :=
+  (stack (familyStack .top)).toOption.get (by rfl)
+
+private def basePatch : Certificate [.typing (patchBlock base) (.var (0 : Fin 1)) (familyAt first)] :=
+  let guarded := (⟨patchValidity base validBase.forest, by rfl⟩ : Certificate [.valid (patchBlock base)])
+  (atType guarded (.var (0 : Fin 1)) (.family (.line first))).toOption.get (by rfl)
+
+private def validAmbient : Certificate [.valid ambient] :=
+  (stack (.snoc (familyStack .top) (problemAnnotation base 0 basePatch))).toOption.get (by rfl)
+
+private def ambientPatch :
+    Certificate [.typing (patchBlock ambient) (.var (0 : Fin 2)) (familyAt first)] :=
+  let guarded :=
+    (⟨patchValidity ambient validAmbient.forest, by rfl⟩ : Certificate [.valid (patchBlock ambient)])
+  (atType guarded (.var (0 : Fin 2)) (.family (.line first))).toOption.get (by rfl)
+
+private def application (point : IntervalExpr 1) : Conversion.Application ambient 2 :=
+  ⟨domainGuard, familyAt first, .cons patchFace (.var (0 : Fin 2)) .nil, .moving (.line first),
+    Fin.last 1, Fin.cases r (fun _ => point)⟩
+
+private def annotation := problemAnnotation ambient 0 ambientPatch
+
+private def head : Forest [.typing ambient (.var (Fin.last 1)) (.extension (label (0 : Fin 2)))] :=
+  .cons (.lookup (Fin.last 1)) validAmbient.forest .nil
+
+private def synthesize (point : IntervalExpr 1) :=
+  synthApplication validAmbient (application point) annotation (some head)
+
+private def atExpected (point : IntervalExpr 1) (expected : LiteralType 1 2) :=
+  atApplication validAmbient (application point) annotation (some head) expected
+
+#guard !(ambient.guard.checkEntails .bot)
+#guard ambient.guard.checkEntails (domainGuard.subst (application .zero).tuple.insert)
+#guard !(ambient.guard.checkEntails (patchFace.subst (application .zero).tuple.insert))
+#guard match synthesize .zero with
+  | .ok result => (verifyTyping (validAmbient.typingForest result.typing)).isSome
+  | _ => false
+#guard match atExpected .zero (.family (.line r)) with
+  | .ok result => (verifyTyping (validAmbient.typingForest result)).isSome
+  | _ => false
+
+example : CheckedTyping ambient (application .zero).term (familyAt r) :=
+  let result := (synthesize .zero).toOption.get (by rfl)
+  synthApplication_sound validAmbient (application .zero) annotation (some head) (result := result) rfl
+
+-- The expectation has different syntax but agrees with the actual fiber
+-- at every chain in the live ambient block.
+example : CheckedTyping ambient (application .zero).term (familyAt (.join r .zero)) :=
+  let result := (atExpected .zero (.family (.line (.join r .zero)))).toOption.get (by rfl)
+  atApplication_sound validAmbient (application .zero) annotation (some head)
+    (.family (.line (.join r .zero))) (result := result) rfl
+
+-- Only the admission coordinate changes. The same label and result fiber
+-- are used, so this fails the domain test in both entry points.
+example : (application .zero).type = (application .one).type := rfl
+#guard match synthesize .one with
+  | .error .inadmissibleTuple => true
+  | _ => false
+#guard match atExpected .one (.family (.line r)) with
+  | .error .inadmissibleTuple => true
+  | _ => false
+
+-- This expectation forms successfully, but the live open coordinate
+-- cannot be compared to zero at the requested type.
+#guard match atExpected .zero (.family (.line .zero)) with
+  | .error .noComparison => true
+  | _ => false
+
+end NeutralApplication
+
+#print axioms synthApplication_sound
+#print axioms synthApplication_complete
+#print axioms atApplication_sound
+#print axioms atApplication_complete
 #print axioms stack_complete
 #print axioms form_complete
 #print axioms synth_complete
@@ -235,5 +341,40 @@ example : CheckedTyping origin
 #print axioms synthLineSection_complete
 #print axioms synthLineApplication_sound
 #print axioms synthLineApplication_complete
+
+-- Extend the telescope by a value of P(s@0), keeping s as the first variable.
+-- Its use at P(w(0)) needs the actual forced equality in a conversion node.
+private abbrev extended := (origin.snoc sectionType).snoc (.family (app .zero).term)
+
+private def extendedValid : Certificate [.valid extended] :=
+  let label : Forest [.form (origin.snoc sectionType) (.extension (app .zero).label)] :=
+    .cons .extension (leaf .marked ::ᶠ applicationPremises.typings ::ᶠ
+      applicationPremises.overlaps ::ᶠ applicationPremises.observer) .nil
+  let applied : Forest [.typing (origin.snoc sectionType) (app .zero).term .marked] :=
+    .cons .eval (label ::ᶠ .cons (.lookup 0) valid.forest .nil ::ᶠ leaf .entails ::ᶠ
+      leaf .marked) .nil
+  ⟨.cons .snoc (valid.forest ::ᶠ .cons .family applied .nil) .nil, by rfl⟩
+
+private def familyUse (right : IntervalExpr 0) (fuel : Nat) :=
+  let request : Conversion.Application extended 1 :=
+    ⟨restriction, .marked, entries 2, .moving (.line i), 0, fun _ => .zero⟩
+  atForcedFamily extendedValid fuel request
+    (.extension (.literal .marked) (some (patchPremises (extended.domain 1 restriction) false)))
+    (some (.cons (.lookup 0) extendedValid.forest .nil)) (.line right) (.var (1 : Fin 2))
+    (some (.cons (.lookup 1) extendedValid.forest .nil))
+
+#guard match familyUse .zero 2 with
+  | .ok result => (verifyTyping (extendedValid.typingForest result)).isSome
+  | _ => false
+#guard match familyUse .one 2 with
+  | .error .noComparison => true
+  | _ => false
+#guard match familyUse .zero 0 with
+  | .error .exhausted => true
+  | _ => false
+
+#print axioms atForcedFamily_sound
+#print axioms atForcedFamily_complete
+
 
 end RzkCore.C1.Check.Tests
