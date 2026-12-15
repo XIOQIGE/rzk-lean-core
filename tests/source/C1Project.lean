@@ -113,6 +113,18 @@ def main : IO Unit := do
     changed.base.key.revision != result.base.key.revision)
     "an inactive prose edit must update the shared revision and retain the selected code"
 
+  -- Keep the written tuple and the matching result fiber fixed.
+  -- Changing just the section bound from one to i removes admission.
+  let tiny := "Base.rzk\nClient.rzk.md\n".toUTF8
+  let useOne := document prose "C1v1 import Base def endpoint : P (w one) := s [one]\n"
+  let project (signature : String) :=
+    [("Base.rzk", signature.toUTF8), ("Client.rzk.md", useOne.toUTF8)]
+  let .ok endpoint := process tiny (project (base.replace "j le i" "j le one"))
+    | throw (IO.userError "the constant bound must admit the right endpoint")
+  require (endpoint.client.result.evidence.report.nodes.any fun node => node.address == [1, 0])
+    "missing checked evaluation at one"
+  reject tiny (project base) "Client.rzk.md" "argument outside section domain"
+
   let contents := manifestText.toUTF8
   let payloads := files doc
   reject contents payloads.reverse "<manifest>" "payload paths must match"
