@@ -187,6 +187,8 @@ inductive TypeEq : {k n level : Nat} → Block k n → TypeAt k n level → Type
       TypeEq Γ (.family t) (.family u)
   | elQuote {A : TypeAt k n 0} : Form Γ (.el 0 (.quote A)) → Form Γ A →
       TypeEq Γ (.el 0 (.quote A)) A
+  | el {c d : Term k n} : Form Γ (.el 0 c) → Form Γ (.el 0 d) →
+      TermEq Γ c d (.universe 0) → TypeEq Γ (.el 0 c) (.el 0 d)
   | falseGuard : Form Γ A → Form Γ B → Γ.guard.Entails .bot → TypeEq Γ A B
 
 /-- Both terms are typed at the displayed common type, including on empty faces. -/
@@ -705,6 +707,8 @@ private theorem transportTypeEq (T : Transport) {k n level : Nat} {Γ : Block k 
   | .family hA hB htu => by
     exact .family (transportForm T hA hs) (transportForm T hB hs) (transportTermEq T htu hs)
   | .elQuote hEl hA => .elQuote (transportForm T hEl hs) (transportForm T hA hs)
+  | .el hA hB hcd =>
+    .el (transportForm T hA hs) (transportForm T hB hs) (transportTermEq T hcd hs)
   | .falseGuard hA hB empty => by
     exact .falseGuard (transportForm T hA hs) (transportForm T hB hs) ((T.guarded hs).entails empty)
 termination_by structural h
