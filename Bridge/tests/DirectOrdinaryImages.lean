@@ -1,4 +1,5 @@
 import RzkBridge.DirectCubePrescription
+import RzkBridge.TotalGuardObstruction
 
 open CategoryTheory RzkCore RzkBridge
 open Semantics hiding BisimplicialSet
@@ -323,11 +324,119 @@ private theorem missingWeakenedHint :
   rw [miss] at bad
   cases bad
 
+-- Replace y by a β-redex for x in the prefix, and use that redex again
+-- as the restricted head. The prescription itself continues to read x.
+private def replaceNewest : TermSubst
+  | 0 => redex
+  | i + 1 => .var (i + 1)
+
+private theorem fitsNewest :
+    OrdinaryImages.Fits (L := L) K hints Γ.cubes Γ.types Γ.types replaceNewest := by
+  intro i B hit
+  match i with
+  | 0 => cases hit; exact ⟨redexTyping K rfl, portable, by nofun⟩
+  | 1 => cases hit; exact ⟨.var (i := 1) (A := .var 0) rfl, by intro _ _ _; trivial, by nofun⟩
+  | 2 =>
+    cases hit
+    refine ⟨.var (i := 2) (A := U) rfl, by intro _ _ _; trivial, ?_⟩
+    intro l eq
+    cases eq
+    exact ⟨2, rfl, rfl⟩
+  | i + 3 => cases hit
+
+private theorem redexBeta : Terms.Comparison (L := L) K hints Γ.cubes Γ.types redex x A :=
+  .piBeta (code K (i := 2) rfl) (code K (i := 3) rfl) (.var (A := A) (i := 0) rfl)
+    (.var (i := 1) (A := .var 0) rfl) rfl (by intro l e; cases e) rfl
+    (by intro _ _ _; trivial) (by trivial)
+
+private abbrev Prefix :=
+  RestrictedLift.PrefixAssignment (L := L) K large hints Γ Γ.types replaceNewest A left x redex
+
+private theorem assignedPrefix : Nonempty (Prefix K large) :=
+  RestrictedLift.assignCons (restriction K large) (tel K) (fitsNewest K) (by trivial)
+    (redexTyping K rfl) (redexBeta K)
+
+private theorem prefixReads (a : Prefix K large) :
+    replaceNewest ≠ Expr.var ∧
+    (∃ z, slot a.source 0 = some z ∧
+      Terms.run (L := L) K large hints Γ.types a.target redex = some (pull a.prefixMap z)) ∧
+    ∀ {D : BisimplicialSet.{0}} (g : D ⟶ a.target.1),
+      pull (g ≫ a.map) (top a.output.restricted) = pull g ⟨_, a.leaf.val⟩ ∧
+      (slot (push a.source a.output.restricted) 1).map (pull (g ≫ a.map)) =
+        (Terms.run (L := L) K large hints Γ.types a.target redex).map (pull g) ∧
+      a.output.testForget (g ≫ a.map) =
+        g ≫ ((ordinalComprehension μ).pair a.prefixMap a.output.ambient a.ambient).val := by
+  obtain ⟨G, e, _, _, vars⟩ := (tel K).compute (hμ := large) (Shapes.base Γ.cubes Γ.topes)
+  have same := Option.some.inj (e.symm.trans a.sourceRead)
+  obtain ⟨_, z, _, _, hit⟩ := vars (i := 0) (A := .var 1) rfl
+  have read : slot a.source 0 = some (same ▸ z) := by cases same; exact hit
+  refine ⟨?_, ⟨_, read, a.images.here a.slots read⟩, fun g =>
+    ⟨a.read_head g, a.read_tail g 0 read, a.testForget_map g⟩⟩
+  intro eq
+  exact (show redex ≠ y by decide) (congrFun eq 0)
+
+-- Even over the same computed target and base map, the local raw
+-- assignment cannot read the checked β-redex at the newest slot.
+private theorem prefixLocalFailure (a : Prefix K large)
+    (p : Horizontal.Points Γ a.target.1) :
+    LocalBranches.assign a.target p (push a.source a.output.restricted).2
+      (a.map ≫ LocalBranches.projection (push a.source a.output.restricted).2)
+      (Substitution.cons redex replaceNewest) = none := by
+  cases hit : LocalBranches.assign a.target p (push a.source a.output.restricted).2
+      (a.map ≫ LocalBranches.projection (push a.source a.output.restricted).2)
+      (Substitution.cons redex replaceNewest) with
+  | none => rfl
+  | some σ =>
+    have images := ((LocalBranches.assign_iff (G := push a.source a.output.restricted)).mp hit).2
+    have impossible := images (i := 0) (b := top a.output.restricted) rfl
+    change none = some _ at impossible
+    cases impossible
+
+-- The other variable checks against the same ambient type. It fails
+-- the typed face premise, since its actual slot differs on the two-color test.
+private theorem wrongPrefixBoundary (large : μ.IsInaccessible) :
+    Terms.Typing (L := L) K hints Γ.cubes Γ.types y (A.substTerm Γ.cubes replaceNewest) ∧
+    ¬ Terms.Comparison (L := L) K hints Γ.cubes Γ.types y
+      (x.substTerm Γ.cubes replaceNewest) (A.substTerm Γ.cubes replaceNewest) := by
+  refine ⟨.var (i := 0) (A := .var 1) rfl, ?_⟩
+  intro comparison
+  let base : CubeCtx → TopeCtx → BisimplicialSet.{0} := fun _ _ => HorizontalEnds.H
+  obtain ⟨G, ready, T, _, s, sy, sx⟩ := (comparison.sound (ctx := Γ.withFace left)
+    (hμ := large) (base := base) (tel K) rfl rfl rfl).2
+  have e : Formation.telescope (L := L) K large HorizontalEnds.H Γ.types =
+      some (⟨IntervalTelescope.context K, IntervalObstruction.telescope K⟩ : Tel μ) :=
+    Mounted.prefixEval (Mounted.replay K large HorizontalEnds.H)
+  have actual : Formation.telescope (L := L) K large HorizontalEnds.H Γ.types = some G := ready.1
+  have same := Option.some.inj (actual.symm.trans e)
+  subst G
+  change K.cumulativeValues.read (IntervalObstruction.telescope K) 0 =
+    some (K.cumulativeValues.encode s) at sy
+  change K.cumulativeValues.read (IntervalObstruction.telescope K) 1 =
+    some (K.cumulativeValues.encode s) at sx
+  unfold SectionValues.read at sy sx
+  rw [IntervalObstruction.lookup_y K] at sy
+  rw [IntervalObstruction.lookup_x K] at sx
+  exact TotalGuardObstruction.older_ne_newest K
+    (K.cumulativeValues.faithful ((Option.some.inj sx).trans (Option.some.inj sy).symm))
+
 #print axioms endpointImages
 #print axioms movedRestriction
 #print axioms liftedRestriction
 #print axioms mixedRestriction
 #print axioms mixedPaste
 #print axioms missingWeakenedHint
+#print axioms RestrictedLift.PrefixAssignment.map
+#print axioms RestrictedLift.PrefixAssignment.map_over
+#print axioms RestrictedLift.PrefixAssignment.map_reindex
+#print axioms RestrictedLift.PrefixAssignment.read_head
+#print axioms RestrictedLift.PrefixAssignment.read_tail
+#print axioms RestrictedLift.PrefixAssignment.forget
+#print axioms RestrictedLift.PrefixAssignment.testForget_map
+#print axioms RestrictedLift.PrefixAssignment.testBoundary
+#print axioms RestrictedLift.assignCons
+#print axioms assignedPrefix
+#print axioms prefixReads
+#print axioms prefixLocalFailure
+#print axioms wrongPrefixBoundary
 
 end
