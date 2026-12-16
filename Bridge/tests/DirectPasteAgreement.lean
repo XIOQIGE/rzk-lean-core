@@ -1,6 +1,4 @@
-import RzkBridge.DirectPasteAgreement
-import RzkBridge.DirectFaces
-import RzkBridge.DirectSoundness
+import RzkBridge
 
 open CategoryTheory RzkCore RzkBridge
 open Semantics hiding BisimplicialSet
