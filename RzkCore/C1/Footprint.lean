@@ -575,32 +575,36 @@ def Report.openNodes (report : Report) : List Occurrence :=
   let standing := report.standingRoots
   report.nodes.filter fun node => !(standing.any fun root => root.isPrefixOf node.address)
 
-/-- A block parameter is identified by the root of its proof tree and its
-original prefix position. An observer variable is identified by the rule
+/-- An ordinary declaration is identified by the root of its proof scope and
+its original prefix position. An observer variable is identified by the rule
 occurrence that introduced its binder. -/
 inductive DeclarationOrigin where
   | root (rootAddress : Address) (position : Nat)
   | observer (markAddress : Address)
   deriving DecidableEq, Repr
 
-private def observerPosition : Rule premises goal → Option Nat
-  | .fixed (n := n) | .moving (n := n) => some n
+private def introducedDeclaration (address : Address) (position : Nat) :
+    Rule premises goal → Option DeclarationOrigin
+  | .fixed (n := n) | .moving (n := n) =>
+    if position == n then some (.observer address) else none
+  | .pi (n := n) | .lam (n := n) | .piBeta (n := n) =>
+    if position == n then some (.root (address ++ [1]) position) else none
   | _ => none
 
 /-- Resolve a position read in a node's scope to its declaration address.
-The observer typing premise is child 1 of either mark rule. It is the only
-written edge adding an ordinary variable in the #1667 fragment. Restriction
-and domain edges preserve the existing positions, and earlier prefixes are
-initial segments. Premises-first order selects the innermost introducing
-mark when multiple ancestral marks are eligible. Detached roots have no
-declaration interface. -/
+Child 1 introduces a declaration for observer typing, product codomain
+formation, and the two ordinary abstraction-body premises. Premises-first
+order selects the innermost introducing scope at that position. Earlier
+declarations retain their original prefix positions. -/
 def Report.declarationOrigin (report : Report) (node : Occurrence)
     (position : Nat) : Option DeclarationOrigin :=
-  let introduce := report.nodes.find? fun candidate =>
-    observerPosition candidate.rule == some position &&
-      (candidate.address ++ [1]).isPrefixOf node.address
+  let introduce := report.nodes.findSome? fun candidate =>
+    if (candidate.address ++ [1]).isPrefixOf node.address then
+      introducedDeclaration candidate.address position candidate.rule
+    else
+      none
   match introduce with
-  | some binder => some (.observer binder.address)
+  | some binder => some binder
   | none => do
     let root ← report.nodes.find? (fun candidate => candidate.address == node.address.take 1)
     let scope ← root.scopes.head?

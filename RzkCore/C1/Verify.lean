@@ -201,6 +201,10 @@ inductive Rule : List Goal → Goal → Type
       Rule [.form Γ A, .typing Γ a A, .typing Γ b A] (.form Γ (.identity A a b))
   | pi {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel} :
       Rule [.form Γ A, .form (Γ.snoc A) B] (.form Γ (.pi (.mk A B)))
+  | lam {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {body : Term k (n + 1)} :
+      Rule [.form Γ (.pi (.mk A B)), .typing (Γ.snoc A) body B]
+        (.typing Γ (.lam (.mk A B) body) (.pi (.mk A B)))
   /-- The typing of the written function supplies product formation. Validity and
   argument typing supply formation of the substituted codomain by typed insertion. -/
   | app {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
@@ -260,6 +264,12 @@ inductive Rule : List Goal → Goal → Type
   | familyEq {Γ : Block k n} {t : Term k n} {u : Term k n} : Rule [.form Γ (.family t), .form Γ (.family u), .termEq Γ t u .marked]
       (.typeEq Γ (.family t) (.family u))
   | reflTerm {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A] (.termEq Γ t t A)
+  /-- Typed insertion supplies both endpoints at the same substituted codomain. -/
+  | piBeta {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {body : Term k (n + 1)} {a : Term k n} :
+      Rule [.form Γ (.pi (.mk A B)), .typing (Γ.snoc A) body B, .valid Γ, .typing Γ a A]
+        (.termEq Γ (.app (.mk A B) (.lam (.mk A B) body) a)
+          (body.subst (Substitution.single a)) (B.subst (Substitution.single a)))
   | jBeta {Γ : Block k n} {A : TypeAt k n carrierLevel} {N : TypeAt k (n + 2) motiveLevel}
       {a d : Term k n} :
       Rule [.valid Γ, .typing Γ a A, .form ((Γ.snoc A).snoc (pathBinder A a)) N,
@@ -422,6 +432,9 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | pi =>
     obtain ⟨hA, hB, _⟩ := children
     exact Form.pi hA hB
+  | lam =>
+    obtain ⟨hPi, hBody, _⟩ := children
+    exact HasType.lam hPi hBody
   | app =>
     obtain ⟨hΓ, hf, ha, _⟩ := children
     exact HasType.apply hf hΓ ha
@@ -468,6 +481,9 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact TypeEq.family hA hB he
   | reflTerm =>
     exact TermEq.refl children.1
+  | piBeta =>
+    obtain ⟨hPi, hBody, hΓ, ha, _⟩ := children
+    exact TermEq.computeLam (HasType.lam hPi hBody) hBody hΓ ha
   | jBeta =>
     obtain ⟨hΓ, ha, hN, hd, _⟩ := children
     exact TermEq.computeJ hΓ ha hN hd
