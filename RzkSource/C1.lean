@@ -25,10 +25,30 @@ There are no level parameters or ordinary schema arguments in this grammar. -/
 def ModuleFile.keyFor (file : ModuleFile) (name : String) (reserve : Nat) : DeclarationKey :=
   ⟨⟨file.key.owner, file.key.revision, file.path, [], name⟩, [], reserve, []⟩
 
+/-- A C1v1 use follows one checked definition at a time until it reaches
+the declared section parameter. Written imports need not occur on this path. -/
+inductive DependencyTrace where
+  | section (key : DeclarationKey)
+  | reference (key : DeclarationKey) (earlier : DependencyTrace)
+  deriving DecidableEq
+
+def DependencyTrace.head : DependencyTrace → DeclarationKey
+  | .section key | .reference key _ => key
+
+def DependencyTrace.keys : DependencyTrace → List DeclarationKey
+  | .section key => [key]
+  | .reference key earlier => key :: earlier.keys
+
+def DependencyTrace.assumption : DependencyTrace → DeclarationKey
+  | .section key => key
+  | .reference _ earlier => earlier.assumption
+
 structure Result (h : Header) (expected : Point) where
   actual : Point
-  dependency : DeclarationKey
+  trace : DependencyTrace
   evidence : Evidence h.bound.point actual expected
+
+def Result.dependency (result : Result h expected) : DeclarationKey := result.trace.head
 
 structure Entry (h : Header) where
   file : ModuleFile
@@ -52,12 +72,13 @@ inductive Resolves (base : ModuleFile) (h : Header) (prior : List (Entry h)) (ex
     Body → Result h expected → Prop where
   | apply (a : Index) {proof : Evidence h.bound.point a.point expected}
       (pass : checkApplication h.bound.point a.point expected = .ok proof) :
-      Resolves base h prior expected (.apply a) ⟨a.point, parameterKey base h, proof⟩
+      Resolves base h prior expected (.apply a) ⟨a.point, .section (parameterKey base h), proof⟩
   | reference (row : Entry h) {name : String}
       {proof : Evidence h.bound.point row.result.actual expected}
       (earlier : row ∈ prior) (named : row.name = name)
       (pass : checkAlias row.result.evidence expected = .ok proof) :
-      Resolves base h prior expected (.reference name) ⟨row.result.actual, row.key, proof⟩
+      Resolves base h prior expected (.reference name)
+        ⟨row.result.actual, .reference row.key row.result.trace, proof⟩
 
 def freshName (h : Header) (prior : List (Entry h)) (name : String) : Prop :=
   available name ∧ name ≠ h.parameter ∧ name ≠ h.shape ∧ name ∉ prior.map Entry.name
@@ -83,8 +104,9 @@ private def reason : RzkCore.C1.Check.Failure → String
   | .exhausted => "comparison exhausted"
   | .invalidDecoration => "invalid proof evidence"
 
+/-- Keep the exact checker failure through resolution; rendering is separate. -/
 private inductive ResolutionFailure (body : Body) where
-  | checking (message : String)
+  | checking (failure : RzkCore.C1.Check.Failure)
   | unknownEarlier (name : String) (reference : body = .reference name)
 
 private def resolve (base : ModuleFile) (h : Header) (prior : List (Entry h)) (expected : Point)
@@ -92,23 +114,48 @@ private def resolve (base : ModuleFile) (h : Header) (prior : List (Entry h)) (e
   match body with
   | .apply a =>
     match pass : checkApplication h.bound.point a.point expected with
-    | .error e => .error (.checking (reason e))
-    | .ok proof => .ok ⟨⟨a.point, parameterKey base h, proof⟩, .apply a pass⟩
+    | .error e => .error (.checking e)
+    | .ok proof => .ok ⟨⟨a.point, .section (parameterKey base h), proof⟩, .apply a pass⟩
   | .reference name =>
     match found : Ordered.lookup prior Entry.name name with
     | none => .error (.unknownEarlier name rfl)
     | some row =>
       match pass : checkAlias row.result.evidence expected with
-      | .error e => .error (.checking (reason e))
+      | .error e => .error (.checking e)
       | .ok proof =>
         let earlier := Ordered.lookup_sound found
-        .ok ⟨⟨row.result.actual, row.key, proof⟩, .reference row earlier.1 earlier.2 pass⟩
+        .ok ⟨⟨row.result.actual, .reference row.key row.result.trace, proof⟩,
+          .reference row earlier.1 earlier.2 pass⟩
 
-private def atStart (file : ModuleFile) (message : String) : Project.Failure :=
-  ⟨file.path, ⟨(file.tokens.head?.map (·.span.start)).getD 0, message⟩⟩
+/-- Keep source diagnostics and exact checker failures distinct through the installed path. -/
+structure Rejection where
+  source : Project.Failure
+  checking : Option RzkCore.C1.Check.Failure := none
+  deriving Repr
 
-private def located (file : ModuleFile) (r : Except String α) : Except Project.Failure α :=
-  r.mapError (atStart file)
+def Rejection.exitCode (failure : Rejection) : UInt32 :=
+  match failure.checking with
+  | some .missingAnnotation => 3
+  | some .exhausted => 4
+  | _ => 1
+
+private def ModuleFile.offsetAt (file : ModuleFile) (index : Nat) : Nat :=
+  (file.tokens[index]?.map (·.span.start)).getD
+    ((file.tokens.getLast?.map (·.span.stop)).getD 0)
+
+private def atToken (file : ModuleFile) (index : Nat) (message : String) : Rejection :=
+  ⟨⟨file.path, ⟨file.offsetAt index, message⟩⟩, none⟩
+
+private def matchingPrefix : List String → List Token → Nat
+  | word :: words, token :: tokens =>
+    if word == token.text then 1 + matchingPrefix words tokens else 0
+  | _, _ => 0
+
+private def declarationError (file : ModuleFile) (earlierNames : List String)
+    (message : String) : Rejection :=
+  let preamble := "C1v1" :: imports earlierNames
+  let matched := matchingPrefix preamble file.tokens
+  atToken file matched message
 
 /-- A parsed reference is a single final token, not an earlier token with the same spelling. -/
 private theorem referenceTokenExists {file : ModuleFile} {h : Header} {earlierNames : List String}
@@ -125,23 +172,32 @@ private theorem referenceTokenExists {file : ModuleFile} {h : Header} {earlierNa
 
 private def locateResolution {h : Header} {earlierNames : List String} (file : ModuleFile)
     (d : Definition) (spelling : file.words = d.spell h earlierNames) :
-    ResolutionFailure d.body → Project.Failure
-  | .checking message => atStart file message
+    ResolutionFailure d.body → Rejection
+  | .checking failure =>
+    let expectedIndex := 7 + (imports earlierNames).length
+    let bodyIndex := file.tokens.length - (d.body.spell h).length
+    let index := match failure, d.body with
+      | .inadmissibleTuple, .apply _ => bodyIndex + 2
+      | .noComparison, _ => expectedIndex
+      | _, _ => bodyIndex
+    ⟨(atToken file index (reason failure)).source, some failure⟩
   | .unknownEarlier name ref =>
     let token := file.tokens.getLast?.get (referenceTokenExists spelling ref)
-    ⟨file.path, ⟨token.span.start, s!"unknown earlier definition '{name}'"⟩⟩
+    ⟨⟨file.path, ⟨token.span.start, s!"unknown earlier definition '{name}'"⟩⟩, none⟩
 
 private def nextEntry (base : ModuleFile) (h : Header) (prior : List (Entry h))
     (history : History base h prior) (file : ModuleFile) :
-    Except Project.Failure { row : Entry h // row.file = file ∧ History base h (prior ++ [row]) } := do
-  let d ← located file (definition h (base.name :: prior.map (·.file.name)) file.words)
+    Except Rejection { row : Entry h // row.file = file ∧ History base h (prior ++ [row]) } := do
+  let earlierNames := base.name :: prior.map (·.file.name)
+  let d ← (definition h earlierNames file.words).mapError (declarationError file earlierNames)
   if fresh : freshName h prior d.val.name then
     let result ← (resolve base h prior d.val.expected.point d.val.body).mapError
       (locateResolution file d.val d.property)
     let row : Entry h := ⟨file, d.val, result.val⟩
     return ⟨row, rfl, .extend history row d.property fresh result.property⟩
   else
-    throw (atStart file "invalid, shadowed or duplicate definition name")
+    throw (atToken file (2 + (imports earlierNames).length)
+      "invalid, shadowed or duplicate definition name")
 
 structure ProjectResult where
   base : ModuleFile
@@ -162,7 +218,7 @@ structure Corresponds (contents : ByteArray) (payloads : List (String × ByteArr
 
 private def finish (base : ModuleFile) (h : Header) (prior : List (Entry h))
     (history : History base h prior) (file : ModuleFile) (rest : List ModuleFile) :
-    Except Project.Failure { out : List (Entry h) × Entry h //
+    Except Rejection { out : List (Entry h) × Entry h //
       History base h (out.1 ++ [out.2]) ∧
       (out.1 ++ [out.2]).map Entry.file = prior.map Entry.file ++ file :: rest } := do
   let current ← nextEntry base h prior history file
@@ -174,12 +230,12 @@ private def finish (base : ModuleFile) (h : Header) (prior : List (Entry h))
       rw [result.property.2]
       simp [current.property.1, shape]⟩
 
-def checkProject (contents : ByteArray) (payloads : List (String × ByteArray)) :
-    Except Project.Failure { p : ProjectResult // Corresponds contents payloads p } := do
+def checkProjectDetailed (contents : ByteArray) (payloads : List (String × ByteArray)) :
+    Except Rejection { p : ProjectResult // Corresponds contents payloads p } := do
   match loaded : readFiles contents payloads with
-  | .error err => throw err
+  | .error err => throw ⟨err, none⟩
   | .ok (base :: file :: rest) =>
-    let h ← located base (header base.words)
+    let h ← (header base.words).mapError (atToken base 0)
     let result ← finish base h.val [] .start file rest
     let p : ProjectResult := ⟨base, h.val, result.val.1, result.val.2⟩
     have source : ReadFiles contents payloads p.files := by
@@ -187,12 +243,30 @@ def checkProject (contents : ByteArray) (payloads : List (String × ByteArray)) 
       rw [result.property.2]
       exact readFiles_sound loaded
     return ⟨p, source, h.property.1, h.property.2, result.property.1⟩
-  | .ok _ => throw ⟨"<manifest>", ⟨0, "expected a signature module and client"⟩⟩
+  | .ok _ => throw ⟨⟨"<manifest>", ⟨0, "expected a signature module and client"⟩⟩, none⟩
+
+def checkProject (contents : ByteArray) (payloads : List (String × ByteArray)) :
+    Except Project.Failure { p : ProjectResult // Corresponds contents payloads p } :=
+  (checkProjectDetailed contents payloads).mapError Rejection.source
 
 /-- Pure processing used by the installed driver, after the file reads. -/
+def processDetailed (contents : ByteArray) (payloads : List (String × ByteArray)) :
+    Except Rejection ProjectResult :=
+  (checkProjectDetailed contents payloads).map Subtype.val
+
+/-- Compatibility projection for callers that only use the source diagnostic. -/
 def process (contents : ByteArray) (payloads : List (String × ByteArray)) :
     Except Project.Failure ProjectResult :=
   (checkProject contents payloads).map Subtype.val
+
+theorem processDetailed_sound {contents payloads p}
+    (pass : processDetailed contents payloads = .ok p) : Corresponds contents payloads p := by
+  unfold processDetailed at pass
+  cases ok : checkProjectDetailed contents payloads with
+  | error => simp [ok, Except.map] at pass
+  | ok result =>
+    have same : result.val = p := by simpa [ok, Except.map] using pass
+    exact same ▸ result.property
 
 theorem process_sound {contents payloads p} (pass : process contents payloads = .ok p) :
     Corresponds contents payloads p ∧

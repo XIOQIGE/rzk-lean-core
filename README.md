@@ -74,8 +74,8 @@ level or height flags.
 
 The [first module](tests/source/c1/Section.rzk) declares the directed
 signature `D P w`, one shape `i` and a section parameter
-`s [j le i] : P (w j)`. These are explicit assumptions. The section is
-plain and has no prescribed patches. In [Value](tests/source/c1/Value.rzk)
+`s [j le i] : P (w j)`. These are explicit assumptions. The section has
+a single tuple binder. In [Value](tests/source/c1/Value.rzk)
 the argument of `s [i]` satisfies the domain constraint. The
 [client](tests/source/c1/Client.rzk.md) uses that checked definition at
 `P (w join i zero)`. The conversion uses the earlier typing tree as its
@@ -90,9 +90,18 @@ forests. `process_sound` proves the client's checked typing.
 `process_imported` identifies the earlier entry and its proof occurrences
 under the conversion. The reported reserve is computed from the written
 forest. It supplies a syntactic bound only. General elaboration and
-interpretation in a concrete model remain open. File-level diagnostics
-point to the start of the command stream. Lexer offsets refer to the
-original bytes.
+interpretation in a concrete model remain open. Diagnostics and token
+spans use offsets in the original bytes.
+
+Use `--c1-project --report MANIFEST` to print a JSON report from the same
+check. It includes the full ordered source revision, raw byte token spans
+and one ledger per definition. Each ledger lists the exact checked earlier
+definitions used, ending at the declared section parameter. It also lists
+the verified proof and conversion occurrence addresses and their support.
+Exit status `1` covers invalid source and other check failures, `2`
+covers usage and I/O errors, `3` identifies a checker request for a missing
+annotation and `4` identifies exhausted checker search. The fixed C1v1
+grammar supplies all its annotations.
 
 ## Check an ordered project
 

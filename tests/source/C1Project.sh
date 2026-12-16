@@ -43,10 +43,12 @@ fi
 
 # A single changed argument violates j ≤ i. The requested type still forms.
 sed 's/s \[i\]/s [one]/' value.orig >"$value"
-check 1 'Value.rzk: byte 0: argument outside section domain'
+argument_offset=$(LC_ALL=C grep -abo '\[one\]' "$value" | cut -d: -f1)
+check 1 "Value.rzk: byte $((argument_offset + 1)): argument outside section domain"
 # Restore the argument, change just the independently formed fiber.
 sed 's/w i/w zero/' value.orig >"$value"
-check 1 'Value.rzk: byte 0: no comparison for the expected fiber'
+fiber_offset=$(LC_ALL=C grep -abo 'w zero' "$value" | cut -d: -f1)
+check 1 "Value.rzk: byte $((fiber_offset + 2)): no comparison for the expected fiber"
 cp value.orig "$value"
 sed 's/join i zero/zero/' client.orig >"$client"
 check 1 'no comparison for the expected fiber'
@@ -80,4 +82,5 @@ grep -E '4 files, [1-9][0-9]* proof nodes, reserve 1$' out
 # Change only the earlier export to another valid checked value. Relay must
 # reject the changed type rather than re-use the previous proof.
 sed 's/P (w i) := s \[i\]/P (w zero) := s [zero]/' value.orig >"$value"
-check 1 'Relay.rzk: byte 0: no comparison for the expected fiber'
+fiber_offset=$(LC_ALL=C grep -abo 'w i' c1/Relay.rzk | cut -d: -f1)
+check 1 "Relay.rzk: byte $((fiber_offset + 2)): no comparison for the expected fiber"

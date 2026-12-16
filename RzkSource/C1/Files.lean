@@ -65,11 +65,20 @@ private def isLiterate (path : String) : Bool := path.endsWith ".rzk.md"
 private def suffix (path : String) : String :=
   if isLiterate path then ".rzk.md" else ".rzk"
 
+-- Count offsets with the original lines so that CRLF contributes both bytes.
+private def duplicateOffset (seen : List String) (offset : Nat) :
+    List (String × String) → Nat
+  | [] => offset
+  | (name, raw) :: rest =>
+    if name ∈ seen then offset
+    else duplicateOffset (name :: seen) (offset + raw.utf8ByteSize + 1) rest
+
 private def parseManifest (text : String) : Except Diagnostic (List String) := do
   let lines := trimFinalLine (manifestLines text)
   if lines.length < 2 then throw ⟨0, "expected a signature module and at least one definition"⟩
   let names ← lines.mapM (fun path => moduleName path (suffix path) 0)
-  unless names.Nodup do throw ⟨0, "duplicate module name"⟩
+  unless names.Nodup do
+    throw ⟨duplicateOffset [] 0 (names.zip (text.splitOn "\n")), "duplicate module name"⟩
   return lines
 
 /-- The original basenames in manifest order, including their suffixes. -/
