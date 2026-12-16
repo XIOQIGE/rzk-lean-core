@@ -83,36 +83,65 @@ private def reason : RzkCore.C1.Check.Failure → String
   | .exhausted => "comparison exhausted"
   | .invalidDecoration => "invalid proof evidence"
 
+private inductive ResolutionFailure (body : Body) where
+  | checking (message : String)
+  | unknownEarlier (name : String) (reference : body = .reference name)
+
 private def resolve (base : ModuleFile) (h : Header) (prior : List (Entry h)) (expected : Point)
-    (body : Body) : Except String { r : Result h expected // Resolves base h prior expected body r } :=
+    (body : Body) : Except (ResolutionFailure body) { r : Result h expected // Resolves base h prior expected body r } :=
   match body with
   | .apply a =>
     match pass : checkApplication h.bound.point a.point expected with
-    | .error e => .error (reason e)
+    | .error e => .error (.checking (reason e))
     | .ok proof => .ok ⟨⟨a.point, parameterKey base h, proof⟩, .apply a pass⟩
   | .reference name =>
     match found : Ordered.lookup prior Entry.name name with
-    | none => .error s!"unknown earlier definition '{name}'"
+    | none => .error (.unknownEarlier name rfl)
     | some row =>
       match pass : checkAlias row.result.evidence expected with
-      | .error e => .error (reason e)
+      | .error e => .error (.checking (reason e))
       | .ok proof =>
         let earlier := Ordered.lookup_sound found
         .ok ⟨⟨row.result.actual, row.key, proof⟩, .reference row earlier.1 earlier.2 pass⟩
 
+private def atStart (file : ModuleFile) (message : String) : Project.Failure :=
+  ⟨file.path, ⟨(file.tokens.head?.map (·.span.start)).getD 0, message⟩⟩
+
+private def located (file : ModuleFile) (r : Except String α) : Except Project.Failure α :=
+  r.mapError (atStart file)
+
+/-- A parsed reference is a single final token, not an earlier token with the same spelling. -/
+private theorem referenceTokenExists {file : ModuleFile} {h : Header} {earlierNames : List String}
+    {d : Definition} {name : String} (spelling : file.words = d.spell h earlierNames)
+    (ref : d.body = .reference name) : file.tokens.getLast?.isSome := by
+  have last : file.tokens.getLast?.map Token.text = some name := by
+    rw [← List.getLast?_map]
+    change file.words.getLast? = some name
+    rw [spelling]
+    simp only [Definition.spell, ref, Body.spell, List.getLast?_append] <;> rfl
+  cases e : file.tokens.getLast? with
+  | none => simp [e] at last
+  | some _ => rfl
+
+private def locateResolution {h : Header} {earlierNames : List String} (file : ModuleFile)
+    (d : Definition) (spelling : file.words = d.spell h earlierNames) :
+    ResolutionFailure d.body → Project.Failure
+  | .checking message => atStart file message
+  | .unknownEarlier name ref =>
+    let token := file.tokens.getLast?.get (referenceTokenExists spelling ref)
+    ⟨file.path, ⟨token.span.start, s!"unknown earlier definition '{name}'"⟩⟩
+
 private def nextEntry (base : ModuleFile) (h : Header) (prior : List (Entry h))
     (history : History base h prior) (file : ModuleFile) :
-    Except String { row : Entry h // row.file = file ∧ History base h (prior ++ [row]) } := do
-  let d ← definition h (base.name :: prior.map (·.file.name)) file.words
+    Except Project.Failure { row : Entry h // row.file = file ∧ History base h (prior ++ [row]) } := do
+  let d ← located file (definition h (base.name :: prior.map (·.file.name)) file.words)
   if fresh : freshName h prior d.val.name then
-    let result ← resolve base h prior d.val.expected.point d.val.body
+    let result ← (resolve base h prior d.val.expected.point d.val.body).mapError
+      (locateResolution file d.val d.property)
     let row : Entry h := ⟨file, d.val, result.val⟩
     return ⟨row, rfl, .extend history row d.property fresh result.property⟩
   else
-    throw "invalid, shadowed or duplicate definition name"
-
-private def located (file : ModuleFile) (r : Except String α) : Except Project.Failure α :=
-  r.mapError fun message => ⟨file.path, ⟨(file.tokens.head?.map (·.span.start)).getD 0, message⟩⟩
+    throw (atStart file "invalid, shadowed or duplicate definition name")
 
 structure ProjectResult where
   base : ModuleFile
@@ -136,7 +165,7 @@ private def finish (base : ModuleFile) (h : Header) (prior : List (Entry h))
     Except Project.Failure { out : List (Entry h) × Entry h //
       History base h (out.1 ++ [out.2]) ∧
       (out.1 ++ [out.2]).map Entry.file = prior.map Entry.file ++ file :: rest } := do
-  let current ← located file (nextEntry base h prior history file)
+  let current ← nextEntry base h prior history file
   match shape : rest with
   | [] => return ⟨(prior, current.val), current.property.2, by simp [current.property.1, shape]⟩
   | next :: tail =>
