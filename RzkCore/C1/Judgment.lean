@@ -12,20 +12,21 @@ variables in the body, ordered patches and observer.
 
 The fragment includes unit, the directed signature, universe formation,
 level-zero quotation and decoding with their computation, dependent products
-with annotated abstraction, application and beta, and directed extensions.
-Congruence is provided for the line term and family type.
+with annotated abstraction, application and beta, dependent sums with pairing,
+projections and typed beta, and directed extensions. Congruence is provided for
+the line term, family type and a single insertion into a fixed family.
 Hub #1666 supplies this first closed set of rules for explicit replay in
 #1667. A `Checked` judgment pairs an open derivation with validity of its
 ambient block. Executable verification and model interpretation are separate
 obligations under #705 and #710.
 
-The wider rule set tracked under #1590 still needs congruence for products,
-extensions and their terms (including entailed equal tuples), sum formation
-and pairing/projections, identity formation and reflexivity/J, modal formation
-and box/open, higher-level quotation and decoding, lifts with up/down, and the
-equations for the missing constructors.
-Flat and locked contexts and block maps, comparison of equal substitutions,
-context conversion and specified coercions (structural §§6–7) are further work.
+The wider rule set tracked under #1590 still needs congruence for products, sums,
+extensions and their terms (including entailed equal tuples), identity formation
+and reflexivity/J, modal formation and box/open, higher-level quotation and
+decoding, lifts with up/down, and the equations for the missing constructors.
+Flat and locked contexts and block maps, general functionality of equal
+substitutions, context conversion and specified coercions (structural §§6–7)
+are further work.
 -/
 
 namespace RzkCore.C1
@@ -132,6 +133,8 @@ inductive Form : {k n level : Nat} → Block k n → TypeAt k n level → Prop
   | family : HasType Γ t .marked → Form Γ (.family t)
   | pi {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel} :
       Form Γ A → Form (Γ.snoc A) B → Form Γ (.pi (.mk A B))
+  | sigma {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel} :
+      Form Γ A → Form (Γ.snoc A) B → Form Γ (.sigma (.mk A B))
   | extension {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} :
       Form (Γ.domain arity ψ) B →
@@ -160,6 +163,20 @@ inductive HasType : {k n level : Nat} → Block k n → Term k n → TypeAt k n 
       Form Γ (.pi (.mk A B)) → HasType Γ f (.pi (.mk A B)) → HasType Γ a A →
       Form Γ (B.subst (Substitution.single a)) →
       HasType Γ (.app (.mk A B) f a) (B.subst (Substitution.single a))
+  | pair {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {a v : Term k n} :
+      Form Γ (.sigma (.mk A B)) → HasType Γ a A →
+      HasType Γ v (B.subst (Substitution.single a)) →
+      HasType Γ (.pair (.mk A B) a v) (.sigma (.mk A B))
+  | fst {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {p : Term k n} :
+      Form Γ A → HasType Γ p (.sigma (.mk A B)) →
+      HasType Γ (.fst (.mk A B) p) A
+  | snd {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {p : Term k n} :
+      HasType Γ p (.sigma (.mk A B)) →
+      Form Γ (B.subst (Substitution.single (.fst (.mk A B) p))) →
+      HasType Γ (.snd (.mk A B) p) (B.subst (Substitution.single (.fst (.mk A B) p)))
   | abs {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} {body} :
       Form Γ (.extension (.mk arity ψ B patches tag)) →
@@ -185,6 +202,13 @@ inductive TypeEq : {k n level : Nat} → Block k n → TypeAt k n level → Type
   | trans : Form Γ A → Form Γ C → TypeEq Γ A B → TypeEq Γ B C → TypeEq Γ A C
   | family : Form Γ (.family t) → Form Γ (.family u) → TermEq Γ t u .marked →
       TypeEq Γ (.family t) (.family u)
+  /-- One-entry functionality over the identical base map (structural §6).
+  The family and its binder are shared literally, and both instances form. -/
+  | singleInsertion {Γ : Block k n} {A : TypeAt k n domainLevel}
+      {B : TypeAt k (n + 1) bodyLevel} {a b : Term k n} :
+      Form Γ A → Form (Γ.snoc A) B → TermEq Γ a b A →
+      Form Γ (B.subst (Substitution.single a)) → Form Γ (B.subst (Substitution.single b)) →
+      TypeEq Γ (B.subst (Substitution.single a)) (B.subst (Substitution.single b))
   | elQuote {A : TypeAt k n 0} : Form Γ (.el 0 (.quote A)) → Form Γ A →
       TypeEq Γ (.el 0 (.quote A)) A
   | el {c d : Term k n} : Form Γ (.el 0 c) → Form Γ (.el 0 d) →
@@ -209,6 +233,19 @@ inductive TermEq : {k n level : Nat} →
       HasType (Γ.snoc A) body B → HasType Γ a A →
       TermEq Γ (.app (.mk A B) (.lam (.mk A B) body) a)
         (body.subst (Substitution.single a)) (B.subst (Substitution.single a))
+  | fstBeta {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {a v : Term k n} :
+      HasType Γ (.fst (.mk A B) (.pair (.mk A B) a v)) A →
+      HasType Γ a A → HasType Γ (.pair (.mk A B) a v) (.sigma (.mk A B)) →
+      TermEq Γ (.fst (.mk A B) (.pair (.mk A B) a v)) a A
+  | sndBeta {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {a v : Term k n} :
+      HasType Γ (.snd (.mk A B) (.pair (.mk A B) a v))
+        (B.subst (Substitution.single (.fst (.mk A B) (.pair (.mk A B) a v)))) →
+      HasType Γ v (B.subst (Substitution.single (.fst (.mk A B) (.pair (.mk A B) a v)))) →
+      HasType Γ (.pair (.mk A B) a v) (.sigma (.mk A B)) →
+      TermEq Γ (.snd (.mk A B) (.pair (.mk A B) a v)) v
+        (B.subst (Substitution.single (.fst (.mk A B) (.pair (.mk A B) a v))))
   | beta {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n}
       {body : Term (k + arity) n} {tuple : ShapeTuple k arity} :
@@ -326,6 +363,7 @@ private theorem Form.constructorPremises {Γ : Block k n} {P : TypeAt k n level}
     (h : Form Γ P) :
     match P with
     | .pi (.mk A B) => Form Γ A ∧ Form (Γ.snoc A) B
+    | .sigma (.mk A B) => Form Γ A ∧ Form (Γ.snoc A) B
     | .el 0 code => HasType Γ code (.universe 0)
     | .extension (.mk arity ψ B patches _) =>
       ∀ {i j face other value right}, i < j →
@@ -334,6 +372,7 @@ private theorem Form.constructorPremises {Γ : Block k n} {P : TypeAt k n level}
     | _ => True := by
   cases h
   case pi hA hB => exact ⟨hA, hB⟩
+  case sigma hA hB => exact ⟨hA, hB⟩
   case el hCode => exact hCode
   case extension _ _ hOverlaps _ => exact hOverlaps
   all_goals trivial
@@ -341,6 +380,12 @@ private theorem Form.constructorPremises {Γ : Block k n} {P : TypeAt k n level}
 /-- Recover the domain and codomain formations in their respective prefixes. -/
 theorem Form.piPremises {Γ : Block k n} {A : TypeAt k n domainLevel}
     {B : TypeAt k (n + 1) bodyLevel} (h : Form Γ (.pi (.mk A B))) :
+    Form Γ A ∧ Form (Γ.snoc A) B :=
+  h.constructorPremises
+
+/-- Recover the two formation premises of the shared sum annotation. -/
+theorem Form.sigmaPremises {Γ : Block k n} {A : TypeAt k n domainLevel}
+    {B : TypeAt k (n + 1) bodyLevel} (h : Form Γ (.sigma (.mk A B))) :
     Form Γ A ∧ Form (Γ.snoc A) B :=
   h.constructorPremises
 
@@ -645,6 +690,9 @@ private theorem transportForm (T : Transport) {k n level : Nat} {Γ : Block k n}
   | .pi hA hB =>
     have hA' := transportForm T hA hs
     .pi hA' (transportForm T hB (T.bind hs hA'))
+  | .sigma hA hB =>
+    have hA' := transportForm T hA hs
+    .sigma hA' (transportForm T hB (T.bind hs hA'))
   | .extension hB hP hO hM => by
     refine Form.extension (transportForm T hB (T.domain _ hs)) ?_ ?_
       (transportMarkForm T hM (T.domain _ hs))
@@ -676,6 +724,16 @@ private theorem transportTyping (T : Transport) {k n level : Nat} {Γ : Block k 
     have hB' := transportForm T hB hs
     rw (config := { transparency := .default }) [Ty.subst_single] at hB'
     exact hB'
+  | .pair hS ha hv => by
+    have hv' := transportTyping T hv hs
+    rw (config := { transparency := .default }) [Ty.subst_single] at hv'
+    exact .pair (transportForm T hS hs) (transportTyping T ha hs) hv'
+  | .fst hA hp => .fst (transportForm T hA hs) (transportTyping T hp hs)
+  | .snd hp hC => by
+    rw (config := { transparency := .default }) [Ty.subst_single]
+    have hC' := transportForm T hC hs
+    rw (config := { transparency := .default }) [Ty.subst_single] at hC'
+    exact .snd (transportTyping T hp hs) hC'
   | .abs hE hv hP hM => by
     refine HasType.abs (transportForm T hE hs) (transportTyping T hv (T.domain _ hs))
       ?_ (transportMarkIntro T hM hs)
@@ -706,6 +764,14 @@ private theorem transportTypeEq (T : Transport) {k n level : Nat} {Γ : Block k 
       (transportTypeEq T hAB hs) (transportTypeEq T hBC hs)
   | .family hA hB htu => by
     exact .family (transportForm T hA hs) (transportForm T hB hs) (transportTermEq T htu hs)
+  | .singleInsertion hA hB hab hLeft hRight => by
+    rw (config := { transparency := .default }) [Ty.subst_single, Ty.subst_single]
+    have hA' := transportForm T hA hs
+    have hLeft' := transportForm T hLeft hs
+    have hRight' := transportForm T hRight hs
+    rw (config := { transparency := .default }) [Ty.subst_single] at hLeft' hRight'
+    exact .singleInsertion hA' (transportForm T hB (T.bind hs hA'))
+      (transportTermEq T hab hs) hLeft' hRight'
   | .elQuote hEl hA => .elQuote (transportForm T hEl hs) (transportForm T hA hs)
   | .el hA hB hcd =>
     .el (transportForm T hA hs) (transportForm T hB hs) (transportTermEq T hcd hs)
@@ -741,6 +807,14 @@ private theorem transportTermEq (T : Transport) {k n level : Nat} {Γ : Block k 
     · have hr' := transportTyping T hr hs
       rw (config := { transparency := .default }) [Ty.subst_single, Tm.subst_single] at hr'
       exact hr'
+  | .fstBeta hl hr hp =>
+    .fstBeta (transportTyping T hl hs) (transportTyping T hr hs) (transportTyping T hp hs)
+  | .sndBeta hl hr hp => by
+    rw (config := { transparency := .default }) [Ty.subst_single]
+    have hl' := transportTyping T hl hs
+    have hr' := transportTyping T hr hs
+    rw (config := { transparency := .default }) [Ty.subst_single] at hl' hr'
+    exact .sndBeta hl' hr' (transportTyping T hp hs)
   | .beta hl hr hAbs hBody hψ => by
     rw (config := { transparency := .default }) [instanceType_subst, instanceTerm_subst]
     refine TermEq.beta ?_ ?_ (transportTyping T hAbs hs)
