@@ -598,11 +598,9 @@ order selects the innermost introducing scope at that position. Earlier
 declarations retain their original prefix positions. -/
 def Report.declarationOrigin (report : Report) (node : Occurrence)
     (position : Nat) : Option DeclarationOrigin :=
-  let introduce := report.nodes.findSome? fun candidate =>
-    if (candidate.address ++ [1]).isPrefixOf node.address then
-      introducedDeclaration candidate.address position candidate.rule
-    else
-      none
+  let introduce := report.nodes.findSome? fun candidate => do
+    let binder ← introducedDeclaration candidate.address position candidate.rule
+    if (candidate.address ++ [1]).isPrefixOf node.address then some binder else none
   match introduce with
   | some binder => some binder
   | none => do
