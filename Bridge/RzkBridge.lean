@@ -93,6 +93,7 @@ import RzkBridge.C1Guard
 import RzkBridge.C1Actions
 import RzkBridge.DirectOrdinaryImages
 import RzkBridge.DirectRestrictedLift
+import RzkBridge.DirectPasteAgreement
 import RzkBridge.DirectCubePrescription
 import RzkBridge.C1MovingGuard
 import RzkBridge.C1ReedyLift
