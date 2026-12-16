@@ -13,17 +13,19 @@ variables in the body, ordered patches and observer.
 The fragment includes unit, the directed signature, universe formation,
 level-zero quotation and decoding with their computation, dependent products
 with annotated abstraction, application and beta, dependent sums with pairing,
-projections and typed beta, and directed extensions. Congruence is provided for
-the line term, family type and a single insertion into a fixed family.
+projections and typed beta, homogeneous identity with reflexivity, based
+elimination and reflexive computation, and directed extensions. Congruence is
+provided for the line term, family type and a single insertion into a fixed
+family.
 Hub #1666 supplies this first closed set of rules for explicit replay in
 #1667. A `Checked` judgment pairs an open derivation with validity of its
 ambient block. Executable verification and model interpretation are separate
 obligations under #705 and #710.
 
 The wider rule set tracked under #1590 still needs congruence for products, sums,
-extensions and their terms (including entailed equal tuples), identity formation
-and reflexivity/J, modal formation and box/open, higher-level quotation and
-decoding, lifts with up/down, and the equations for the missing constructors.
+identity, extensions and their terms (including entailed equal tuples), modal
+formation and box/open, higher-level quotation and decoding, lifts with
+up/down, and the equations for the missing constructors.
 Flat and locked contexts and block maps, general functionality of equal
 substitutions, context conversion and specified coercions (structural §§6–7)
 are further work.
@@ -109,6 +111,15 @@ def instanceTerm (value : Term (k + arity) n) (tuple : ShapeTuple k arity) : Ter
 def observation (observer : Term k (n + 1)) (value : Term k n) : Term k n :=
   observer.subst (Substitution.single value)
 
+/-- The path declaration over the fresh endpoint, with the base data weakened. -/
+def pathBinder (A : TypeAt k n level) (a : Term k n) : TypeAt k (n + 1) level :=
+  let weaken := Substitution.weakenTerm (root k n)
+  .identity (A.subst weaken) (a.subst weaken) (.var (Fin.last n))
+
+/-- Insert the endpoint while retaining the path variable, then insert the path. -/
+def instantiateMotive (N : TypeAt k (n + 2) level) (b e : Term k n) : TypeAt k n level :=
+  (N.subst (Substitution.single b).bind).subst (Substitution.single e)
+
 def observationAt (observer : Term (k + arity) (n + 1)) (tuple : ShapeTuple k arity)
     (value : Term k n) : Term k n :=
   observation
@@ -135,6 +146,8 @@ inductive Form : {k n level : Nat} → Block k n → TypeAt k n level → Prop
       Form Γ A → Form (Γ.snoc A) B → Form Γ (.pi (.mk A B))
   | sigma {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel} :
       Form Γ A → Form (Γ.snoc A) B → Form Γ (.sigma (.mk A B))
+  | identity {A : TypeAt k n level} :
+      Form Γ A → HasType Γ a A → HasType Γ b A → Form Γ (.identity A a b)
   | extension {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n} :
       Form (Γ.domain arity ψ) B →
@@ -194,6 +207,15 @@ inductive HasType : {k n level : Nat} → Block k n → Term k n → TypeAt k n 
       Form Γ (instanceType B tuple) →
       HasType Γ (.eval (.mk arity ψ B patches tag) s tuple) (instanceType B tuple)
   | convert : HasType Γ t A → TypeEq Γ A B → Form Γ B → HasType Γ t B
+  | identityRefl {A : TypeAt k n level} :
+      Form Γ (.identity A a a) → HasType Γ (.refl A a) (.identity A a a)
+  | j {Γ : Block k n} {A : TypeAt k n carrierLevel} {N : TypeAt k (n + 2) motiveLevel}
+      {a d b e : Term k n} :
+      HasType Γ a A → Form (Γ.snoc A) (pathBinder A a) →
+      Form ((Γ.snoc A).snoc (pathBinder A a)) N →
+      HasType Γ d (instantiateMotive N a (.refl A a)) → HasType Γ b A →
+      HasType Γ e (.identity A a b) → Form Γ (instantiateMotive N b e) →
+      HasType Γ (.j A a N d b e) (instantiateMotive N b e)
 
 /-- Both types are formed at the same indexed level. -/
 inductive TypeEq : {k n level : Nat} → Block k n → TypeAt k n level → TypeAt k n level → Prop
@@ -269,6 +291,11 @@ inductive TermEq : {k n level : Nat} →
       Γ.guard.Entails (face.subst tuple.insert) →
       TermEq Γ (.eval (.mk arity ψ B patches tag) s tuple) (instanceTerm value tuple) (instanceType B tuple)
   | falseGuard : HasType Γ t A → HasType Γ u A → Γ.guard.Entails .bot → TermEq Γ t u A
+  | jBeta {Γ : Block k n} {A : TypeAt k n carrierLevel} {N : TypeAt k (n + 2) motiveLevel}
+      {a d : Term k n} :
+      HasType Γ (.j A a N d a (.refl A a)) (instantiateMotive N a (.refl A a)) →
+      HasType Γ d (instantiateMotive N a (.refl A a)) →
+      TermEq Γ (.j A a N d a (.refl A a)) d (instantiateMotive N a (.refl A a))
 
 /-- Safety is a judgment on a term at the directed signature type. -/
 inductive Safe : {k n : Nat} → Block k n → Term k n → Prop
@@ -364,6 +391,7 @@ private theorem Form.constructorPremises {Γ : Block k n} {P : TypeAt k n level}
     match P with
     | .pi (.mk A B) => Form Γ A ∧ Form (Γ.snoc A) B
     | .sigma (.mk A B) => Form Γ A ∧ Form (Γ.snoc A) B
+    | .identity A a b => Form Γ A ∧ HasType Γ a A ∧ HasType Γ b A
     | .el 0 code => HasType Γ code (.universe 0)
     | .extension (.mk arity ψ B patches _) =>
       ∀ {i j face other value right}, i < j →
@@ -373,6 +401,7 @@ private theorem Form.constructorPremises {Γ : Block k n} {P : TypeAt k n level}
   cases h
   case pi hA hB => exact ⟨hA, hB⟩
   case sigma hA hB => exact ⟨hA, hB⟩
+  case identity hA ha hb => exact ⟨hA, ha, hb⟩
   case el hCode => exact hCode
   case extension _ _ hOverlaps _ => exact hOverlaps
   all_goals trivial
@@ -387,6 +416,12 @@ theorem Form.piPremises {Γ : Block k n} {A : TypeAt k n domainLevel}
 theorem Form.sigmaPremises {Γ : Block k n} {A : TypeAt k n domainLevel}
     {B : TypeAt k (n + 1) bodyLevel} (h : Form Γ (.sigma (.mk A B))) :
     Form Γ A ∧ Form (Γ.snoc A) B :=
+  h.constructorPremises
+
+/-- Recover the carrier formation and endpoint typings of an identity formation. -/
+theorem Form.identityPremises {Γ : Block k n} {A : TypeAt k n level} {a b : Term k n}
+    (h : Form Γ (.identity A a b)) :
+    Form Γ A ∧ HasType Γ a A ∧ HasType Γ b A :=
   h.constructorPremises
 
 theorem Form.elTyping {Γ : Block k n} {code : Term k n} (h : Form Γ (.el 0 code)) :
@@ -579,6 +614,26 @@ end PatchAction
 
 section RawSquares
 
+theorem pathBinder_subst (A : TypeAt k n level) (a : Term k n) (s : RawMap k n l m) :
+    (pathBinder A a).subst s.bind = pathBinder (A.subst s) (a.subst s) := by
+  change Ty.identity ((A.subst _).subst _) ((a.subst _).subst _)
+    ((Tm.var ((root k n).bound)).subst s.bind) = _
+  rw (config := { transparency := .default })
+    [← Ty.subst_comp, ← Tm.subst_comp, Substitution.weakenTerm_square,
+      Ty.subst_comp, Tm.subst_comp, Tm.subst_var, Substitution.variables_bind_bound]
+  rfl
+
+theorem instantiateMotive_subst (N : TypeAt k (n + 2) level) (b e : Term k n)
+    (s : RawMap k n l m) :
+    (instantiateMotive N b e).subst s =
+      instantiateMotive (N.subst s.bind.bind) (b.subst s) (e.subst s) := by
+  unfold instantiateMotive
+  rw (config := { transparency := .default }) [Ty.subst_single]
+  apply congrArg (fun B : TypeAt l (m + 1) level => B.subst (Substitution.single (e.subst s)))
+  rw (config := { transparency := .default }) [← Ty.subst_comp, ← Substitution.bind_comp,
+    Substitution.single_square, Substitution.bind_comp, Ty.subst_comp]
+  rfl
+
 private theorem instanceType_subst {B : TypeAt (k + arity) n level}
     (s : RawMap k n l m) (tuple : ShapeTuple k arity) :
     (instanceType B tuple).subst s =
@@ -693,6 +748,8 @@ private theorem transportForm (T : Transport) {k n level : Nat} {Γ : Block k n}
   | .sigma hA hB =>
     have hA' := transportForm T hA hs
     .sigma hA' (transportForm T hB (T.bind hs hA'))
+  | .identity hA ha hb =>
+    .identity (transportForm T hA hs) (transportTyping T ha hs) (transportTyping T hb hs)
   | .extension hB hP hO hM => by
     refine Form.extension (transportForm T hB (T.domain _ hs)) ?_ ?_
       (transportMarkForm T hM (T.domain _ hs))
@@ -749,6 +806,19 @@ private theorem transportTyping (T : Transport) {k n level : Nat} {Γ : Block k 
     exact hh
   | .convert ht hAB hB => by
     exact .convert (transportTyping T ht hs) (transportTypeEq T hAB hs) (transportForm T hB hs)
+  | .identityRefl h => .identityRefl (transportForm T h hs)
+  | .j ha hPath hN hd hb he hResult => by
+    rw (config := { transparency := .default }) [instantiateMotive_subst]
+    have ha' := transportTyping T ha hs
+    have hy := T.bind hs ha'.formation
+    have hPath' := transportForm T hPath hy
+    have hp := T.bind hy hPath'
+    rw (config := { transparency := .default }) [pathBinder_subst] at hPath' hp
+    have hd' := transportTyping T hd hs
+    have hResult' := transportForm T hResult hs
+    rw (config := { transparency := .default }) [instantiateMotive_subst] at hd' hResult'
+    exact .j ha' hPath' (transportForm T hN hp) hd' (transportTyping T hb hs)
+      (transportTyping T he hs) hResult'
 termination_by structural h
 
 private theorem transportTypeEq (T : Transport) {k n level : Nat} {Γ : Block k n}
@@ -837,6 +907,12 @@ private theorem transportTermEq (T : Transport) {k n level : Nat} {Γ : Block k 
       exact hh
   | .falseGuard ht hu empty => by
     exact .falseGuard (transportTyping T ht hs) (transportTyping T hu hs) ((T.guarded hs).entails empty)
+  | .jBeta hl hr => by
+    rw (config := { transparency := .default }) [instantiateMotive_subst]
+    have hl' := transportTyping T hl hs
+    have hr' := transportTyping T hr hs
+    rw (config := { transparency := .default }) [instantiateMotive_subst] at hl' hr'
+    exact .jBeta hl' hr'
 termination_by structural h
 
 private theorem transportSafe (T : Transport) {k n : Nat} {Γ : Block k n}
@@ -1209,6 +1285,16 @@ private theorem singleProjection (t : Term k n) :
     rw [Substitution.variables_comp]
     change (Tm.var ((root k n).earlier i)).subst (Substitution.single t) = _
     rw [Tm.subst_var, Substitution.variables_single_earlier]
+
+/-- After endpoint insertion, the retained path variable has the concrete
+declaration from the original base to the inserted endpoint. -/
+theorem pathBinder_single (A : TypeAt k n level) (a b : Term k n) :
+    (pathBinder A a).subst (Substitution.single b) = .identity A a b := by
+  change Ty.identity ((A.subst _).subst _) ((a.subst _).subst _)
+    ((Tm.var ((root k n).bound)).subst (Substitution.single b)) = _
+  rw (config := { transparency := .default })
+    [← Ty.subst_comp, ← Tm.subst_comp, singleProjection, Ty.subst_id, Tm.subst_id,
+      Tm.subst_var, Substitution.variables_single_bound]
 
 theorem OpenMap.single (h : Valid Γ) (ht : HasType Γ t A) :
     OpenMap (Γ.snoc A) Γ (Substitution.single t) := by
