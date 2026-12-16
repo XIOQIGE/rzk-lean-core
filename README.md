@@ -99,9 +99,10 @@ and one ledger per definition. Each ledger lists the exact checked earlier
 definitions used, ending at the declared section parameter. It also lists
 the verified proof and conversion occurrence addresses and their support.
 Exit status `1` covers invalid source and other check failures, `2`
-covers usage and I/O errors, `3` identifies a checker request for a missing
-annotation and `4` identifies exhausted checker search. The fixed C1v1
-grammar supplies all its annotations.
+covers usage and I/O errors, and `3` identifies a missing result family
+or checker annotation. Status `4` is reserved for exhausted checker search.
+The C1v1 source profile uses direct checking and replay, which require no
+bounded search.
 
 ## Check an ordered project
 

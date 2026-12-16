@@ -41,6 +41,10 @@ if [[ -c /dev/full && -w /dev/full ]]; then
   grep -Fq 'I/O error' err
 fi
 
+# Omitting the type is distinct from a rejected application at a stated type.
+sed 's/ : P (w i)//' value.orig >"$value"
+annotation_offset=$(LC_ALL=C grep -abo ':=' "$value" | cut -d: -f1)
+check 3 "Value.rzk: byte $annotation_offset: missing explicit result family"
 # A single changed argument violates j ≤ i. The requested type still forms.
 sed 's/s \[i\]/s [one]/' value.orig >"$value"
 argument_offset=$(LC_ALL=C grep -abo '\[one\]' "$value" | cut -d: -f1)

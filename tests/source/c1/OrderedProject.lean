@@ -44,9 +44,9 @@ private def checkReport (report : Json) (revision selected : String) (firstActiv
 
 private def checkRejections : IO Unit := do
   let failure : RzkSource.Project.Failure := ⟨"A.rzk", ⟨0, "test"⟩⟩
-  let code (kind : Option RzkCore.C1.Check.Failure) := (Rejection.mk failure kind).exitCode
-  require (code (some .missingAnnotation) == 3 && code (some .exhausted) == 4 &&
-    code (some .noComparison) == 1 && code none == 1)
+  let code (kind : RejectionKind) := (Rejection.mk failure kind).exitCode
+  require (code .missingWrittenFamily == 3 && code (.checker .missingAnnotation) == 3 &&
+    code (.checker .exhausted) == 4 && code (.checker .noComparison) == 1 && code .source == 1)
     "the native status classifier conflates distinct checker outcomes"
 
 #print axioms check_sound

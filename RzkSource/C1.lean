@@ -127,24 +127,31 @@ private def resolve (base : ModuleFile) (h : Header) (prior : List (Entry h)) (e
         .ok ⟨⟨row.result.actual, .reference row.key row.result.trace, proof⟩,
           .reference row earlier.1 earlier.2 pass⟩
 
+inductive RejectionKind where
+  | source
+  | missingWrittenFamily
+  | checker (failure : RzkCore.C1.Check.Failure)
+  deriving Repr
+
 /-- Keep source diagnostics and exact checker failures distinct through the installed path. -/
 structure Rejection where
   source : Project.Failure
-  checking : Option RzkCore.C1.Check.Failure := none
+  kind : RejectionKind
   deriving Repr
 
 def Rejection.exitCode (failure : Rejection) : UInt32 :=
-  match failure.checking with
-  | some .missingAnnotation => 3
-  | some .exhausted => 4
+  match failure.kind with
+  | .missingWrittenFamily | .checker .missingAnnotation => 3
+  | .checker .exhausted => 4
   | _ => 1
 
 private def ModuleFile.offsetAt (file : ModuleFile) (index : Nat) : Nat :=
   (file.tokens[index]?.map (·.span.start)).getD
     ((file.tokens.getLast?.map (·.span.stop)).getD 0)
 
-private def atToken (file : ModuleFile) (index : Nat) (message : String) : Rejection :=
-  ⟨⟨file.path, ⟨file.offsetAt index, message⟩⟩, none⟩
+private def atToken (file : ModuleFile) (index : Nat) (message : String)
+    (kind : RejectionKind := .source) : Rejection :=
+  ⟨⟨file.path, ⟨file.offsetAt index, message⟩⟩, kind⟩
 
 private def matchingPrefix : List String → List Token → Nat
   | word :: words, token :: tokens =>
@@ -152,10 +159,13 @@ private def matchingPrefix : List String → List Token → Nat
   | _, _ => 0
 
 private def declarationError (file : ModuleFile) (earlierNames : List String)
-    (message : String) : Rejection :=
+    (failure : DefinitionFailure) : Rejection :=
   let preamble := "C1v1" :: imports earlierNames
-  let matched := matchingPrefix preamble file.tokens
-  atToken file matched message
+  match failure with
+  | .missingFamily =>
+    atToken file (preamble.length + 2) failure.message .missingWrittenFamily
+  | .syntax message =>
+    atToken file (matchingPrefix preamble file.tokens) message
 
 /-- A parsed reference is a single final token, not an earlier token with the same spelling. -/
 private theorem referenceTokenExists {file : ModuleFile} {h : Header} {earlierNames : List String}
@@ -180,16 +190,16 @@ private def locateResolution {h : Header} {earlierNames : List String} (file : M
       | .inadmissibleTuple, .apply _ => bodyIndex + 2
       | .noComparison, _ => expectedIndex
       | _, _ => bodyIndex
-    ⟨(atToken file index (reason failure)).source, some failure⟩
+    atToken file index (reason failure) (.checker failure)
   | .unknownEarlier name ref =>
     let token := file.tokens.getLast?.get (referenceTokenExists spelling ref)
-    ⟨⟨file.path, ⟨token.span.start, s!"unknown earlier definition '{name}'"⟩⟩, none⟩
+    ⟨⟨file.path, ⟨token.span.start, s!"unknown earlier definition '{name}'"⟩⟩, .source⟩
 
 private def nextEntry (base : ModuleFile) (h : Header) (prior : List (Entry h))
     (history : History base h prior) (file : ModuleFile) :
     Except Rejection { row : Entry h // row.file = file ∧ History base h (prior ++ [row]) } := do
   let earlierNames := base.name :: prior.map (·.file.name)
-  let d ← (definition h earlierNames file.words).mapError (declarationError file earlierNames)
+  let d ← (definitionDetailed h earlierNames file.words).mapError (declarationError file earlierNames)
   if fresh : freshName h prior d.val.name then
     let result ← (resolve base h prior d.val.expected.point d.val.body).mapError
       (locateResolution file d.val d.property)
@@ -233,7 +243,7 @@ private def finish (base : ModuleFile) (h : Header) (prior : List (Entry h))
 def checkProjectDetailed (contents : ByteArray) (payloads : List (String × ByteArray)) :
     Except Rejection { p : ProjectResult // Corresponds contents payloads p } := do
   match loaded : readFiles contents payloads with
-  | .error err => throw ⟨err, none⟩
+  | .error err => throw ⟨err, .source⟩
   | .ok (base :: file :: rest) =>
     let h ← (header base.words).mapError (atToken base 0)
     let result ← finish base h.val [] .start file rest
@@ -243,7 +253,7 @@ def checkProjectDetailed (contents : ByteArray) (payloads : List (String × Byte
       rw [result.property.2]
       exact readFiles_sound loaded
     return ⟨p, source, h.property.1, h.property.2, result.property.1⟩
-  | .ok _ => throw ⟨⟨"<manifest>", ⟨0, "expected a signature module and client"⟩⟩, none⟩
+  | .ok _ => throw ⟨⟨"<manifest>", ⟨0, "expected a signature module and client"⟩⟩, .source⟩
 
 def checkProject (contents : ByteArray) (payloads : List (String × ByteArray)) :
     Except Project.Failure { p : ProjectResult // Corresponds contents payloads p } :=
