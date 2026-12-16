@@ -56,16 +56,38 @@ for layout in PP LP PLP LL PLPLLPPLP; do
 done
 expect 0 'checked v2 using M1.rzk.md.v1' PLP/project.rzkp
 
-printf 'M0.rzk\nM0.rzk.md\n' >PLP/duplicate.rzkp
-expect 1 'byte 0: duplicate module name' PLP/duplicate.rzkp
+printf 'M0.rzk\r\nM0.rzk.md\r\n' >PLP/duplicate.rzkp
+expect 1 'byte 8: duplicate module name' PLP/duplicate.rzkp
 printf '../M0.rzk\nM1.rzk.md\n' >PLP/unsafe.rzkp
 expect 1 'simple module name' PLP/unsafe.rzkp
 printf 'M0.rzk\n' >PLP/too-short.rzkp
 expect 1 'expected a signature module and at least one definition' PLP/too-short.rzkp
 
+printf 'M0.rzk\nM2.rzk\nM1.rzk.md\n' >PLP/swapped.rzkp
+expect 1 'M2.rzk: byte 15: expected a definition with an explicit family' PLP/swapped.rzkp
+printf 'C1v1\nimport M0\ndef v2 : P (w i) := v1\n' >PLP/M2.rzk
+expect 1 'M2.rzk: byte 15: expected C1v1 and all earlier imports in manifest order' PLP/project.rzkp
 printf 'C1v1\nimport M1\nimport M0\ndef v2 : P (w i) := v1\n' >PLP/M2.rzk
-expect 1 'M2.rzk: byte 0: expected C1v1 and all earlier imports in manifest order' PLP/project.rzkp
+expect 1 'M2.rzk: byte 12: expected C1v1 and all earlier imports in manifest order' PLP/project.rzkp
 printf 'C1v1\nimport M0\nimport M1\ndef v2 : P (w join i zero) := v1\n' >PLP/M2.rzk
+expect 0 'checked v2 using M1.rzk.md.v1' PLP/project.rzkp
+
+# In a nonterminal literate module, preserve the checker failure until it is
+# located. A bad argument takes precedence over a bad but formable fiber.
+# Changing only the argument admits the tuple, so the next failure is distinct.
+printf 'π inactive prose\r\n~~~rzk\r\n' >typed-prefix
+typed_client() {
+  cat typed-prefix >PLP/M1.rzk.md
+  printf 'C1v1\r\nimport M0\r\ndef v1 : P (w %s) := s [%s]\r\n~~~\r\n' "$1" "$2" \
+    >>PLP/M1.rzk.md
+}
+typed_client zero one
+argument_offset=$(LC_ALL=C grep -abo '\[one\]' PLP/M1.rzk.md | cut -d: -f1)
+expect 1 "M1.rzk.md: byte $((argument_offset + 1)): argument outside section domain" PLP/project.rzkp
+typed_client zero i
+fiber_offset=$(LC_ALL=C grep -abo 'w zero' PLP/M1.rzk.md | cut -d: -f1)
+expect 1 "M1.rzk.md: byte $((fiber_offset + 2)): no comparison for the expected fiber" PLP/project.rzkp
+typed_client i i
 expect 0 'checked v2 using M1.rzk.md.v1' PLP/project.rzkp
 
 printf '\377' >>PLP/M1.rzk.md

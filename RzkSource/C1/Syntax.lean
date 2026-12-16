@@ -121,19 +121,34 @@ private def readBody (h : Header) : List String → Except String Body
     return .apply arg
   | _ => throw "expected a section application or an earlier definition"
 
+inductive DefinitionFailure where
+  | syntax (message : String)
+  | missingFamily
+
+def DefinitionFailure.message : DefinitionFailure → String
+  | .syntax message => message
+  | .missingFamily => "missing explicit result family"
+
 /-- Check the written import list against the exact prefix in manifest order.
 The import syntax remains part of the independent spelling assertion. -/
-def definition (h : Header) (prior words : List String) :
-    Except String { d : Definition // words = d.spell h prior } := do
+def definitionDetailed (h : Header) (prior words : List String) :
+    Except DefinitionFailure { d : Definition // words = d.spell h prior } := do
   let preamble := "C1v1" :: imports prior
   unless words.take preamble.length == preamble do
-    throw "expected C1v1 and all earlier imports in manifest order"
-  let "def" :: name :: ":" :: "P" :: "(" :: "w" :: tail := words.drop preamble.length
-    | throw "expected a definition with an explicit family"
+    throw (.syntax "expected C1v1 and all earlier imports in manifest order")
+  let declaration := words.drop preamble.length
+  if let "def" :: name :: ":=" :: body := declaration then
+    if identifier name && (readBody h body).isOk then throw .missingFamily
+  let "def" :: name :: ":" :: "P" :: "(" :: "w" :: tail := declaration
+    | throw (.syntax "expected a definition with an explicit family")
   let some (point, ")" :: ":=" :: body) := indexFrom h.shape tail
-    | throw "invalid expected fiber"
-  let d := Definition.mk name point (← readBody h body)
+    | throw (.syntax "invalid expected fiber")
+  let d := Definition.mk name point (← (readBody h body).mapError .syntax)
   if ok : words = d.spell h prior then return ⟨d, ok⟩
-  else throw "unexpected syntax after definition"
+  else throw (.syntax "unexpected syntax after definition")
+
+def definition (h : Header) (prior words : List String) :
+    Except String { d : Definition // words = d.spell h prior } :=
+  (definitionDetailed h prior words).mapError DefinitionFailure.message
 
 end RzkSource.C1

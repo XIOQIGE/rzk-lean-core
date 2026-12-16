@@ -1,4 +1,4 @@
-import RzkSource.C1
+import RzkSource.C1.CLI
 import RzkSource.Project
 import RzkSource.Functions.PathProject
 
@@ -21,7 +21,7 @@ private def readModule (path : System.FilePath) : IO (Option ByteArray) := do
     IO.eprintln s!"{path}: I/O error: {e}"
     return none
 
-private def checkC1Project (path : System.FilePath) : IO UInt32 := do
+private def checkC1Project (path : System.FilePath) (structured : Bool) : IO UInt32 := do
   let some contents ← readModule path | return 2
   match RzkSource.C1.manifest contents with
   | .error e => badInput path e
@@ -31,16 +31,22 @@ private def checkC1Project (path : System.FilePath) : IO UInt32 := do
     for name in paths do
       let some bytes ← readModule (dir / name) | return 2
       files := files.push (name, bytes)
-    match RzkSource.C1.process contents files.toList with
-    | .error e =>
-      badInput (if e.path == "<manifest>" then path else dir / e.path) e.diagnostic
+    match RzkSource.C1.OrderedProject.check contents files.toList with
+    | .error rejection =>
+      let e := rejection.source
+      let location := if e.path == "<manifest>" then path else dir / e.path
+      IO.eprintln s!"{location}: byte {e.diagnostic.offset}: {e.diagnostic.message}"
+      return rejection.exitCode
     | .ok p =>
       let dep := p.client.result.dependency.source
       let footprint := p.client.result.evidence.report
       try
-        IO.println s!"{path}: checked {p.client.name} using {dep.modulePath}.{dep.name} (C1v1)"
-        IO.println s!"  signature D P w, shape {p.signature.shape}, section {p.signature.parameter}"
-        IO.println s!"  {paths.length} files, {footprint.nodes.length} proof nodes, reserve {footprint.reserve}"
+        if structured then
+          IO.println (RzkSource.C1.OrderedProject.reportJson p).compress
+        else
+          IO.println s!"{path}: checked {p.client.name} using {dep.modulePath}.{dep.name} (C1v1)"
+          IO.println s!"  signature D P w, shape {p.signature.shape}, section {p.signature.parameter}"
+          IO.println s!"  {paths.length} files, {footprint.nodes.length} proof nodes, reserve {footprint.reserve}"
         (← IO.getStdout).flush
         return 0
       catch e =>
@@ -97,7 +103,7 @@ private def checkPath (path : System.FilePath) (mode : Mode) (value height : Nat
 
 private def usage : IO UInt32 := do
   IO.eprintln "usage: rzk-check [--level N --height H] [--project | --functions | --paths | --paths-project] FILE"
-  IO.eprintln "       rzk-check --c1-project MANIFEST"
+  IO.eprintln "       rzk-check --c1-project [--report] MANIFEST"
   IO.eprintln "N and H are natural numbers (defaults 0 and 2)."
   return 2
 
@@ -117,8 +123,10 @@ private def run (args : List String) (v h : Nat) : IO UInt32 :=
 
 def main (args : List String) : IO UInt32 := do
   match args with
+  | ["--c1-project", "--report", path] =>
+    if path.startsWith "-" then usage else checkC1Project path true
   | ["--c1-project", path] =>
-    if path.startsWith "-" then usage else checkC1Project path
+    if path.startsWith "-" then usage else checkC1Project path false
   | "--level" :: n :: "--height" :: h :: rest =>
     let some value := n.toNat? | return ← usage
     let some height := h.toNat? | return ← usage
