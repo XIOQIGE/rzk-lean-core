@@ -43,7 +43,7 @@ private theorem argumentControl {Γ : Block k n} {A : TypeAt k n level} {t : Ter
   | .app _ _ ha _ => ha
   | .convert ht _ _ => argumentControl ht
   | .var .. | .line .. | .quote .. | .lam .. | .pair .. | .fst .. | .snd ..
-  | .abs .. | .eval .. => trivial
+  | .abs .. | .eval .. | .identityRefl .. | .j .. => trivial
 termination_by structural h
 
 -- Changing only the earlier argument to star breaks the application, including

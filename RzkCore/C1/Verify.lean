@@ -1,4 +1,5 @@
 import RzkCore.C1.DependentSum
+import RzkCore.C1.Identity
 
 /-!
 # Explicit C1 replay in a directed root block
@@ -36,6 +37,9 @@ beta rule use explicit ambient validity to form their result. The beta node
 uses only the original pair premises to derive both endpoints via first beta
 and fixed-family insertion. A standalone insertion comparison retains the
 written family formation, index equality and both instance formations.
+Based identity elimination checks the written motive in the endpoint and
+path telescope, and types its branch and result at their actual instances.
+Its beta rule records the literal reflexivity root.
 This replay has no proof search, normalization or parser.
 -/
 
@@ -193,6 +197,8 @@ inductive Rule : List Goal → Goal → Type
   | elForm {Γ : Block k n} {code : Term k n} :
       Rule [.typing Γ code (.universe 0)] (.form Γ (.el 0 code))
   | family {Γ : Block k n} {t : Term k n} : Rule [.typing Γ t .marked] (.form Γ (.family t))
+  | identity {Γ : Block k n} {A : TypeAt k n level} {a b : Term k n} :
+      Rule [.form Γ A, .typing Γ a A, .typing Γ b A] (.form Γ (.identity A a b))
   | pi {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel} :
       Rule [.form Γ A, .form (Γ.snoc A) B] (.form Γ (.pi (.mk A B)))
   /-- The typing of the written function supplies product formation. Validity and
@@ -226,6 +232,14 @@ inductive Rule : List Goal → Goal → Type
   | line {Γ : Block k n} : Rule [.form Γ .marked] (.typing Γ (.line r) .marked)
   | quote {Γ : Block k n} {A : TypeAt k n 0} :
       Rule [.form Γ A, .form Γ (.universe 0)] (.typing Γ (.quote A) (.universe 0))
+  | identityRefl {Γ : Block k n} {A : TypeAt k n level} {a : Term k n} :
+      Rule [.typing Γ a A] (.typing Γ (.refl A a) (.identity A a a))
+  | j {Γ : Block k n} {A : TypeAt k n carrierLevel} {N : TypeAt k (n + 2) motiveLevel}
+      {a d b e : Term k n} :
+      Rule [.valid Γ, .typing Γ a A, .form ((Γ.snoc A).snoc (pathBinder A a)) N,
+        .typing Γ d (instantiateMotive N a (.refl A a)), .typing Γ b A,
+        .typing Γ e (.identity A a b)]
+        (.typing Γ (.j A a N d b e) (instantiateMotive N b e))
   | eval {Γ : Block k n} {ψ : Tope (k + arity)} {fiber : TypeAt (k + arity) n level}
       {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n}
       {s : Term k n} {tuple : ShapeTuple k arity} :
@@ -235,6 +249,8 @@ inductive Rule : List Goal → Goal → Type
         (.typing Γ (.eval (.mk arity ψ fiber patches tag) s tuple) (instanceType fiber tuple))
   | convert {Γ : Block k n} {A : TypeAt k n level} {B : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A, .typeEq Γ A B, .form Γ B] (.typing Γ t B)
   | reflType {Γ : Block k n} {A : TypeAt k n level} : Rule [.form Γ A] (.typeEq Γ A A)
+  | symmType {Γ : Block k n} {A B : TypeAt k n level} :
+      Rule [.typeEq Γ A B] (.typeEq Γ B A)
   | elQuote {Γ : Block k n} {A : TypeAt k n 0} :
       Rule [.form Γ (.el 0 (.quote A)), .form Γ A] (.typeEq Γ (.el 0 (.quote A)) A)
   | elEq {Γ : Block k n} {c d : Term k n} :
@@ -244,6 +260,11 @@ inductive Rule : List Goal → Goal → Type
   | familyEq {Γ : Block k n} {t : Term k n} {u : Term k n} : Rule [.form Γ (.family t), .form Γ (.family u), .termEq Γ t u .marked]
       (.typeEq Γ (.family t) (.family u))
   | reflTerm {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A] (.termEq Γ t t A)
+  | jBeta {Γ : Block k n} {A : TypeAt k n carrierLevel} {N : TypeAt k (n + 2) motiveLevel}
+      {a d : Term k n} :
+      Rule [.valid Γ, .typing Γ a A, .form ((Γ.snoc A).snoc (pathBinder A a)) N,
+        .typing Γ d (instantiateMotive N a (.refl A a))]
+        (.termEq Γ (.j A a N d a (.refl A a)) d (instantiateMotive N a (.refl A a)))
   | lineEq {Γ : Block k n} {r s : IntervalExpr k} :
       Rule [.typing Γ (.line r) .marked, .typing Γ (.line s) .marked,
         .entails Γ.guard (.le r s), .entails Γ.guard (.le s r)]
@@ -395,6 +416,9 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | elForm => exact Form.el children.1
   | family =>
     exact Form.family children.1
+  | identity =>
+    obtain ⟨hA, ha, hb, _⟩ := children
+    exact Form.identity hA ha hb
   | pi =>
     obtain ⟨hA, hB, _⟩ := children
     exact Form.pi hA hB
@@ -417,6 +441,10 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | line =>
     exact HasType.line children.1
   | quote => exact HasType.quote children.1 children.2.1
+  | identityRefl => exact HasType.identityReflexivity children.1
+  | j =>
+    obtain ⟨hΓ, ha, hN, hd, hb, he, _⟩ := children
+    exact HasType.eliminateIdentity hΓ ha hN hd hb he
   | eval =>
     obtain ⟨hE, hs, hDomain, hFiber, _⟩ := children
     exact HasType.eval hE hs hDomain hFiber
@@ -425,6 +453,9 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact HasType.convert h he hB
   | reflType =>
     exact TypeEq.refl children.1
+  | symmType =>
+    have h : TypeEq .. := children.1
+    exact TypeEq.symm h.formations.2 h.formations.1 h
   | elQuote => exact TypeEq.elQuote children.1 children.2.1
   | elEq =>
     have h : TermEq _ _ _ (.universe 0) := children.1
@@ -437,6 +468,9 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact TypeEq.family hA hB he
   | reflTerm =>
     exact TermEq.refl children.1
+  | jBeta =>
+    obtain ⟨hΓ, ha, hN, hd, _⟩ := children
+    exact TermEq.computeJ hΓ ha hN hd
   | lineEq =>
     obtain ⟨h, h', le, ge, _⟩ := children
     exact TermEq.line h h' ⟨le, ge⟩
@@ -624,6 +658,16 @@ theorem verifyTypeEq_sound {Γ : Block k n} {A B : TypeAt k n level}
     (accepted : (verifyTypeEq proof).isSome = true) : CheckedTypeEq Γ A B :=
   ((verifyTypeEq proof).get (by simpa using accepted)).down
 
+/-- Replay the ambient validity and both exact endpoints of a term equality. -/
+def verifyTermEq {Γ : Block k n} {t u : Term k n} {A : TypeAt k n level}
+    (proof : Forest [.valid Γ, .termEq Γ t u A]) : Option (PLift (CheckedTermEq Γ t u A)) :=
+  proof.replay.map (fun evidence => ⟨⟨evidence.down.1, evidence.down.2.1⟩⟩)
+
+theorem verifyTermEq_sound {Γ : Block k n} {t u : Term k n} {A : TypeAt k n level}
+    {proof : Forest [.valid Γ, .termEq Γ t u A]}
+    (accepted : (verifyTermEq proof).isSome = true) : CheckedTermEq Γ t u A :=
+  ((verifyTermEq proof).get (by simpa using accepted)).down
+
 /-- A separate mathematical decoration. Side evidence here states entailment or
 literal agreement, with no reference to executable acceptance. -/
 inductive Decorated : List Goal → Type where
@@ -676,6 +720,11 @@ theorem verifyTypeEq_complete {Γ : Block k n} {A B : TypeAt k n level}
     (proof : Decorated [.valid Γ, .typeEq Γ A B]) :
     (verifyTypeEq proof.erase).isSome = true := by
   simpa [verifyTypeEq] using proof.replays
+
+theorem verifyTermEq_complete {Γ : Block k n} {t u : Term k n} {A : TypeAt k n level}
+    (proof : Decorated [.valid Γ, .termEq Γ t u A]) :
+    (verifyTermEq proof.erase).isSome = true := by
+  simpa [verifyTermEq] using proof.replays
 
 /-- Successful traversal certifies the very same occurrences, including
 the ordered children of every conversion and overlap node. -/
@@ -753,5 +802,16 @@ theorem verifyTypeEq_iff_decorated {Γ : Block k n} {A B : TypeAt k n level}
     exact proof.decorates (by simpa [verifyTypeEq] using h)
   · rintro ⟨d, rfl⟩
     exact verifyTypeEq_complete d
+
+/-- Acceptance of a term equality certifies the exact supplied forest. -/
+theorem verifyTermEq_iff_decorated {Γ : Block k n} {t u : Term k n} {A : TypeAt k n level}
+    (proof : Forest [.valid Γ, .termEq Γ t u A]) :
+    (verifyTermEq proof).isSome = true ↔
+      ∃ d : Decorated [.valid Γ, .termEq Γ t u A], d.erase = proof := by
+  constructor
+  · intro h
+    exact proof.decorates (by simpa [verifyTermEq] using h)
+  · rintro ⟨d, rfl⟩
+    exact verifyTermEq_complete d
 
 end RzkCore.C1.Verify
