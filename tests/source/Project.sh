@@ -37,7 +37,10 @@ fixture="$fixtures/project/Client.rzk.md"
 pair=(--project project/pair.rzkp)
 success='checked use using Base[.]id'
 # The checker prints the platform's path separator: project\Base.rzk on Windows.
-prefix='(^|.*[/\\])'
+case $(uname -s) in
+  MINGW* | MSYS* | CYGWIN*) prefix='(^|.*[/\\])' ;;
+  *) prefix='(^|.*/)' ;;
+esac
 base_location="${prefix}Base[.]rzk: byte [0-9]+:"
 client_location="${prefix}Client[.]rzk[.]md: byte [0-9]+:"
 

@@ -252,11 +252,14 @@ expect 2 'usage:' --level -1 --height 2 identity.rzk
 expect 2 'usage:' identity.rzk trailing.rzk
 expect 2 'usage:'
 # Detect a buffered output failure before reporting successful completion.
-# Git Bash, MSYS2 and Cygwin emulate /dev/full in their POSIX layer. The native
-# Windows checker writes to it successfully, so the probe needs a real device.
+# Git Bash, MSYS2 and Cygwin emulate /dev/full in their POSIX layer, which the
+# native Windows checker cannot see. There a read-only stdout makes writes fail.
 case $(uname -s) in
   MINGW* | MSYS* | CYGWIN*)
-    printf 'Skipping the /dev/full check: native Windows programs cannot see it\n' ;;
+    status=0
+    env -i HOME="$scratch/home" PATH="$scratch/bin" rzk-check identity.rzk 1<identity.rzk 2>err || status=$?
+    test "$status" = 2
+    grep -F 'I/O error' err ;;
   *)
     if [[ -c /dev/full && -w /dev/full ]]; then
       status=0
