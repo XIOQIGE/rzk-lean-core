@@ -1,0 +1,3 @@
+# Keep the working tree LF on every platform. Byte-offset tests read the
+# fixtures, and Bash rejects scripts with CRLF line endings.
+* text=auto eol=lf
