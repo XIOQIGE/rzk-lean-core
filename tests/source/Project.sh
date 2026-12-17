@@ -36,19 +36,24 @@ client=project/Client.rzk.md
 fixture="$fixtures/project/Client.rzk.md"
 pair=(--project project/pair.rzkp)
 success='checked use using Base[.]id'
-base_location='(^|.*/)Base[.]rzk: byte [0-9]+:'
-client_location='(^|.*/)Client[.]rzk[.]md: byte [0-9]+:'
+# The checker prints the platform's path separator: project\Base.rzk on Windows.
+case $(uname -s) in
+  MINGW* | MSYS* | CYGWIN*) prefix='(^|.*[/\\])' ;;
+  *) prefix='(^|.*/)' ;;
+esac
+base_location="${prefix}Base[.]rzk: byte [0-9]+:"
+client_location="${prefix}Client[.]rzk[.]md: byte [0-9]+:"
 
 expect 0 "$success" "${pair[@]}"
 expect 0 "$success" --level 1 --height 3 "${pair[@]}"
 expect 1 "$base_location .*universe bound" --level 1 --height 2 "${pair[@]}"
 
 printf 'Client.rzk.md\nBase.rzk\n' >project/reversed.rzkp
-expect 1 '(^|.*/)reversed[.]rzkp: byte [0-9]+: .*expected [.]rzk' \
+expect 1 "${prefix}reversed[.]rzkp: byte [0-9]+: .*expected [.]rzk" \
   --project project/reversed.rzkp
 
 mv "$base" Base.saved
-expect 2 '(^|.*/)Base[.]rzk: I/O error' "${pair[@]}"
+expect 2 "${prefix}Base[.]rzk: I/O error" "${pair[@]}"
 mv Base.saved "$base"
 
 sed 's/^import Base$/import Missing/' "$fixture" >"$client"
@@ -63,7 +68,7 @@ expect 1 "$client_location .*unresolved level" "${pair[@]}"
 active_start=$(LC_ALL=C grep -Fbo 'def use ' "$fixture")
 bad_byte=$(( ${active_start%%:*} + 4 ))
 sed 's/^def use /def @ /' "$fixture" >"$client"
-expect 1 "(^|.*/)Client[.]rzk[.]md: byte $bad_byte: .*(unsupported character|expected end of input)" \
+expect 1 "${prefix}Client[.]rzk[.]md: byte $bad_byte: .*(unsupported character|expected end of input)" \
   "${pair[@]}"
 sed '/^def use /s/$/ extra/' "$fixture" >"$client"
 expect 1 "$client_location .*expected end of input" "${pair[@]}"

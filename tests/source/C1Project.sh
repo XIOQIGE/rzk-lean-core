@@ -34,12 +34,22 @@ check 0 'checked transported using Value.rzk.atShape (C1v1)'
 grep -F 'signature D P w, shape i, section s' out
 grep -E '3 files, [1-9][0-9]* proof nodes, reserve 1$' out
 
-if [[ -c /dev/full && -w /dev/full ]]; then
-  status=0
-  env -i HOME="$scratch/home" PATH="$scratch/bin" rzk-check --c1-project "$project" >/dev/full 2>err || status=$?
-  test "$status" = 2
-  grep -Fq 'I/O error' err
-fi
+# Git Bash, MSYS2 and Cygwin emulate /dev/full in their POSIX layer, which the
+# native Windows checker cannot see. There a read-only stdout makes writes fail.
+case $(uname -s) in
+  MINGW* | MSYS* | CYGWIN*)
+    status=0
+    env -i HOME="$scratch/home" PATH="$scratch/bin" rzk-check --c1-project "$project" 1<"$project" 2>err || status=$?
+    test "$status" = 2
+    grep -Fq 'I/O error' err ;;
+  *)
+    if [[ -c /dev/full && -w /dev/full ]]; then
+      status=0
+      env -i HOME="$scratch/home" PATH="$scratch/bin" rzk-check --c1-project "$project" >/dev/full 2>err || status=$?
+      test "$status" = 2
+      grep -Fq 'I/O error' err
+    fi ;;
+esac
 
 # Omitting the type is distinct from a rejected application at a stated type.
 sed 's/ : P (w i)//' value.orig >"$value"

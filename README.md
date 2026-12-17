@@ -52,10 +52,15 @@ runtime and OS to deliver the file, execute the definitions and report
 the result faithfully. It does not need another Rzk installation, Stack,
 Python, a network connection, source captures or an external proof.
 
-Run [`bash tests/source/Install.sh`](tests/source/Install.sh) from the
-repository root to test the committed HEAD. It builds in a fresh local
-clone and runs the installed binary in a separate client directory with
-an empty home and only the installation directory on PATH.
+[`tests/source/Install.sh`](tests/source/Install.sh) tests installation of the
+committed HEAD. It builds in a fresh local clone without a build cache and
+runs the other CLI scripts against the installed binary. Its own checks then
+run in a separate client directory with an empty home and only the
+installation directory on PATH. Run it from the repository root only when
+the toolchain, `lakefile`, [driver](CheckMain.lean), installation steps,
+checkout attributes such as `.gitattributes`, or runtime dependencies of the
+installed binary change. For other changes run `lake --wfail build`,
+`lake --wfail build rzk-check` and the scripts and tests for the changed path.
 
 ## Check a C1v1 project
 
