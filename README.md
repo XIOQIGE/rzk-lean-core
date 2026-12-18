@@ -143,6 +143,31 @@ example (x : Bool) : Generated.pick x (!x) = x :=
 The installed CLI regression is `bash tests/source/SelectorExport.sh "$PWD/.lake/build/bin/rzk-check"`
 at the Core root. It is also part of `tests/source/Install.sh`.
 
+### Test a separate Lake consumer
+
+Run `bash tests/source/Install.sh` from a checkout with the checker pin
+available in Git history. This clean regression builds the committed producer
+in a temporary clone and installs the binary. The
+[consumer test](tests/source/SelectorConsumer.sh) creates a second Lake root
+with its own lean-toolchain, manifest and build directory. It uses the
+producer repository only for local Git transport of the pinned dependency.
+Lake checks out the precise revision from the example above. The test starts
+without an ambient LEAN_PATH or access through the producer's Lake environment.
+
+To repeat just the consumer test with a previously built executable, run
+
+```sh
+lake --wfail build rzk-check
+bash tests/source/SelectorConsumer.sh "$PWD/.lake/build/bin/rzk-check"
+```
+
+The test prints both SHA-256 pairs and checks the imported proof bodies
+and their axiom dependencies. It expects a missing module to fail, rejects
+corrupted evidence and a stale manifest, and changes only the final x to y.
+The first proof of `usePick` then fails against the regenerated module.
+The second proves `Generated.pick x (!x) = !x` using the new
+`Generated.pick_eq`. Both runs are for the bounded Bool interpretation.
+
 ## Check a C1v1 project
 
 ```sh
