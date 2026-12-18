@@ -25,6 +25,7 @@ bash tests/source/Project.sh "$scratch/bin/rzk-check"
 bash tests/source/PathsProject.sh "$scratch/bin/rzk-check"
 bash tests/source/C1Project.sh "$scratch/bin/rzk-check"
 bash tests/source/C1MixedManifest.sh "$scratch/bin/rzk-check"
+bash tests/source/SelectorExport.sh "$scratch/bin/rzk-check"
 lake env lean -DwarningAsError=true --run tests/source/c1/OrderedProject.lean "$scratch/bin/rzk-check"
 cd "$scratch/client"
 cp identity.rzk 'my input.rzk'
