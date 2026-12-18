@@ -1,4 +1,5 @@
 import RzkSource.C1.CLI
+import RzkSource.C1.SelectorExport
 import RzkSource.Project
 import RzkSource.Functions.PathProject
 
@@ -101,9 +102,51 @@ private def checkPath (path : System.FilePath) (mode : Mode) (value height : Nat
     IO.eprintln s!"{path}: I/O error: {e}"
     return 2
 
+-- A sibling temporary file keeps stale or partial data out of the final
+-- path. Only remove a temporary file that this invocation created.
+private def publish (path : System.FilePath) (bytes : ByteArray) : IO Unit := do
+  if let some dir := path.parent then IO.FS.createDirAll dir
+  let tmp : System.FilePath := path.toString ++ ".tmp"
+  let owned ← IO.mkRef false
+  try
+    IO.FS.withFile tmp .writeNew fun h => do
+      owned.set true
+      h.write bytes
+      h.flush
+    IO.FS.rename tmp path
+  catch err =>
+    if ← owned.get then IO.FS.removeFile tmp
+    throw err
+
+private def selectorExport (source out : System.FilePath) (verify : Bool) : IO UInt32 := do
+  try
+    let bytes ← IO.FS.readBinFile source
+    match RzkSource.C1.Selector.Export.render bytes with
+    | .error fault =>
+      IO.eprintln s!"{source}: mRsk selector rejected: {fault}"
+      return 1
+    | .ok code =>
+      if ← out.pathExists then
+        if (← IO.FS.realPath source) == (← IO.FS.realPath out) then
+          IO.eprintln "source and output must be distinct"
+          return 2
+      if verify then
+        if (← IO.FS.readBinFile out) != code.toUTF8 then
+          IO.eprintln s!"{out}: stale or modified mRsk export"
+          return 1
+      else
+        publish out code.toUTF8
+      IO.println s!"{out}: {if verify then "verified" else "exported"} mRsk selector v1"
+      (← IO.getStdout).flush
+      return 0
+  catch err =>
+    IO.eprintln s!"{source} -> {out}: I/O error: {err}"
+    return 2
+
 private def usage : IO UInt32 := do
   IO.eprintln "usage: rzk-check [--level N --height H] [--project | --functions | --paths | --paths-project] FILE"
   IO.eprintln "       rzk-check --c1-project [--report] MANIFEST"
+  IO.eprintln "       rzk-check (export-lean | verify-lean) INPUT.mrsk --out OUTPUT.lean"
   IO.eprintln "N and H are natural numbers (defaults 0 and 2)."
   return 2
 
@@ -123,6 +166,11 @@ private def run (args : List String) (v h : Nat) : IO UInt32 :=
 
 def main (args : List String) : IO UInt32 := do
   match args with
+  | [op, path, "--out", out] =>
+    if (op == "export-lean" || op == "verify-lean") &&
+        path.endsWith ".mrsk" && out.endsWith ".lean" && !path.startsWith "-" && !out.startsWith "-" then
+      selectorExport path out (op == "verify-lean")
+    else usage
   | ["--c1-project", "--report", path] =>
     if path.startsWith "-" then usage else checkC1Project path true
   | ["--c1-project", path] =>

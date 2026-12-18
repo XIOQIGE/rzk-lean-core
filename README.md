@@ -62,6 +62,87 @@ checkout attributes such as `.gitattributes`, or runtime dependencies of the
 installed binary change. For other changes run `lake --wfail build`,
 `lake --wfail build rzk-check` and the scripts and tests for the changed path.
 
+## Export a checked mRsk selector to Lean
+
+Use the installed `rzk-check` built from this checkout with Lean 4.35.0.
+Record `git rev-parse HEAD` for the producer. The generated module needs only
+the checker and interpretation from Core `49491ced1f801ccc46e93f2241acea0d323fe3db`.
+That is the dependency pin, which predates the export command.
+
+```sh
+printf '%s\n' '#define pick (A : U 0) (x : A) (y : A) : A := x' > Pick.mrsk
+"$HOME/.local/bin/rzk-check" export-lean Pick.mrsk --out Generated/Pick.lean
+"$HOME/.local/bin/rzk-check" verify-lean Pick.mrsk --out Generated/Pick.lean
+lake env lean -DwarningAsError=true Generated/Pick.lean
+```
+
+Export v1 supports at most 256 UTF-8 bytes including whitespace. The
+native source checker remains independent of that limit. Kernel reduction of
+the source witness needs more than the default recursion budget even on
+some short files with long runs of spaces. The generated module sets
+`maxRecDepth 4096` and `maxHeartbeats 1000000` for this bounded profile.
+
+The [selector v1 grammar](RzkSource/C1/SelectorSource.lean) accepts one
+complete declaration at U 0, under an empty directed root. Rename the code
+and argument binders consistently. Select either argument by its written
+name. No imports, assumptions, other levels or comments are admitted.
+The proof covers the two closed C1 terms with the supplied decoding of the
+single Lean code to Bool. It does not interpret arbitrary mRsk programs.
+
+The module is its own manifest. It records the profile, toolchain, dependency,
+levels and complete UTF-8 revision in Lean, including whitespace. The
+`Generated.pick.accepted` proof checks the concrete revision, token spans,
+selected binder and replayed typing by kernel reduction. The native equation
+`Generated.pick_eq` uses that proof's `checked.denote_eq`. Changing the final
+x to y changes the equation to `Generated.pick x y = y`.
+
+Always run `verify-lean` against the current input before building the client.
+It recomputes the export and compares every output byte. A successful Lean
+build alone can still describe an earlier file. Conversely, freshness alone
+does not check the Lean proof. Use the separate Lean command above to check the proof. Keep files
+stable during verification and the subsequent build.
+
+Both commands take a `.mrsk` input and a distinct `.lean` output. Export
+creates parent directories and replaces the target via an exclusive sibling
+`.tmp` file. Use a dedicated output path in a trusted directory. A failed
+check leaves any previous file in place. Treat only exit 0 as success.
+Exit 1 signals rejected input or stale output. Exit 2 signals usage or I/O
+failure. The CLI never executes the input or the generated module.
+
+For name f, the public pair is `Generated.«f»` and `Generated.«f_eq»`.
+Keywords are quoted. Names starting with an underscore or ending in
+`_eq` use the stem `m!f!` to avoid internal names and collisions with
+theorem names. The original spelling remains in the `declared` theorem.
+Export distinct source names into a project.
+
+For a separate Lake package use the same `lean-toolchain`, put the file
+at `Generated/Pick.lean`, and add this dependency to the client's lakefile.toml.
+
+```toml
+[[require]]
+name = "rzk-lean-core"
+git = "https://github.com/higher-category-formalization/rzk-lean-core.git"
+rev = "49491ced1f801ccc46e93f2241acea0d323fe3db"
+
+[[lean_lib]]
+name = "Generated"
+```
+
+Run `lake update` and `lake build Generated.Pick` from the client root.
+A client file checked with `lake env lean Client.lean` can then use the result.
+
+```lean
+import Generated.Pick
+
+example (x : Bool) : Generated.pick x (!x) = x :=
+  Generated.pick_eq x (!x)
+
+#print axioms Generated.pick_eq
+```
+
+The installed CLI regression is `bash tests/source/SelectorExport.sh "$PWD/.lake/build/bin/rzk-check"`
+at the Core root. It is also part of `tests/source/Install.sh`.
+
 ## Check a C1v1 project
 
 ```sh
