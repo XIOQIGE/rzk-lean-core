@@ -1,51 +1,11 @@
-import RzkSource.C1.Selector
+import RzkSource.C1.SelectorSource
 
 namespace RzkSource.C1.Selector.Tests
 
 open RzkCore.C1 RzkCore.C1.Judgment RzkCore.C1.Verify
 
-private def leaf (rule : Rule [] goal) : Forest [goal] := .cons rule .nil .nil
-
-private def prepend : Forest [goal] → Forest rest → Forest (goal :: rest)
-  | .cons rule children .nil, rest => .cons rule children rest
-
-local infixr:65 " ::ᶠ " => prepend
-
-private abbrev Γ₁ := empty.snoc (.universe 0)
-private abbrev Γ₂ := Γ₁.snoc (decoded 0)
-private abbrev Γ₃ := Γ₂.snoc (decoded 1)
-
-private def valid₁ : Forest [.valid Γ₁] :=
-  .cons .snoc (leaf .empty ::ᶠ leaf .universeForm) .nil
-
-private def el₁ : Forest [.form Γ₁ (decoded 0)] :=
-  .cons .elForm (.cons (.lookup 0) valid₁ .nil) .nil
-
-private def valid₂ : Forest [.valid Γ₂] :=
-  .cons .snoc (valid₁ ::ᶠ el₁) .nil
-
-private def el₂ : Forest [.form Γ₂ (decoded 1)] :=
-  .cons .elForm (.cons (.lookup 0) valid₂ .nil) .nil
-
-private def valid₃ : Forest [.valid Γ₃] :=
-  .cons .snoc (valid₂ ::ᶠ el₂) .nil
-
-private def el₃ : Forest [.form Γ₃ (decoded 2)] :=
-  .cons .elForm (.cons (.lookup 0) valid₃ .nil) .nil
-
-private def replay {body : Term 0 3}
-    (typed : Forest [.typing Γ₃ body (decoded 2)]) :
-    Forest [.valid empty, .typing empty (close body) selectorType] :=
-  let py : Forest [.form Γ₂ (.pi yBinder)] := .cons .pi (el₂ ::ᶠ el₃) .nil
-  let px : Forest [.form Γ₁ (.pi xBinder)] := .cons .pi (el₁ ::ᶠ py) .nil
-  let pa : Forest [.form empty selectorType] := .cons .pi (leaf .universeForm ::ᶠ px) .nil
-  let ly : Forest [.typing Γ₂ (.lam yBinder body) (.pi yBinder)] :=
-    .cons .lam (py ::ᶠ typed) .nil
-  leaf .empty ::ᶠ .cons .lam (pa ::ᶠ .cons .lam (px ::ᶠ ly) .nil) .nil
-
--- The earlier x is looked up under y. Both lookups have the same weakened type.
-private def leftForest := replay (body := .var (1 : Fin 3)) (.cons (.lookup 1) valid₃ .nil)
-private def rightForest := replay (body := .var (2 : Fin 3)) (.cons (.lookup 2) valid₃ .nil)
+private def leftForest := Source.forest .left
+private def rightForest := Source.forest .right
 
 #guard (verifyTyping leftForest).isSome
 #guard (verifyTyping rightForest).isSome
