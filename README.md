@@ -62,6 +62,49 @@ checkout attributes such as `.gitattributes`, or runtime dependencies of the
 installed binary change. For other changes run `lake --wfail build`,
 `lake --wfail build rzk-check` and the scripts and tests for the changed path.
 
+## Format mRsk notation
+
+Use a separate output path. The command writes UTF-8 to stdout and leaves
+its input untouched. Diagnostics use zero-based byte offsets in that input.
+
+```sh
+lake --wfail build rzk-check
+.lake/build/bin/rzk-check format --unicode tests/source/format/mixed.mrsk.md > unicode.mrsk.md
+.lake/build/bin/rzk-check format --ascii unicode.mrsk.md > ascii.mrsk.md
+lake env lean -DwarningAsError=true tests/source/c1/Format.lean
+bash tests/source/Format.sh "$PWD/.lake/build/bin/rzk-check"
+```
+
+The [formatter](RzkSource/C1/Format.lean) reads a single expression or a
+sequence of `#define`, `#theorem`, `#assume` and `#variable` declarations.
+In `.mrsk.md` files it uses the [G0.1 extractor](RzkSource/Literate.lean)
+with active `rzk` fences. Use `.mrsk` for plain text. See the byte-for-byte
+[input](tests/source/format/mixed.mrsk.md), [Unicode](tests/source/format/unicode.mrsk.md)
+and [ASCII](tests/source/format/ascii.mrsk.md) examples.
+
+* Choose either spelling at each occurrence. The reader recognizes typed
+  term and shape binders, Π, Σ, λ, arrows, shape comparison, meet and join,
+  evaluation, substitution, ordered boundaries and plain, fixed or moving
+  extension delimiters. `II` is the interval in a shape annotation. A term
+  named `II` keeps its spelling. Modal notation is outside this reader.
+* Names use the selector word characters, with ordinary Greek letters
+  from the reader's explicit alphabet and internal hyphens before letters
+  also supported for formatting. The formatter preserves names, escaped
+  double-quoted literals, `--` comments, nested `{- ... -}` comments, prose
+  and inactive fences in both styles. Expression nesting is bounded at 128.
+* It normalizes internal spacing in bare selector v1 declarations and
+  retains their outer whitespace. Other forms retain all gaps. The reader
+  compares the complete sequence of grammatical tokens after printing.
+  It leaves binding, operator interpretation, levels and typing to the
+  selected language profile.
+
+Formatting is a syntax operation. Its output carries no certificate. For
+the selector profile the formatter additionally runs the byte checker on
+the new layout. Use the export commands below on the **actual edited file**
+to obtain and verify fresh evidence. Even a whitespace edit can invalidate
+an earlier export. Formatting a wider notation sample does not extend the
+compiler's accepted grammar.
+
 ## Export a checked mRsk selector to Lean
 
 Use the installed `rzk-check` built from this checkout with Lean 4.35.0.

@@ -1,4 +1,5 @@
 import RzkSource.C1.CLI
+import RzkSource.C1.Format
 import RzkSource.C1.SelectorExport
 import RzkSource.Project
 import RzkSource.Functions.PathProject
@@ -143,10 +144,26 @@ private def selectorExport (source out : System.FilePath) (verify : Bool) : IO U
     IO.eprintln s!"{source} -> {out}: I/O error: {err}"
     return 2
 
+private def formatSource (path : System.FilePath) (style : RzkSource.C1.Format.Style) :
+    IO UInt32 := do
+  let some bytes ← readModule path | return 2
+  match RzkSource.C1.Format.format style bytes (path.toString.endsWith ".mrsk.md") with
+  | .error e => badInput path e
+  | .ok formatted =>
+    try
+      let stdout ← IO.getStdout
+      stdout.write formatted
+      stdout.flush
+      return 0
+    catch e =>
+      IO.eprintln s!"{path}: I/O error: {e}"
+      return 2
+
 private def usage : IO UInt32 := do
   IO.eprintln "usage: rzk-check [--level N --height H] [--project | --functions | --paths | --paths-project] FILE"
   IO.eprintln "       rzk-check --c1-project [--report] MANIFEST"
   IO.eprintln "       rzk-check (export-lean | verify-lean) INPUT.mrsk --out OUTPUT.lean"
+  IO.eprintln "       rzk-check format (--unicode | --ascii) INPUT.mrsk[.md]"
   IO.eprintln "N and H are natural numbers (defaults 0 and 2)."
   return 2
 
@@ -166,6 +183,12 @@ private def run (args : List String) (v h : Nat) : IO UInt32 :=
 
 def main (args : List String) : IO UInt32 := do
   match args with
+  | ["format", style, path] =>
+    if path.startsWith "-" || !(path.endsWith ".mrsk" || path.endsWith ".mrsk.md") then usage
+    else match style with
+      | "--ascii" => formatSource path .ascii
+      | "--unicode" => formatSource path .unicode
+      | _ => usage
   | [op, path, "--out", out] =>
     if (op == "export-lean" || op == "verify-lean") &&
         path.endsWith ".mrsk" && out.endsWith ".lean" && !path.startsWith "-" && !out.startsWith "-" then
