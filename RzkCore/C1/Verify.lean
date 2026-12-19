@@ -29,6 +29,9 @@ ambient prefix. The decode-quote rule retains both endpoint formations and
 `verifyTypeEq` checks the ambient prefix. The evaluation typing node retains
 formation of the written label, section typing, the domain test and formation
 of the instantiated fiber.
+Directed β checks the written abstraction and body, ambient validity and
+an entailment at the actual tuple. Structural weakening can insert new
+coordinates before a bound shape block without capturing that block.
 Abstraction retains the ordered patch agreements and a separate mark
 introduction. A moving observer needs safety throughout the domain. A fixed
 observer can also use equality there to a weakened ambient term. A forced
@@ -301,6 +304,32 @@ inductive Rule : List Goal → Goal → Type
       Rule [.form Γ (.pi (.mk A B)), .typing (Γ.snoc A) body B, .valid Γ, .typing Γ a A]
         (.termEq Γ (.app (.mk A B) (.lam (.mk A B) body) a)
           (body.subst (Substitution.single a)) (B.subst (Substitution.single a)))
+  /-- Structural weakening on a typing. The new guard is conjoined with
+  the reindexed standing guard by Block.domain. -/
+  | weakenShapes {Γ : Block k n} {A : TypeAt k n level} {t : Term k n}
+      (extra : Nat) (χ : Tope (k + extra)) :
+      Rule [.typing Γ t A]
+        (.typing (Γ.domain extra χ) (t.subst (Substitution.weakenShapes (root k n) extra))
+          (A.subst (Substitution.weakenShapes (root k n) extra)))
+  /-- As above, in the body scope of a directed abstraction. -/
+  | weakenBeforeShapes {Γ : Block k n} {ψ : Tope (k + arity)}
+      {B : TypeAt (k + arity) n level} {t : Term (k + arity) n}
+      (extra : Nat) (χ : Tope (k + extra)) :
+      Rule [.typing (Γ.domain arity ψ) t B]
+        (let s := (Substitution.weakenShapes (root k n) extra).extendShapes arity
+         .typing ((Γ.domain extra χ).domain arity (ψ.subst s.shapeTuple))
+           (t.subst s) (B.subst s))
+  /-- Match the complete label twice. Check the domain at the actual
+  tuple, then compute both the body and its type at that same tuple. -/
+  | shapeBeta {Γ : Block k n} {ψ : Tope (k + arity)} {B : TypeAt (k + arity) n level}
+      {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n}
+      {body : Term (k + arity) n} (tuple : ShapeTuple k arity) :
+      Rule [.typing Γ (.abs (.mk arity ψ B patches tag) body)
+              (.extension (.mk arity ψ B patches tag)),
+            .typing (Γ.domain arity ψ) body B, .valid Γ, .entails Γ.guard (ψ.subst tuple.insert)]
+        (.termEq Γ
+          (.eval (.mk arity ψ B patches tag) (.abs (.mk arity ψ B patches tag) body) tuple)
+          (instanceTerm body tuple) (instanceType B tuple))
   | jBeta {Γ : Block k n} {A : TypeAt k n carrierLevel} {N : TypeAt k (n + 2) motiveLevel}
       {a d : Term k n} :
       Rule [.valid Γ, .typing Γ a A, .form ((Γ.snoc A).snoc (pathBinder A a)) N,
@@ -544,6 +573,11 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | piBeta =>
     obtain ⟨hPi, hBody, hΓ, ha, _⟩ := children
     exact TermEq.computeLam (HasType.lam hPi hBody) hBody hΓ ha
+  | weakenShapes extra χ => exact HasType.weakenShapes children.1 χ
+  | weakenBeforeShapes extra χ => exact HasType.weakenBeforeShapes children.1 χ
+  | shapeBeta tuple =>
+    obtain ⟨hAbs, hBody, hΓ, hψ, _⟩ := children
+    exact TermEq.computeAbs hAbs hBody hΓ hψ
   | jBeta =>
     obtain ⟨hΓ, ha, hN, hd, _⟩ := children
     exact TermEq.computeJ hΓ ha hN hd
