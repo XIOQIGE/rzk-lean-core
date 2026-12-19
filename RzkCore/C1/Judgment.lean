@@ -11,21 +11,21 @@ within a single block. Its extension types can use ordinary dependent
 variables in the body, ordered patches and observer.
 
 The fragment includes unit, the directed signature, universe formation,
-level-zero quotation and decoding with their computation, dependent products
+quotation and decoding at each natural level, dependent products
 with annotated abstraction, application and beta, dependent sums with pairing,
 projections and typed beta, homogeneous identity with reflexivity, based
 elimination and reflexive computation, and directed extensions. Congruence is
 provided for the line term, family type and a single insertion into a fixed
-family.
-Hub #1666 supplies this first closed set of rules for explicit replay in
+family. Decoding congruence keeps the code equality at the same universe.
+Hub #1666 supplies the initial set of rules for explicit replay in
 #1667. A `Checked` judgment pairs an open derivation with validity of its
 ambient block. Executable verification and model interpretation are separate
 obligations under #705 and #710.
 
 The wider rule set tracked under #1590 still needs congruence for products, sums,
 identity, extensions and their terms (including entailed equal tuples), modal
-formation and box/open, higher-level quotation and decoding, lifts with
-up/down, and the equations for the missing constructors.
+formation and box/open, lifts with up/down, and the equations for the
+missing constructors.
 Flat and locked contexts and block maps, general functionality of equal
 substitutions, context conversion and specified coercions (structural §§6–7)
 are further work.
@@ -140,7 +140,7 @@ inductive Form : {k n level : Nat} → Block k n → TypeAt k n level → Prop
   | unit : Form Γ .unit
   | marked : Form Γ .marked
   | universe : Form Γ (.universe u)
-  | el : HasType Γ code (.universe 0) → Form Γ (.el 0 code)
+  | el : HasType Γ code (.universe level) → Form Γ (.el level code)
   | family : HasType Γ t .marked → Form Γ (.family t)
   | pi {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel} :
       Form Γ A → Form (Γ.snoc A) B → Form Γ (.pi (.mk A B))
@@ -165,8 +165,8 @@ inductive HasType : {k n level : Nat} → Block k n → Term k n → TypeAt k n 
       Form Γ (Γ.lookup i).type → HasType Γ (.var i) (Γ.lookup i).type
   | star : Form Γ .unit → HasType Γ .star .unit
   | line : Form Γ .marked → HasType Γ (.line r) .marked
-  | quote {A : TypeAt k n 0} : Form Γ A → Form Γ (.universe 0) →
-      HasType Γ (.quote A) (.universe 0)
+  | quote {A : TypeAt k n level} : Form Γ A → Form Γ (.universe level) →
+      HasType Γ (.quote A) (.universe level)
   | lam {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
       {body : Term k (n + 1)} :
       Form Γ (.pi (.mk A B)) → HasType (Γ.snoc A) body B →
@@ -231,10 +231,10 @@ inductive TypeEq : {k n level : Nat} → Block k n → TypeAt k n level → Type
       Form Γ A → Form (Γ.snoc A) B → TermEq Γ a b A →
       Form Γ (B.subst (Substitution.single a)) → Form Γ (B.subst (Substitution.single b)) →
       TypeEq Γ (B.subst (Substitution.single a)) (B.subst (Substitution.single b))
-  | elQuote {A : TypeAt k n 0} : Form Γ (.el 0 (.quote A)) → Form Γ A →
-      TypeEq Γ (.el 0 (.quote A)) A
-  | el {c d : Term k n} : Form Γ (.el 0 c) → Form Γ (.el 0 d) →
-      TermEq Γ c d (.universe 0) → TypeEq Γ (.el 0 c) (.el 0 d)
+  | elQuote {A : TypeAt k n level} : Form Γ (.el level (.quote A)) → Form Γ A →
+      TypeEq Γ (.el level (.quote A)) A
+  | el {c d : Term k n} : Form Γ (.el level c) → Form Γ (.el level d) →
+      TermEq Γ c d (.universe level) → TypeEq Γ (.el level c) (.el level d)
   | falseGuard : Form Γ A → Form Γ B → Γ.guard.Entails .bot → TypeEq Γ A B
 
 /-- Both terms are typed at the displayed common type, including on empty faces. -/
@@ -392,7 +392,7 @@ private theorem Form.constructorPremises {Γ : Block k n} {P : TypeAt k n level}
     | .pi (.mk A B) => Form Γ A ∧ Form (Γ.snoc A) B
     | .sigma (.mk A B) => Form Γ A ∧ Form (Γ.snoc A) B
     | .identity A a b => Form Γ A ∧ HasType Γ a A ∧ HasType Γ b A
-    | .el 0 code => HasType Γ code (.universe 0)
+    | .el u code => HasType Γ code (.universe u)
     | .extension (.mk arity ψ B patches _) =>
       ∀ {i j face other value right}, i < j →
         PatchAt patches i face value → PatchAt patches j other right →
@@ -424,8 +424,8 @@ theorem Form.identityPremises {Γ : Block k n} {A : TypeAt k n level} {a b : Ter
     Form Γ A ∧ HasType Γ a A ∧ HasType Γ b A :=
   h.constructorPremises
 
-theorem Form.elTyping {Γ : Block k n} {code : Term k n} (h : Form Γ (.el 0 code)) :
-    HasType Γ code (.universe 0) :=
+theorem Form.elTyping {Γ : Block k n} {code : Term k n} (h : Form Γ (.el level code)) :
+    HasType Γ code (.universe level) :=
   h.constructorPremises
 
 theorem Form.extensionOverlaps {Γ : Block k n} {ψ : Tope (k + arity)}

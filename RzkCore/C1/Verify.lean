@@ -12,7 +12,7 @@ Those fields are intrinsic indices of the input grammar. At runtime replay check
 the guard, selected index and literal result comparisons at their occurrences.
 
 This fragment covers formation of marked extensions with arbitrary ordered
-patch lists, the displayed atomic rules, level-zero quotation and decoding,
+patch lists, the displayed atomic rules, level-indexed quotation and decoding,
 family conversion, evaluation typing on admitted tuples, and forced evaluation
 at level zero with a variable, line or star result at an atomic type. The lookup and
 forcing nodes expand to `Valid.variable` and `TermEq.forcePatch`. The latter
@@ -22,7 +22,7 @@ Validity under domain extension and restriction also uses the corresponding
 derived rules. The occurrence forest retains the written premises of these
 macros. The theorem `verify_iff_decorated` characterizes success by a decoration
 of the exact supplied tree, retaining occurrences for later traversal.
-Decoding retains the exact code typing at `U₀` and `verifyDecoding` checks the
+Decoding retains the exact code typing at `Uℓ` and `verifyDecoding` checks the
 ambient prefix. The decode-quote rule retains both endpoint formations and
 `verifyTypeEq` checks the ambient prefix. The evaluation typing node retains
 formation of the written label, section typing, the domain test and formation
@@ -195,7 +195,7 @@ inductive Rule : List Goal → Goal → Type
   | marked {Γ : Block k n} : Rule [] (.form Γ .marked)
   | universeForm {Γ : Block k n} : Rule [] (.form Γ (.universe uLevel))
   | elForm {Γ : Block k n} {code : Term k n} :
-      Rule [.typing Γ code (.universe 0)] (.form Γ (.el 0 code))
+      Rule [.typing Γ code (.universe level)] (.form Γ (.el level code))
   | family {Γ : Block k n} {t : Term k n} : Rule [.typing Γ t .marked] (.form Γ (.family t))
   | identity {Γ : Block k n} {A : TypeAt k n level} {a b : Term k n} :
       Rule [.form Γ A, .typing Γ a A, .typing Γ b A] (.form Γ (.identity A a b))
@@ -234,8 +234,8 @@ inductive Rule : List Goal → Goal → Type
   | lookup {Γ : Block k n} (i : Fin n) : Rule [.valid Γ] (.typing Γ (.var i) (Γ.lookup i).type)
   | star {Γ : Block k n} : Rule [.form Γ .unit] (.typing Γ .star .unit)
   | line {Γ : Block k n} : Rule [.form Γ .marked] (.typing Γ (.line r) .marked)
-  | quote {Γ : Block k n} {A : TypeAt k n 0} :
-      Rule [.form Γ A, .form Γ (.universe 0)] (.typing Γ (.quote A) (.universe 0))
+  | quote {Γ : Block k n} {A : TypeAt k n level} :
+      Rule [.form Γ A, .form Γ (.universe level)] (.typing Γ (.quote A) (.universe level))
   | identityRefl {Γ : Block k n} {A : TypeAt k n level} {a : Term k n} :
       Rule [.typing Γ a A] (.typing Γ (.refl A a) (.identity A a a))
   | j {Γ : Block k n} {A : TypeAt k n carrierLevel} {N : TypeAt k (n + 2) motiveLevel}
@@ -255,10 +255,10 @@ inductive Rule : List Goal → Goal → Type
   | reflType {Γ : Block k n} {A : TypeAt k n level} : Rule [.form Γ A] (.typeEq Γ A A)
   | symmType {Γ : Block k n} {A B : TypeAt k n level} :
       Rule [.typeEq Γ A B] (.typeEq Γ B A)
-  | elQuote {Γ : Block k n} {A : TypeAt k n 0} :
-      Rule [.form Γ (.el 0 (.quote A)), .form Γ A] (.typeEq Γ (.el 0 (.quote A)) A)
+  | elQuote {Γ : Block k n} {A : TypeAt k n level} :
+      Rule [.form Γ (.el level (.quote A)), .form Γ A] (.typeEq Γ (.el level (.quote A)) A)
   | elEq {Γ : Block k n} {c d : Term k n} :
-      Rule [.termEq Γ c d (.universe 0)] (.typeEq Γ (.el 0 c) (.el 0 d))
+      Rule [.termEq Γ c d (.universe level)] (.typeEq Γ (.el level c) (.el level d))
   | transType {Γ : Block k n} {A B C : TypeAt k n level} :
       Rule [.form Γ A, .form Γ C, .typeEq Γ A B, .typeEq Γ B C] (.typeEq Γ A C)
   | familyEq {Γ : Block k n} {t : Term k n} {u : Term k n} : Rule [.form Γ (.family t), .form Γ (.family u), .termEq Γ t u .marked]
@@ -471,7 +471,7 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact TypeEq.symm h.formations.2 h.formations.1 h
   | elQuote => exact TypeEq.elQuote children.1 children.2.1
   | elEq =>
-    have h : TermEq _ _ _ (.universe 0) := children.1
+    have h : TermEq _ _ _ (.universe _) := children.1
     exact TypeEq.el (.el h.typings.1) (.el h.typings.2) h
   | transType =>
     obtain ⟨hA, hC, hAB, hBC, _⟩ := children
@@ -653,15 +653,15 @@ theorem verifyTyping_sound {Γ : Block k n} {t : Term k n} {A : TypeAt k n level
     (accepted : (verifyTyping proof).isSome = true) : CheckedTyping Γ t A :=
   ((verifyTyping proof).get (by simpa using accepted)).down
 
-/-- Replay the ambient validity and exact formation of a level-zero decoding. -/
+/-- Replay ambient validity and formation of the exact decoding at its written level. -/
 def verifyDecoding {Γ : Block k n} {code : Term k n}
-    (proof : Forest [.valid Γ, .form Γ (.el 0 code)]) :
-    Option (PLift (CheckedForm Γ (.el 0 code))) :=
+    (proof : Forest [.valid Γ, .form Γ (.el level code)]) :
+    Option (PLift (CheckedForm Γ (.el level code))) :=
   proof.replay.map (fun evidence => ⟨⟨evidence.down.1, evidence.down.2.1⟩⟩)
 
 theorem verifyDecoding_sound {Γ : Block k n} {code : Term k n}
-    {proof : Forest [.valid Γ, .form Γ (.el 0 code)]}
-    (accepted : (verifyDecoding proof).isSome = true) : CheckedForm Γ (.el 0 code) :=
+    {proof : Forest [.valid Γ, .form Γ (.el level code)]}
+    (accepted : (verifyDecoding proof).isSome = true) : CheckedForm Γ (.el level code) :=
   ((verifyDecoding proof).get (by simpa using accepted)).down
 
 /-- Replay the ambient validity and both exact endpoints of a type equality. -/
@@ -728,7 +728,7 @@ theorem verifyTyping_complete {Γ : Block k n} {t : Term k n} {A : TypeAt k n le
   simpa [verifyTyping] using proof.replays
 
 theorem verifyDecoding_complete {Γ : Block k n} {code : Term k n}
-    (proof : Decorated [.valid Γ, .form Γ (.el 0 code)]) :
+    (proof : Decorated [.valid Γ, .form Γ (.el level code)]) :
     (verifyDecoding proof.erase).isSome = true := by
   simpa [verifyDecoding] using proof.replays
 
@@ -799,9 +799,9 @@ theorem verifyTyping_iff_decorated {Γ : Block k n} {t : Term k n} {A : TypeAt k
 /-- Decoding succeeds exactly when the supplied occurrence forest, including
 the ambient validity proof, has a decoration. -/
 theorem verifyDecoding_iff_decorated {Γ : Block k n} {code : Term k n}
-    (proof : Forest [.valid Γ, .form Γ (.el 0 code)]) :
+    (proof : Forest [.valid Γ, .form Γ (.el level code)]) :
     (verifyDecoding proof).isSome = true ↔
-      ∃ d : Decorated [.valid Γ, .form Γ (.el 0 code)], d.erase = proof := by
+      ∃ d : Decorated [.valid Γ, .form Γ (.el level code)], d.erase = proof := by
   constructor
   · intro h
     exact proof.decorates (by simpa [verifyDecoding] using h)
