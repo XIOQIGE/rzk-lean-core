@@ -305,6 +305,33 @@ with a different evaluation tuple fails Lean's type check.
 template at the supplied levels. Inverse laws, the contraction argument,
 and correspondence with mRsk source bytes remain open.
 
+## Check evaluation at the identity
+
+[YonedaEvaluation](RzkSource/C1/YonedaEvaluation.lean) checks this map in
+the open directed context A : U u, a : El A, C : El A → U v.
+
+```text
+λ φ. φ a (λ [i]. a)
+  : (Π z : El A, hom A a z → El (C z)) → El (C a)
+```
+
+```sh
+lake --wfail build RzkSource.C1.YonedaEvaluation
+lake env lean -DwarningAsError=true tests/source/c1/YonedaEvaluation.lean
+```
+
+The first application substitutes a for z in the hom and the value family.
+The hom expands to the decoding of a quoted plain extension. The second
+application uses the constant section after explicit El/quote conversion.
+The [tests](tests/source/c1/YonedaEvaluation.lean) distinguish a and z
+before substitution, then check the specialized type. A false-guard proof
+on the terminal face fails replay even though reflexivity works there.
+
+`YonedaEvaluation.checked u v` proves the annotated map at the supplied
+levels. No covariance or Segal witness is needed for evaluation. Reading
+the declarations from mRsk source and proving that evaluation is an
+equivalence remain open.
+
 ## Check explicit mark instructions
 
 [MarkInstruction.check](RzkSource/C1/MarkInstruction.lean) takes scoped syntax
