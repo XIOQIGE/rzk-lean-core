@@ -270,7 +270,7 @@ inductive Linked (n : Nat) (ρ : Nat → Nat) : List Decl → Frame → Chain �
       Linked n ρ env f ⟨[], f⟩
   | use {env f c d older chain} : Admissible n ρ f → f.body.edge = some c →
       env.drop c.earlier = d :: older → d.key = c.key →
-      Linked n ρ older ⟨d, c.args⟩ chain →
+      d.key.profile = f.source.key.profile → Linked n ρ older ⟨d, c.args⟩ chain →
       Linked n ρ env f ⟨f :: chain.callers, chain.leaf⟩
 
 theorem Linked.head {n ρ env f chain} (h : Linked n ρ env f chain) : Admissible n ρ f := by
@@ -280,10 +280,11 @@ theorem Linked.all {n ρ env f chain} (h : Linked n ρ env f chain) :
     ∀ g ∈ chain.callers ++ [chain.leaf], Admissible n ρ g := by
   induction h with
   | terminal ha _ => simpa using ha
-  | use ha _ _ _ _ ih => simpa using And.intro ha ih
+  | use ha _ _ _ _ _ ih => simpa using And.intro ha ih
 
 /-- Look up only earlier exports. The index fixes the occurrence and the
-full key guards against reordering or changing the selected revision. -/
+full key guards against reordering or changing the selected revision.
+Every edge also requires a common declaration profile (Decl 0.1). -/
 def resolve (n : Nat) (ρ : Nat → Nat) (env : List Decl) (f : Frame) :
     Except Failure { chain : Chain // Linked n ρ env f chain } :=
   if f.args.length ≠ f.source.names.length then .error .arity
@@ -296,11 +297,11 @@ def resolve (n : Nat) (ρ : Nat → Nat) (env : List Decl) (f : Frame) :
         match hd : env.drop c.earlier with
         | [] => .error .stale
         | d :: older =>
-          if hk : d.key = c.key then
+          if hk : d.key = c.key ∧ d.key.profile = f.source.key.profile then
             match resolve n ρ older ⟨d, c.args⟩ with
             | .error err => .error err
             | .ok child =>
-              .ok ⟨⟨f :: child.val.callers, child.val.leaf⟩, .use a he hd hk child.property⟩
+              .ok ⟨⟨f :: child.val.callers, child.val.leaf⟩, .use a he hd hk.1 hk.2 child.property⟩
           else .error .stale
     else .error .bound
   else .error .scope

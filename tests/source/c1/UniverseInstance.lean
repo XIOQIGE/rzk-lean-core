@@ -171,6 +171,16 @@ private theorem importedId : Typed (.identity 1) :=
   check_typing (earlier := env) (d := client) (values := [2, 1]) (height := 3) (grants := [])
     (by decide +kernel)
 
+-- Exact agreement on the selected key alone cannot license a cross-profile import.
+private def alternate (d : Decl) : Decl := {d with key := {d.key with profile := "Other"}}
+private def foreignId := alternate ident
+private def refId := called "refId" foreignId [u]
+#guard fails .stale (check [foreignId] refId [0] 2 [])
+#guard yields (.identity 0) (check [foreignId] (alternate refId) [0] 2 [])
+-- The first edge agrees. Only the second edge switches profiles.
+#guard fails .stale (check [refId, foreignId] (called "top" refId [u]) [0] 2 [])
+example : (check [foreignId] refId [0] 2 []).toOption = none := by decide +kernel
+
 -- Older declarations need not be adjacent. A wrong occurrence is stale.
 #guard yields (.identity 0) (check [pack, ident] (called "z" ident [u] ["u"] 1) [0] 2 [])
 #guard fails .stale (check [pack, ident] (called "z" ident [u]) [0] 2 [])

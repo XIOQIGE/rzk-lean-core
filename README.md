@@ -247,6 +247,7 @@ def ident : Decl :=
 The fragment covers id, dependent pack, explicit up and down, a quoted
 universe, Unit with conversion evidence, and authorized Unit or code
 variables. Each import applies a whole earlier export to a level vector.
+The selected key must match exactly and each edge must preserve the profile.
 The trace keeps its source, arguments, original maxima and proof fields.
 Use `recheck` with the current inputs to reject a stale cached result.
 
