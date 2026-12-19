@@ -67,6 +67,7 @@ private def given (e : Context) (s : Source) :
   | some d => do
     let k ← ensure s .dependency .sectionName
       (d.key.profile = e.current.profile ∧ d.key.name = e.params.code ∧ d.key.options = ["assume"])
+    let consistent ← ensure s .dependency .sectionName (Agrees e d)
     match ok : Instance.check [] d [e.params.level] e.height e.grants with
     | .error err => throw (diagnostic s .sectionName err)
     | .ok out =>
@@ -74,7 +75,8 @@ private def given (e : Context) (s : Source) :
       return ⟨some out, by
         unfold Supplied
         rw [h]
-        exact ⟨k.down.1, k.down.2.1, k.down.2.2, Instance.check_sound ok, exactCode.down⟩⟩
+        exact ⟨k.down.1, k.down.2.1, k.down.2.2, Instance.check_sound ok,
+          exactCode.down, consistent.down⟩⟩
 
 private def resolveCall (e : Context) (s : Source) :
     Except Failure {link : Option Link // Imported e s link} :=
@@ -95,8 +97,8 @@ private def resolveCall (e : Context) (s : Source) :
       | .ok result =>
         let actual ← ensure s .dependency .operator (result.recipe = .identity c.level)
         let visible ← ensure s .dependency .operator
-          (∀ f ∈ result.chain.callers ++ [result.chain.leaf],
-            transparent f.source.key = true ∧ sameFile f.source.key e.current = false)
+          ((fileOf e.current :: fileRoute result).Nodup ∧
+            ∀ f ∈ result.chain.callers ++ [result.chain.leaf], transparent f.source.key = true)
         have accepted := Instance.check_sound ok
         return ⟨some ⟨idx, result⟩, by
           unfold Imported
@@ -304,6 +306,55 @@ theorem Elaborates.local_fresh (h : Elaborates i out) {d : Entry}
   apply h.fresh mem
   simpa [Entry.valid, here] using (Bool.and_eq_true_iff.mp slot).2
 
+/-- Every earlier entry at the supplied code's address agrees with the
+actual declaration used as a hypothesis, even if the entry is hidden. -/
+theorem Elaborates.origin_agrees (h : Elaborates i out) {a : Instance.Decl} {d : Entry}
+    (supplied : i.context.params.origin = some a) (mem : d ∈ i.context.earlier)
+    (eq : address a.key = address d.source.key ∨ address a.key = d.published) :
+    a = d.source := by
+  have checked := h.supplied
+  cases present : out.origin with
+  | none => simp [Supplied, supplied, present] at checked
+  | some r =>
+    simp only [Supplied, supplied, present] at checked
+    obtain ⟨_, _, _, _, _, compatible⟩ := checked
+    exact compatible.2.2 d mem eq
+
+/-- An entry may be hidden at this use site, but its public address
+in its defining file must still be unique among earlier exports. -/
+theorem Elaborates.unique_exports (h : Elaborates i out) :
+    (i.context.earlier.map Entry.published).Nodup := by
+  obtain ⟨_, _, _, _, _, addresses, _⟩ := h.names
+  exact (List.nodup_cons.mp addresses.2).2
+
+/-- The hypothesis kept by the ledger is exactly the earlier declaration
+at its source or public address. No assumption of compatibility is needed. -/
+theorem Elaborates.grant_agrees (h : Elaborates i out) {r : Instance.Result}
+    {g : Instance.Requirement} {d : Entry} (origin : out.origin = some r)
+    (needed : g ∈ r.requirements) (mem : d ∈ i.context.earlier)
+    (eq : address g.declaration.key = address d.source.key ∨
+      address g.declaration.key = d.published) :
+    g.declaration = d.source ∧ .hypothesis g ∈ out.dependencies ∧ g ∈ i.context.grants := by
+  refine ⟨?_, h.grants origin needed⟩
+  have supplied := h.supplied
+  cases src : i.context.params.origin with
+  | none => simp [Supplied, origin, src] at supplied
+  | some a =>
+    simp only [Supplied, origin, src] at supplied
+    obtain ⟨_, _, _, acc, recipe, _⟩ := supplied
+    have leaf : r.chain.leaf = Instance.root a := by
+      have path := acc.path
+      generalize r.chain = c at path ⊢
+      cases path with
+      | terminal => rfl
+      | use _ _ tail _ _ _ => simp at tail
+    have actual : g.declaration = a := by
+      simp [Instance.Result.requirements, recipe, leaf] at needed
+      rw [needed]
+      rfl
+    rw [actual] at eq ⊢
+    exact h.origin_agrees src mem eq
+
 /-- Every call has a fresh specialized identity in the ordered environment
 at exactly the level on the occurrence. Keep the full transitive trace. -/
 theorem Elaborates.callee (h : Elaborates i out) {c : Call}
@@ -315,14 +366,15 @@ theorem Elaborates.callee (h : Elaborates i out) {c : Call}
       l.result.input.current.key.options = optionsFor c.typeArg ∧
       Instance.Accepted l.result.input.earlier l.result.input.current [c.level]
         i.context.height [] l.result ∧ l.result.recipe = .identity c.level ∧
+      (fileOf i.context.current :: fileRoute l.result).Nodup ∧
       .direct l.result.input.current.key [c.level] ∈ out.dependencies := by
   have imported := h.imported
   cases link : out.link with
   | none => simp [Imported, useCall, link] at imported
   | some l =>
     simp only [Imported, useCall, link] at imported
-    obtain ⟨_, _, pos, name, _, license, instanceOK, recipe, _⟩ := imported
-    refine ⟨l, rfl, pos, name, license, instanceOK, recipe, ?_⟩
+    obtain ⟨_, _, pos, name, _, license, instanceOK, recipe, route, _⟩ := imported
+    refine ⟨l, rfl, pos, name, license, instanceOK, recipe, route, ?_⟩
     have values : l.result.input.values = [c.level] := congrArg Instance.Input.values instanceOK.input
     rw [h.dependencies]
     simp [ledger, link, values]

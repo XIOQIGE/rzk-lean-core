@@ -315,7 +315,11 @@ optional section origin and visibility separately. An earlier section
 `Other.pick` leaves `pick` free. Origins include repository, revision
 and file path. All earlier declarations in the current file must be
 visible. A hidden dependency can be reached only through its caller.
-Imported chains cannot point back into the current file.
+Imported chains cannot point back into the current file or revisit a
+file after leaving it. Consecutive aliases in one file are permitted.
+Hiding a name at a use site cannot fix duplicate public names in a
+defining file. A grant and an earlier entry with the same original or
+public address must agree on the whole declaration.
 The prefix contains A : U n, a,b : El[n] A and an external term p supplied
 by a checked projection to a or b. A may require a grant at this very
 level. Section closure keeps that prefix and abstracts x then y, including

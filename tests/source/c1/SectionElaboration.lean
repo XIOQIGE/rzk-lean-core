@@ -360,4 +360,98 @@ private def disjoint : Input :=
 #guard fails .scope (run {disjoint with context :=
   {disjoint.context with current := {disjoint.context.current with path := ident.key.path}}})
 
+-- Even a hidden leaf and an authorized prefix must agree on the source
+-- of a declaration when the repository, revision, file and origin match.
+private def hiddenA (path : String) : Entry :=
+  ⟨{ident with key := {key "A" implicitSlot with path := path}}, "A", none, none, false⟩
+
+private def viaHiddenA (path : String) : Input :=
+  let dep := hiddenA path
+  let alias : Decl := {relay with body := .use ⟨0, dep.source.key, [u]⟩}
+  app "Lib.relay.{0} p" {authorized with earlier := [lib "relay" alias, dep]}
+
+#guard fails .dependency (run (viaHiddenA codeGrant.key.path))
+#guard yields (.applyId .parameter) (viaHiddenA "Base.mrsk")
+#guard missing (viaHiddenA "Base.mrsk") (.hypothesis ⟨codeGrant, [0]⟩)
+#guard missing (viaHiddenA "Base.mrsk") (.transitive (hiddenA "Base.mrsk").source.key [0])
+#guard yields (.keep .parameter) (program "p" {authorized with earlier :=
+  [⟨codeGrant, "A", none, none, false⟩]})
+
+private def atThree : Context :=
+  {authorized with params := {authorized.params with level := 3}, grants := [⟨codeGrant, [3]⟩]}
+private def shared (d : Decl) : Input :=
+  program "p" {atThree with earlier := [⟨d, "A", none, none, false⟩]}
+
+#guard yields (.keep .parameter) (shared codeGrant)
+#guard fails .dependency (run (shared {codeGrant with body := .assumeCode (some .zero)}))
+#guard fails .dependency (run (shared {codeGrant with names := ["other"]}))
+#guard fails .dependency (run (shared {codeGrant with bounds := [.le u u]}))
+#guard fails .dependency (run (shared {codeGrant with key := key "A" implicitSlot}))
+#guard yields (.keep .parameter) (shared {codeGrant with
+  key := {codeGrant.key with revision := "other"}, body := .assumeCode (some .zero)})
+
+private def wrongCode : Decl := {codeGrant with body := .assumeCode (some .zero)}
+private def authorizedBoth : Context :=
+  {atThree with
+    grants := [⟨codeGrant, [3]⟩, ⟨wrongCode, [3]⟩],
+    earlier := [lib "id" ident, ⟨wrongCode, "A", none, none, false⟩]}
+
+-- Separate instance checks can both succeed. Reusing one address for
+-- the two different code bodies is invalid even with both permissions.
+#guard (Instance.check [] codeGrant [3] 5 authorizedBoth.grants).toOption.map
+  Instance.Result.recipe == some (.assumeCode 3)
+#guard (Instance.check [] wrongCode [3] 5 authorizedBoth.grants).toOption.map
+  Instance.Result.recipe == some (.assumeCode 0)
+#guard fails .dependency (run (app "Lib.id.{3} p" authorizedBoth))
+#guard yields (.applyId .parameter) (app "Lib.id.{3} p" {authorizedBoth with earlier :=
+  [lib "id" ident, ⟨codeGrant, "A", none, none, false⟩]})
+
+private theorem conflictingBody :
+    fails .dependency (run (shared wrongCode)) = true := by decide +kernel
+
+#print axioms conflictingBody
+#print axioms Elaborates.origin_agrees
+#print axioms Elaborates.grant_agrees
+
+-- At the definition site two sections cannot both publish Lib.id.
+-- Hiding one at the use site changes neither its origin nor its export.
+private def competing (path : String) : Input :=
+  let leafKey := {key "Lib.Two.id" implicitSlot with path := path}
+  let leaf : Entry := ⟨{ident with key := leafKey}, "id", some "Lib", some "Two", false⟩
+  let alias : Decl := {relay with
+    key := key "Lib.One.id" implicitSlot,
+    body := .use ⟨0, leafKey, [u]⟩}
+  let visible : Entry := ⟨alias, "id", some "Lib", some "One", true⟩
+  app "Lib.id.{0} x" {base with earlier := [visible, leaf]}
+
+#guard fails .scope (run (competing "Lib.mrsk"))
+#guard yields (.applyId .x) (competing "Different.mrsk")
+
+-- An external code is a top-level export. Its public name also
+-- conflicts with a section export of that same name in the same file.
+private def obstruct (path : String) : Input :=
+  let k := {key "S.A" implicitSlot with path := path}
+  program "p" {authorized with earlier := [⟨{ident with key := k}, "A", none, some "S", false⟩]}
+
+#guard fails .dependency (run (obstruct codeGrant.key.path))
+#guard yields (.keep .parameter) (obstruct "Different.mrsk")
+
+#print axioms Elaborates.unique_exports
+
+-- Decreasing declaration positions are insufficient for an acyclic
+-- import path. Re-entering Lib after a call in Aux must fail.
+private def viaMiddle (middlePath lastPath : String) : Input :=
+  let target : Decl := {ident with key := {ident.key with path := lastPath}}
+  let midKey := {key "Aux.mid" implicitSlot with path := middlePath}
+  let mid : Decl := {relay with key := midKey, body := .use ⟨0, target.key, [u]⟩}
+  let first : Decl := {relay with body := .use ⟨0, midKey, [u]⟩}
+  app "Lib.relay.{0} x" {base with earlier :=
+    [lib "relay" first, ⟨mid, "mid", some "Aux", none, true⟩, lib "id" target]}
+
+#guard yields (.applyId .x) (viaMiddle "Lib.mrsk" "Lib.mrsk")
+#guard yields (.applyId .x) (viaMiddle "Aux.mrsk" "Base.mrsk")
+#guard fails .dependency (run (viaMiddle "Aux.mrsk" "Lib.mrsk"))
+#guard fails .dependency (run (viaMiddle "User.mrsk" "Base.mrsk"))
+#guard fails .dependency (run (viaMiddle "Aux.mrsk" "User.mrsk"))
+
 end RzkSource.C1.Section.Tests

@@ -241,6 +241,20 @@ def localNames (e : Context) (s : Source) : List String :=
 spellings in different files may have different public bindings. -/
 def address (k : Key) := (k.repository, k.revision, k.path, k.name)
 
+/-- Hiding an imported binding at the use site cannot repair a duplicate
+public export at the definition site. -/
+def publicAddress (k : Key) (name : String) := (k.repository, k.revision, k.path, name)
+
+def Entry.published (d : Entry) := publicAddress d.source.key d.publicName
+
+def Distinct (e : Context) : Prop :=
+  (address e.current :: e.earlier.map (fun d => address d.source.key)).Nodup ∧
+  (publicAddress e.current e.publicName :: e.earlier.map Entry.published).Nodup
+
+instance (e : Context) : Decidable (Distinct e) := by
+  unfold Distinct
+  infer_instance
+
 /-- The only hidden slots in this profile are transitive imports.
 A declaration already in the current file cannot be hidden to free a name. -/
 def Entry.valid (d : Entry) (current : Key) : Bool :=
@@ -251,8 +265,7 @@ def Entry.valid (d : Entry) (current : Key) : Bool :=
 def Names (e : Context) (s : Source) : Prop :=
   e.current.complete = true ∧ e.current.profile = "Decl 0.1" ∧
   e.current.name = s.scope ++ "." ++ s.name ∧ e.publicName = s.name ∧
-  e.current.options = ["transparent"] ∧
-  (address e.current :: e.earlier.map (fun d => address d.source.key)).Nodup ∧
+  e.current.options = ["transparent"] ∧ Distinct e ∧
   legal s.scope = true ∧ legal s.name = true ∧ (publicNames e).Nodup ∧
   (∀ d ∈ e.earlier, d.valid e.current = true) ∧
   (localNames e s).Nodup ∧ ∀ name ∈ localNames e s, legal name = true ∧ name ∉ publicNames e
@@ -271,14 +284,35 @@ structure Link where
   result : Instance.Result
   deriving DecidableEq, Repr
 
+/-- A granted external code and a transitive import can name the same
+earlier declaration. At one address they must agree on the whole export,
+including options, telescope, bounds and body. -/
+def Agrees (e : Context) (a : Decl) : Prop :=
+  address a.key ≠ address e.current ∧ address a.key ≠ publicAddress e.current e.publicName ∧
+  ∀ d ∈ e.earlier, (address a.key = address d.source.key ∨ address a.key = d.published) →
+    a = d.source
+
+instance (e : Context) (a : Decl) : Decidable (Agrees e a) := by
+  unfold Agrees
+  infer_instance
+
 def Supplied (e : Context) (evidence : Option Instance.Result) : Prop :=
   match e.params.origin, evidence with
   | none, none => True
   | some d, some out =>
     d.key.profile = e.current.profile ∧ d.key.name = e.params.code ∧ d.key.options = ["assume"] ∧
     Instance.Accepted [] d [e.params.level] e.height e.grants out ∧
-    out.recipe = .assumeCode e.params.level
+    out.recipe = .assumeCode e.params.level ∧ Agrees e d
   | _, _ => False
+
+/-- Consecutive earlier declarations in the same file do not cross
+an import boundary. Once a call leaves a file it cannot return to it. -/
+def fileOf (k : Key) := (k.repository, k.revision, k.path)
+
+def fileRoute (r : Instance.Result) : List (String × String × String) :=
+  (r.chain.callers ++ [r.chain.leaf]).foldr (fun f rest =>
+    let file := fileOf f.source.key
+    if rest.head? = some file then rest else file :: rest) []
 
 def Imported (e : Context) (s : Source) (link : Option Link) : Prop :=
   match s.invocation, link with
@@ -293,8 +327,8 @@ def Imported (e : Context) (s : Source) (link : Option Link) : Prop :=
     d.key.options = optionsFor c.typeArg ∧
     Instance.Accepted prior d [c.level] e.height [] l.result ∧
     l.result.recipe = .identity c.level ∧
-    ∀ f ∈ l.result.chain.callers ++ [l.result.chain.leaf],
-      transparent f.source.key = true ∧ sameFile f.source.key e.current = false
+    (fileOf e.current :: fileRoute l.result).Nodup ∧
+    ∀ f ∈ l.result.chain.callers ++ [l.result.chain.leaf], transparent f.source.key = true
   | _, _ => False
 
 inductive Dependency where
