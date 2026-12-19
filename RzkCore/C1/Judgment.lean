@@ -1176,6 +1176,16 @@ theorem HasType.weakenShapes {t : Term k n} (h : HasType Γ t A) (ψ : Tope (k +
       (A.subst (Substitution.weakenShapes (root k n) arity)) :=
   transportTyping renameTransport h (ScopedRename.projectDomain Γ ψ)
 
+/-- Insert the new shape block before the coordinates already bound in a
+domain. The weakening extends across the old coordinates, so occurrences
+of those bound coordinates still refer to the last block. -/
+theorem HasType.weakenBeforeShapes {ψ : Tope (k + arity)}
+    {t : Term (k + arity) n} {B : TypeAt (k + arity) n level}
+    (h : HasType (Γ.domain arity ψ) t B) (χ : Tope (k + extra)) :
+    let s := (Substitution.weakenShapes (root k n) extra).extendShapes arity
+    HasType ((Γ.domain extra χ).domain arity (ψ.subst s.shapeTuple)) (t.subst s) (B.subst s) :=
+  transportTyping renameTransport h ((ScopedRename.projectDomain Γ χ).domain ψ)
+
 theorem Form.restrict (h : Form Γ A) (φ : Tope k) : Form (Γ.restrict φ) A := by
   have h' := transportForm renameTransport h (ScopedRename.projectRestriction Γ φ)
   rw [Ty.subst_id] at h'

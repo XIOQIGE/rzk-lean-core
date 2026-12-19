@@ -458,6 +458,37 @@ the map v, its section law and the contraction remain open. These maps
 use no η or FunExt. The source, installed CLI and model comparison for
 constant finality need separate checks.
 
+### Directed β in the composite
+
+[FinalityBeta](RzkSource/C1/FinalityBeta.lean) starts with the
+component after its ordinary arguments have been inserted. Evaluate
+it at a free coordinate i, keeping its bound j fresh. The two replay
+theorems hold for all supplied levels u,v.
+
+```text
+(λ [j]. (h @ j) a) @ i ≡ (h @ i) a          : El B
+λ a. ((λ [j]. (h @ j) a) @ i) ≡ L (h @ i)  : T
+```
+
+`pointChecked` uses the original component and both ordered patches.
+`Rule.shapeBeta` checks a common extension label, the abstraction,
+its body, context validity and the domain at the supplied tuple.
+The same substitution acts on the term and its type. Weakening before
+a bound shape block carries its guard along with it. `checked` lifts
+the equation under λ a and reverses ordinary β at T.
+
+```sh
+lake --wfail build RzkSource.C1.FinalityBeta
+lake env lean -j1 -DwarningAsError=true tests/c1/ShapeBeta.lean
+lake env lean -j1 -DwarningAsError=true tests/source/c1/FinalityBeta.lean
+```
+
+The tests separate i and j before diagonal substitution. An abstraction
+restricted to j ≤ 0 accepts zero and rejects a free i. A neutral
+section has no β step. Checking the ordinary applications that expose
+the component and lifting this comparison under the outer directed
+abstraction remain open.
+
 ## Check evaluation at the identity
 
 [YonedaEvaluation](RzkSource/C1/YonedaEvaluation.lean) checks this map in
