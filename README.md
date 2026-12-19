@@ -168,6 +168,34 @@ The first proof of `usePick` then fails against the regenerated module.
 The second proves `Generated.pick x (!x) = !x` using the new
 `Generated.pick_eq`. Both runs are for the bounded Bool interpretation.
 
+## Check explicit mark instructions
+
+[MarkInstruction.check](RzkSource/C1/MarkInstruction.lean) takes scoped syntax
+and verifier premises for an abstraction over one fresh coordinate. This is a
+Lean API for the elaborator. It has no file syntax or CLI switch yet.
+
+```sh
+lake --wfail build RzkSource.C1.MarkInstruction
+lake env lean -DwarningAsError=true tests/source/c1/MarkInstruction.lean
+```
+
+The postfix tag belongs to the entire extension. Plain takes no instruction.
+On fixed and moving tags an omitted observer is reconstructed by lookup for
+the literal fiber D. Otherwise supply an observer and its typing at D in the
+extended telescope. The checker handles `line(r)` and `moving(E,s,r)` with
+equality on the whole domain. An evaluation must have a moving label and
+an admitted tuple, even for a constant observer. Only fixed permits
+`base(d)`, with d at the parent and the equation to its weakening. This
+branch requires no section of the projection. Missing instructions leave
+the witness question open.
+
+`check_sound` gives replay of the returned forest, the exact abstraction
+typing and `Follows` for the chosen instruction. The boundary faces and
+their agreements are checked separately from the guard. See the
+[examples](tests/source/c1/MarkInstruction.lean) for the second projection,
+weakened variable and counterexamples. General search and byte-level
+correspondence remain open.
+
 ## Check a C1v1 project
 
 ```sh
