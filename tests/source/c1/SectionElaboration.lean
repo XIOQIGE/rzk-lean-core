@@ -20,7 +20,7 @@ private def key (name : String) (options := ["transparent"]) (rev := "r1") : Key
 private def params : Prefix := ⟨0, "A", "a", "b", "p", .first, none⟩
 
 private def base : Context :=
-  ⟨[], key "S.pick", "pick", params, 5, [], .directed, []⟩
+  ⟨[], {key "S.pick" with path := "User.mrsk"}, "pick", params, 5, [], .directed, []⟩
 
 private def sectionText (signature body : String) (imports := "") : String :=
   imports ++ "#section S\n#variable (x : A)\n#variable (y : A)\n#define pick : " ++
@@ -38,7 +38,8 @@ private def ident : Decl :=
   ⟨key "Lib.id" implicitSlot, ["u"], [], .identity (some u) u u .value⟩
 private def relay : Decl :=
   ⟨key "Lib.relay" implicitSlot, ["u"], [], .use ⟨0, ident.key, [u]⟩⟩
-private def library : Context := { base with earlier := [relay, ident] }
+private def lib (name : String) (d : Decl) : Entry := ⟨d, name, some "Lib", none, true⟩
+private def library : Context := { base with earlier := [lib "relay" relay, lib "id" ident] }
 
 private def run (i : Input) := check 4096 i
 
@@ -131,8 +132,10 @@ private def singleEdit (old new : String) (i : Input := good) : Input :=
 #guard fails .scope (run (singleEdit " S\n" " T\n"))
 #guard yields (.keep .x) {singleEdit " S\n" " T\n" with context := {base with current := key "T.pick"}}
 #guard fails .scope (run (program "x" {base with current := key "S.pick" ["opaque"]}))
-#guard fails .scope (run (program "x" {base with earlier := [{ident with key := key "S.pick"}]}))
-#guard fails .scope (run (program "x" {base with earlier := [{ident with key := key "pick"}]}))
+#guard fails .scope (run (program "x" {base with earlier :=
+  [⟨{ident with key := key "S.pick"}, "pick", some "S", none, true⟩]}))
+#guard fails .scope (run (program "x" {base with earlier :=
+  [⟨{ident with key := key "pick"}, "pick", none, none, true⟩]}))
 #guard fails .scope (run (program "i"))
 #guard fails .scope (run (singleEdit "w i" "i" line))
 #guard fails .scope (run (program "w x" base "D"))
@@ -181,7 +184,7 @@ private def authorized : Context :=
 
 -- Both spellings of the optional type argument and a positional control.
 private def ordinary : Context :=
-  {base with earlier := [{ident with key := key "Lib.id"}]}
+  {base with earlier := [lib "id" {ident with key := key "Lib.id"}]}
 private def explicitX := app "Lib.relay.{0} {A := A} x" library
 private def unitId := app "Lib.id.{0} {A := quote[0] Unit} ⋆" library "Unit"
 
@@ -205,15 +208,16 @@ private def unitId := app "Lib.id.{0} {A := quote[0] Unit} ⋆" library "Unit"
 #guard fails .expected (run (app "Lib.id.{0} x" library "Unit"))
 #guard fails .dependency (run (app "Lib.id.{0} x" base))
 #guard fails .dependency (run (singleEdit "#import Lib" "#import Oth" callX))
-#guard fails .dependency (run (app "Lib.relay.{0} x" {library with earlier := [ident, relay]}))
-#guard fails .dependency (run (app "Lib.relay.{0} x" {library with earlier := [relay,
-  {ident with key := key "Lib.id" implicitSlot "r2"}]}))
-#guard fails .dependency (run (app "Lib.id.{0} x" {base with
-  earlier := [{ident with body := .pack (some u) u (some u) u .value}]}))
-#guard fails .level (run (app "Lib.id.{0} x" {base with
-  earlier := [{ident with bounds := [.le (.succ u) u]}]}))
 #guard fails .dependency (run (app "Lib.relay.{0} x" {library with
-  earlier := [{relay with body := .use ⟨0, ident.key, [.succ u]⟩}, ident]}))
+  earlier := [lib "id" ident, lib "relay" relay]}))
+#guard fails .dependency (run (app "Lib.relay.{0} x" {library with earlier :=
+  [lib "relay" relay, lib "id" {ident with key := key "Lib.id" implicitSlot "r2"}]}))
+#guard fails .dependency (run (app "Lib.id.{0} x" {base with
+  earlier := [lib "id" {ident with body := .pack (some u) u (some u) u .value}]}))
+#guard fails .level (run (app "Lib.id.{0} x" {base with
+  earlier := [lib "id" {ident with bounds := [.le (.succ u) u]}]}))
+#guard fails .dependency (run (app "Lib.relay.{0} x" {library with
+  earlier := [lib "relay" {relay with body := .use ⟨0, ident.key, [.succ u]⟩}, lib "id" ident]}))
 
 private def large : Context := {library with params := {params with level := 2}}
 #guard yields (.applyId .y) (app "Lib.relay.{2} y" large)
@@ -233,6 +237,7 @@ private def large : Context := {library with params := {params with level := 2}}
 #print axioms recheck_input
 #print axioms same_input
 #print axioms Elaborates.located
+#print axioms Elaborates.fresh
 #print axioms Elaborates.annotations
 #print axioms Elaborates.parameter
 #print axioms Elaborates.reference
@@ -252,7 +257,9 @@ private def annotated : Input :=
 #guard stale annotated callX
 #guard fails .expected (run (singleEdit "(x : El[0] A)" "(x : El[1] A)" annotated))
 #guard fails .syntax (run (app "Lib.id.{00} x" library))
-#guard fails .unsupported (run (app "Lib.id x" library))
+#guard match run (app "Lib.id x" library) with
+  | .error e => e.stage == .missingLevel && e.span == ⟨85, 85⟩
+  | _ => false
 #guard fails .unsupported (run (singleEdit "#end S\n" "#end S\ntrailing\n"))
 #guard inspect good fun e => (e.source.span .argument).start == 67
 #guard inspect callX fun e =>
@@ -270,7 +277,8 @@ private def annotated : Input :=
 -- Change only the environment or the proposal. A replacement with the
 -- same type, recipe and spelling still has to come from the current input.
 private def replacement : Context :=
-  {library with earlier := [{relay with key := key "Lib.relay" implicitSlot "r2"}, ident]}
+  {library with earlier :=
+    [lib "relay" {relay with key := key "Lib.relay" implicitSlot "r2"}, lib "id" ident]}
 private def changed := app "Lib.relay.{0} x" replacement
 
 #guard yields (.applyId .x) changed
@@ -280,13 +288,53 @@ private def changed := app "Lib.relay.{0} x" replacement
   fails .invalid (recheck 4096 callX {e with action := .applyId .y})
 #guard inspect callX fun e =>
   fails .invalid (recheck 4096 callX {e with link := none})
-#guard fails .scope (run (program "x" {library with earlier := [ident, ident]}))
+#guard fails .scope (run (program "x" {library with
+  earlier := [lib "id" ident, lib "id" ident]}))
 #guard fails .scope (run (singleEdit "w i" "w a" line))
 #guard fails .scope (run (singleEdit "(x" "(pick"))
 #guard missing (program "up[0] p" base "Lift[0] A") (.up 0)
 #guard missing (program "a") (.prefixArgument .first)
 #guard fails .dependency (run (app "Lib.relay.{0} x" {library with earlier :=
-  [ {relay with body := .use ⟨0, key "Lib.id" ["opaque"], [u]⟩},
-    {ident with key := key "Lib.id" ["opaque"]} ]}))
+  [ lib "relay" {relay with body := .use ⟨0, key "Lib.id" ["opaque"], [u]⟩},
+    lib "id" {ident with key := key "Lib.id" ["opaque"]} ]}))
+
+-- A section occurrence and a namespace occurrence can have exactly
+-- the same origin key. Only the section drops Other from its public name.
+private def earlier (name : String) (isSection : Bool) : Entry :=
+  let k := {key ("Other." ++ name) implicitSlot with path := "User.mrsk"}
+  ⟨{ident with key := k}, name, if isSection then none else some "Other",
+    if isSection then some "Other" else none, true⟩
+
+private def inScope (name : String) (isSection : Bool) : Input :=
+  program "x" {base with earlier := [earlier name isSection]}
+
+#guard (earlier "pick" true).source == (earlier "pick" false).source
+#guard yields (.keep .x) (inScope "pick" false)
+#guard fails .scope (run (inScope "pick" true))
+#guard yields (.keep .x) (inScope "x" false)
+#guard fails .scope (run (inScope "x" true))
+#guard yields (.keep .x) (inScope "p" false)
+#guard fails .scope (run (inScope "p" true))
+#guard stale (inScope "old" true) (inScope "old" false)
+#guard fails .scope (run (program "x" {base with earlier :=
+  [{earlier "pick" true with name := "free"}]}))
+
+-- A section inside Lib is still referenced as Lib.id. Its origin key
+-- remains Lib.Inner.id in the instance check and dependency list.
+private def scopedId : Entry :=
+  ⟨{ident with key := key "Lib.Inner.id" implicitSlot}, "id", some "Lib", some "Inner", true⟩
+private def fromInner := app "Lib.id.{0} x" {base with earlier := [scopedId]}
+
+#guard yields (.applyId .x) fromInner
+#guard missing fromInner (.direct scopedId.source.key [0])
+#guard fails .scope (run (app "Lib.id.{0} x" {base with earlier := [scopedId, lib "id" ident]}))
+#guard fails .dependency (run (app "Lib.id.{0} x" {base with
+  earlier := [{scopedId with visible := false}]}))
+private def hidden : Context :=
+  {library with earlier := [lib "relay" relay, {lib "id" ident with visible := false}]}
+#guard yields (.applyId .x) (app "Lib.relay.{0} x" hidden)
+#guard fails .dependency (run (app "Lib.id.{0} x" hidden))
+#guard fails .dependency (run (app "Lib.id.{0} x" {library with current := key "S.pick"}))
+#guard fails .dependency (run (app "Lib.relay.{0} x" {library with current := key "S.pick"}))
 
 end RzkSource.C1.Section.Tests

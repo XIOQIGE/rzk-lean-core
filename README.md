@@ -309,6 +309,11 @@ each printed separator and a final newline. This Lean API has no CLI flag.
 The [tests](tests/source/c1/SectionElaboration.lean) supply the exact
 environment for these bytes, including two earlier declarations and the
 origin key `S.pick`. The public name after section exit is `pick`.
+For each earlier entry supply the name, optional public qualifier,
+optional section origin and visibility separately. An earlier section
+`Other` exposing `pick` prevents another `pick`. A namespace exporting
+`Other.pick` leaves `pick` free. A hidden dependency can be reached only
+through its caller. Imported chains cannot point back into the current file.
 The prefix contains A : U n, a,b : El[n] A and an external term p supplied
 by a checked projection to a or b. A may require a grant at this very
 level. Section closure keeps that prefix and abstracts x then y, including

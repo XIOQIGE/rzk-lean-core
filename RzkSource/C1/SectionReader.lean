@@ -89,6 +89,20 @@ private def readLines (lines : List String) : Option Source := do
   let name ← between "#define " "" defName
   return ⟨scope, locals, name, ← readExpected expected, ← readExpr (String.intercalate " := " body)⟩
 
+/-- A recognizable qualified application without its required vector
+has an insertion point just after the callee. This diagnostic cannot
+provide an inferred level or otherwise turn a failure into success. -/
+private def missingVector (lines : List String) : Option Span := do
+  let "" :: _end :: statement :: revPrefix := lines.reverse | none
+  let header :: body :: _ := fields statement " := " | none
+  guard (header.startsWith "#define ")
+  let op :: _ :: _ := fields body " " | none
+  let [lib, name] := fields op "." | none
+  guard (legal lib && legal name)
+  let before := String.join (revPrefix.reverse.map (· ++ "\n"))
+  let start := (before ++ header ++ " := " ++ op).utf8ByteSize
+  return ⟨start, start⟩
+
 private def full (bytes : ByteArray) (stage : Stage) : Failure :=
   ⟨stage, ⟨0, bytes.size⟩⟩
 
@@ -98,7 +112,9 @@ def read (fuel : Nat) (bytes : ByteArray) : Except Failure Source := do
     let pos := invalidUTF8Offset bytes 0
     throw ⟨.encoding, ⟨pos, min bytes.size (pos + 1)⟩⟩
   let lines := fields content "\n"
-  let some src := readLines lines | throw (full bytes .unsupported)
+  let some src := readLines lines | do
+    if let some span := missingVector lines then throw ⟨.missingLevel, span⟩
+    throw (full bytes .unsupported)
   if src.render.toUTF8 != bytes then
     let last := lines.reverse[1]?.getD ""
     if last != "#end " ++ src.scope then

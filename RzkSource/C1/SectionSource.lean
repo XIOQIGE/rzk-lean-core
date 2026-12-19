@@ -28,8 +28,37 @@ structure Prefix where
 
 def Prefix.names (p : Prefix) : List String := [p.code, p.first, p.second, p.parameter]
 
+/-- One resolved earlier export. Keep a public qualifier (module or
+namespace) distinct from a section, which contributes only to provenance.
+A transitive dependency is available to its caller but not to direct lookup. -/
+structure Entry where
+  source : Decl
+  name : String
+  qualifier : Option String := none
+  sectionName : Option String := none
+  visible : Bool := true
+  deriving DecidableEq, Repr
+
+private def qualify (part : Option String) (name : String) : String :=
+  match part with
+  | some n => n ++ "." ++ name
+  | none => name
+
+def Entry.publicName (d : Entry) := qualify d.qualifier d.name
+
+def Entry.origin (d : Entry) := qualify d.qualifier (qualify d.sectionName d.name)
+
+def Entry.binding (d : Entry) : Option String :=
+  if d.visible then some d.publicName else none
+
+/-- Ordered slots are never renumbered by filtering visibility. -/
+def Entry.looksUp (d : Entry) (name : String) : Bool := d.binding == some name
+
+def sameFile (a b : Key) : Bool :=
+  a.repository == b.repository && a.revision == b.revision && a.path == b.path
+
 structure Context where
-  earlier : List Decl
+  earlier : List Entry
   current : Key
   publicName : String
   params : Prefix
@@ -203,17 +232,22 @@ def Means (p : Prefix) (s : Source) : Action → Prop
 def legal (name : String) : Bool :=
   identifier name && !["Unit", "D", "II", "El", "Lift", "up", "down", "quote", "w"].contains name
 
-def publicNames (e : Context) : List String := e.publicName :: e.earlier.map (·.key.name)
+def publicNames (e : Context) : List String := e.publicName :: e.earlier.filterMap Entry.binding
 
 def localNames (e : Context) (s : Source) : List String :=
   e.params.names ++ s.locals.names
 
+def Entry.valid (d : Entry) (profile : String) : Bool :=
+  d.source.key.complete && d.source.key.profile == profile && d.source.key.name == d.origin &&
+    legal d.name && d.qualifier.all legal && d.sectionName.all legal
+
 def Names (e : Context) (s : Source) : Prop :=
   e.current.complete = true ∧ e.current.profile = "Decl 0.1" ∧
   e.current.name = s.scope ++ "." ++ s.name ∧ e.publicName = s.name ∧
-  e.current.options = ["transparent"] ∧ e.current.name ∉ e.earlier.map (·.key.name) ∧
+  e.current.options = ["transparent"] ∧
+  (e.current.name :: e.earlier.map (·.source.key.name)).Nodup ∧
   legal s.scope = true ∧ legal s.name = true ∧ (publicNames e).Nodup ∧
-  (∀ d ∈ e.earlier, d.key.complete = true ∧ d.key.profile = e.current.profile) ∧
+  (∀ d ∈ e.earlier, d.valid e.current.profile = true) ∧
   (localNames e s).Nodup ∧ ∀ name ∈ localNames e s, legal name = true ∧ name ∉ publicNames e
 
 /-- No slot is inferred merely because a producer supplies a proposal.
@@ -246,12 +280,14 @@ def Imported (e : Context) (s : Source) (link : Option Link) : Prop :=
     let d := l.result.input.current
     let prior := l.result.input.earlier
     legal c.library = true ∧ legal c.symbol = true ∧
-    e.earlier.drop l.position = d :: prior ∧ d.key.name = c.qualified ∧
+    (e.earlier.map Entry.source).drop l.position = d :: prior ∧
+    (e.earlier.map Entry.binding)[l.position]? = some (some c.qualified) ∧
     d.key.profile = e.current.profile ∧
     d.key.options = optionsFor c.typeArg ∧
     Instance.Accepted prior d [c.level] e.height [] l.result ∧
     l.result.recipe = .identity c.level ∧
-    ∀ f ∈ l.result.chain.callers ++ [l.result.chain.leaf], transparent f.source.key = true
+    ∀ f ∈ l.result.chain.callers ++ [l.result.chain.leaf],
+      transparent f.source.key = true ∧ sameFile f.source.key e.current = false
   | _, _ => False
 
 inductive Dependency where
@@ -340,7 +376,8 @@ structure Elaborates (i : Input) (out : Evidence) : Prop where
 
 inductive Stage where
   | encoding | syntax | scope | wrongLock | dependency | authorization | level
-  | expected | argument | coercion | invalid | height | stale | unsupported | ambiguous | timeout
+  | missingLevel | expected | argument | coercion | invalid | height | stale
+  | unsupported | ambiguous | timeout
   deriving DecidableEq, Repr
 
 structure Failure where

@@ -81,12 +81,13 @@ private def resolveCall (e : Context) (s : Source) :
   match call : s.invocation with
   | none => .ok ⟨none, by simp [Imported, call]⟩
   | some c => do
-    let idx := e.earlier.findIdx (fun d => d.key.name == c.qualified)
-    match path : e.earlier.drop idx with
+    let idx := e.earlier.findIdx (·.looksUp c.qualified)
+    match path : (e.earlier.map Entry.source).drop idx with
     | [] => throw ⟨.dependency, s.span .operator⟩
     | d :: prior =>
       let key ← ensure s .dependency .operator
-        (legal c.library = true ∧ legal c.symbol = true ∧ d.key.name = c.qualified ∧
+        (legal c.library = true ∧ legal c.symbol = true ∧
+          (e.earlier.map Entry.binding)[idx]? = some (some c.qualified) ∧
           d.key.profile = e.current.profile)
       let license ← ensure s .argument .supplied (d.key.options = optionsFor c.typeArg)
       match ok : Instance.check prior d [c.level] e.height [] with
@@ -94,7 +95,8 @@ private def resolveCall (e : Context) (s : Source) :
       | .ok result =>
         let actual ← ensure s .dependency .operator (result.recipe = .identity c.level)
         let visible ← ensure s .dependency .operator
-          (∀ f ∈ result.chain.callers ++ [result.chain.leaf], transparent f.source.key = true)
+          (∀ f ∈ result.chain.callers ++ [result.chain.leaf],
+            transparent f.source.key = true ∧ sameFile f.source.key e.current = false)
         have accepted := Instance.check_sound ok
         return ⟨some ⟨idx, result⟩, by
           unfold Imported
@@ -283,13 +285,24 @@ theorem Elaborates.reference (h : Elaborates i out) {r : Ref}
   rw [h.dependencies]
   rcases useRef with e | e | e <;> cases r <;> simp [e, ledger, Ref.edges]
 
+/-- Popping the section cannot overwrite a visible earlier binding,
+even if its full origin differs from the new declaration's key. -/
+theorem Elaborates.fresh (h : Elaborates i out) {d : Entry}
+    (mem : d ∈ i.context.earlier) (visible : d.visible = true) :
+    d.publicName ≠ i.context.publicName := by
+  obtain ⟨_, _, _, _, _, _, _, _, unique, _⟩ := h.names
+  have fresh := (List.nodup_cons.mp unique).1
+  intro eq
+  exact fresh (List.mem_filterMap.mpr ⟨d, mem, by simp [Entry.binding, visible, eq]⟩)
+
 /-- Every call has a fresh specialized identity in the ordered environment
 at exactly the level on the occurrence. Keep the full transitive trace. -/
 theorem Elaborates.callee (h : Elaborates i out) {c : Call}
     (useCall : out.source.invocation = some c) :
     ∃ l, out.link = some l ∧
-      i.context.earlier.drop l.position = l.result.input.current :: l.result.input.earlier ∧
-      l.result.input.current.key.name = c.qualified ∧
+      (i.context.earlier.map Entry.source).drop l.position =
+        l.result.input.current :: l.result.input.earlier ∧
+      (i.context.earlier.map Entry.binding)[l.position]? = some (some c.qualified) ∧
       l.result.input.current.key.options = optionsFor c.typeArg ∧
       Instance.Accepted l.result.input.earlier l.result.input.current [c.level]
         i.context.height [] l.result ∧ l.result.recipe = .identity c.level ∧
