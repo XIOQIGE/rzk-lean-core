@@ -254,8 +254,42 @@ Use `recheck` with the current inputs to reject a stale cached result.
 `check_sound` gives the instantiated constraints and checked C1 typing
 for this assignment. Both the target and every written premise must fit
 strictly below the height. An authorized variable remains in the context.
-Reading bytes into these plans, applying ordinary term arguments, and
-validity for every assignment are separate obligations.
+Reading bytes into these plans and applying ordinary term arguments
+remain separate obligations.
+
+## Check a resolved mRsk schema once
+
+[Schema.check](RzkSource/C1/UniverseSchema.lean) accepts a resolved declaration,
+its earlier environment and one assignment witnessing that its constraints
+can be met. The same templates and whole-export calls are available as for
+`Instance.check`. The symbolic check requires each substituted constraint
+and annotation to follow from the caller's telescope. For example, an
+identity with argument level `u` and result level `v` fails at the schema
+stage even if the sample is `[2, 2]`, unless the bounds establish equality.
+
+```sh
+lake --wfail build RzkSource.C1.UniverseSchema
+lake env lean -DwarningAsError=true tests/source/c1/UniverseSchema.lean
+```
+
+`Schema.check_sound` gives `Uniform`. Apply its `specialize` field to any
+list of the declared length satisfying the original bounds. The resulting
+`Specializes` proves replay and C1 typing for that list. For the dependent
+pair `(A,x) : Σ(T : U u), El[u] T`, the field levels are `u+1` and `u`.
+The same proof works when distinct symbolic levels coincide.
+
+`Plan.height` gives a sufficient strict height for the specialized proof,
+including conversion premises. It counts the transitive call vectors, so
+even an unused argument can raise this bound. Supply the actual grants and
+a sufficient height to `Specializes.instanceAt` to recover `Instance.Accepted`.
+The checker keeps authorized hypotheses in the block. The
+[constraint test](RzkSource/C1/SymbolicLevel.lean) is conservative, so a
+failed symbolic obligation can still hold for a particular assignment.
+
+The exporter may use this family of syntactic judgments once it has the
+corresponding source and dependencies. Interpreting them still requires a
+model with enough levels for each proof and the relevant comparison. There
+is no single finite height for the unrestricted family of identities.
 
 ## Replay a forced function endpoint
 
