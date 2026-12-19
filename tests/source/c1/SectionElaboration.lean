@@ -133,7 +133,7 @@ private def singleEdit (old new : String) (i : Input := good) : Input :=
 #guard yields (.keep .x) {singleEdit " S\n" " T\n" with context := {base with current := key "T.pick"}}
 #guard fails .scope (run (program "x" {base with current := key "S.pick" ["opaque"]}))
 #guard fails .scope (run (program "x" {base with earlier :=
-  [⟨{ident with key := key "S.pick"}, "pick", some "S", none, true⟩]}))
+  [⟨{ident with key := base.current}, "pick", some "S", none, true⟩]}))
 #guard fails .scope (run (program "x" {base with earlier :=
   [⟨{ident with key := key "pick"}, "pick", none, none, true⟩]}))
 #guard fails .scope (run (program "i"))
@@ -238,6 +238,7 @@ private def large : Context := {library with params := {params with level := 2}}
 #print axioms same_input
 #print axioms Elaborates.located
 #print axioms Elaborates.fresh
+#print axioms Elaborates.local_fresh
 #print axioms Elaborates.annotations
 #print axioms Elaborates.parameter
 #print axioms Elaborates.reference
@@ -336,5 +337,27 @@ private def hidden : Context :=
 #guard fails .dependency (run (app "Lib.id.{0} x" hidden))
 #guard fails .dependency (run (app "Lib.id.{0} x" {library with current := key "S.pick"}))
 #guard fails .dependency (run (app "Lib.relay.{0} x" {library with current := key "S.pick"}))
+
+-- Local entries cannot opt out of the public collision check by
+-- claiming to be hidden. Only transitive imports can occupy hidden slots.
+private def forged (name : String) : Input :=
+  program "x" {base with earlier := [{earlier name true with visible := false}]}
+
+#guard fails .scope (run (forged "pick"))
+#guard fails .scope (run (forged "x"))
+#guard fails .scope (run (forged "p"))
+#guard fails .scope (run (forged "unrelated"))
+
+-- The origin strings below are identical, but the two files and the
+-- public names differ. The written use still selects the imported id.
+private def disjoint : Input :=
+  ⟨{library with current := {base.current with name := "Lib.id"}, publicName := "id"},
+    ("#import Lib\n#section Lib\n#variable (x : A)\n#variable (y : A)\n" ++
+      "#define id : A := Lib.id.{0} p\n#end Lib\n").toUTF8⟩
+
+#guard yields (.applyId .parameter) disjoint
+#guard missing disjoint (.direct ident.key [0])
+#guard fails .scope (run {disjoint with context :=
+  {disjoint.context with current := {disjoint.context.current with path := ident.key.path}}})
 
 end RzkSource.C1.Section.Tests

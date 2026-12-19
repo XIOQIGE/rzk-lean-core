@@ -295,6 +295,15 @@ theorem Elaborates.fresh (h : Elaborates i out) {d : Entry}
   intro eq
   exact fresh (List.mem_filterMap.mpr ⟨d, mem, by simp [Entry.binding, visible, eq]⟩)
 
+/-- The visibility premise of fresh is automatic inside the current file. -/
+theorem Elaborates.local_fresh (h : Elaborates i out) {d : Entry}
+    (mem : d ∈ i.context.earlier) (here : sameFile d.source.key i.context.current = true) :
+    d.publicName ≠ i.context.publicName := by
+  obtain ⟨_, _, _, _, _, _, _, _, _, valid, _⟩ := h.names
+  have slot := valid d mem
+  apply h.fresh mem
+  simpa [Entry.valid, here] using (Bool.and_eq_true_iff.mp slot).2
+
 /-- Every call has a fresh specialized identity in the ordered environment
 at exactly the level on the occurrence. Keep the full transitive trace. -/
 theorem Elaborates.callee (h : Elaborates i out) {c : Call}

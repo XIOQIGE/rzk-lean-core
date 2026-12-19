@@ -237,17 +237,24 @@ def publicNames (e : Context) : List String := e.publicName :: e.earlier.filterM
 def localNames (e : Context) (s : Source) : List String :=
   e.params.names ++ s.locals.names
 
-def Entry.valid (d : Entry) (profile : String) : Bool :=
-  d.source.key.complete && d.source.key.profile == profile && d.source.key.name == d.origin &&
-    legal d.name && d.qualifier.all legal && d.sectionName.all legal
+/-- A declaration's address includes its source file. Identical qualified
+spellings in different files may have different public bindings. -/
+def address (k : Key) := (k.repository, k.revision, k.path, k.name)
+
+/-- The only hidden slots in this profile are transitive imports.
+A declaration already in the current file cannot be hidden to free a name. -/
+def Entry.valid (d : Entry) (current : Key) : Bool :=
+  d.source.key.complete && d.source.key.profile == current.profile && d.source.key.name == d.origin &&
+    legal d.name && d.qualifier.all legal && d.sectionName.all legal &&
+    (d.visible || !sameFile d.source.key current)
 
 def Names (e : Context) (s : Source) : Prop :=
   e.current.complete = true ∧ e.current.profile = "Decl 0.1" ∧
   e.current.name = s.scope ++ "." ++ s.name ∧ e.publicName = s.name ∧
   e.current.options = ["transparent"] ∧
-  (e.current.name :: e.earlier.map (·.source.key.name)).Nodup ∧
+  (address e.current :: e.earlier.map (fun d => address d.source.key)).Nodup ∧
   legal s.scope = true ∧ legal s.name = true ∧ (publicNames e).Nodup ∧
-  (∀ d ∈ e.earlier, d.valid e.current.profile = true) ∧
+  (∀ d ∈ e.earlier, d.valid e.current = true) ∧
   (localNames e s).Nodup ∧ ∀ name ∈ localNames e s, legal name = true ∧ name ∉ publicNames e
 
 /-- No slot is inferred merely because a producer supplies a proposal.
