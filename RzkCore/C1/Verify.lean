@@ -13,12 +13,13 @@ the guard, selected index and literal result comparisons at their occurrences.
 
 This fragment covers formation of marked extensions with arbitrary ordered
 patch lists, the displayed atomic rules, level-indexed quotation and decoding,
-both composites of explicit lift maps, family conversion, evaluation typing
-on admitted tuples, and forced evaluation
-at level zero with a variable, line or star result at an atomic type. The lookup and
-forcing nodes expand to `Valid.variable` and `TermEq.forcePatch`. The latter
-builds both endpoint typings by insertion from the checked section, patch and
-entailment premises.
+both composites of explicit lift maps, family conversion, application
+congruence at a fixed binder, typed term transitivity, evaluation typing
+on admitted tuples, and forced evaluation at any level with exact inserted
+indices. The separate literal request compares its atomic result at level
+zero. The lookup and forcing nodes expand to `Valid.variable` and
+`TermEq.forcePatch`. The latter builds both endpoint typings by insertion
+from the checked section, patch and entailment premises.
 Validity under domain extension and restriction also uses the corresponding
 derived rules. The occurrence forest retains the written premises of these
 macros. The theorem `verify_iff_decorated` characterizes success by a decoration
@@ -105,9 +106,9 @@ private theorem LiteralType.checkLiteral_iff (A : LiteralType k n) (B : TypeAt k
 
 /-- A checked forced equation with an explicitly named patch occurrence.
 The two endpoints are typed at the displayed common type by `CheckedTermEq.typings`. -/
-structure ForcedAt (Γ : Block k n) (E : Label k n arity 0)
+structure ForcedAt (Γ : Block k n) (E : Label k n arity level)
     (s : Term k n) (tuple : ShapeTuple k arity) (i : Nat) (u : Term k n)
-    (A : TypeAt k n 0) : Prop where
+    (A : TypeAt k n level) : Prop where
   equation : CheckedTermEq Γ (.eval E s tuple) u A
   selection : match E with
     | .mk _ ψ B patches _ =>
@@ -157,6 +158,8 @@ inductive Goal where
       (i : Nat) (result : LiteralTerm k n) (type : LiteralType k n)
   | forcedCode (Γ : Block k n) (E : Label k n arity 1) (s : Term k n)
       (tuple : ShapeTuple k arity) (i fiberLevel : Nat) (result : Term k n)
+  | forcedInstance (Γ : Block k n) (E : Label k n arity level) (s : Term k n)
+      (tuple : ShapeTuple k arity) (i : Nat) (result : Term k n) (type : TypeAt k n level)
 
 def Goal.holds : Goal → Prop
   | .valid Γ => Valid Γ
@@ -185,6 +188,7 @@ def Goal.holds : Goal → Prop
   | .typeLiteral annotation actual => annotation.type = actual
   | .forced Γ E s tuple i result type => ForcedAt Γ E s tuple i result.term type.type
   | .forcedCode Γ E s tuple i fiberLevel result => ForcedCodeAt Γ E s tuple i fiberLevel result
+  | .forcedInstance Γ E s tuple i result type => ForcedAt Γ E s tuple i result type
 
 /-- Local rule schemas with their exact ordered premise judgments. -/
 inductive Rule : List Goal → Goal → Type
@@ -271,6 +275,14 @@ inductive Rule : List Goal → Goal → Type
   | familyEq {Γ : Block k n} {t : Term k n} {u : Term k n} : Rule [.form Γ (.family t), .form Γ (.family u), .termEq Γ t u .marked]
       (.typeEq Γ (.family t) (.family u))
   | reflTerm {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A] (.termEq Γ t t A)
+  | transTerm {Γ : Block k n} {A : TypeAt k n level} {t u v : Term k n} :
+      Rule [.termEq Γ t u A, .termEq Γ u v A] (.termEq Γ t v A)
+  /-- The fixed product annotation determines both instances. The argument
+  equality supplies the right-to-left conversion by single insertion. -/
+  | appEq {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {f g a b : Term k n} :
+      Rule [.valid Γ, .termEq Γ f g (.pi (.mk A B)), .termEq Γ a b A]
+        (.termEq Γ (.app (.mk A B) f a) (.app (.mk A B) g b) (B.subst (Substitution.single a)))
   /-- Keep the intermediate lift formation visible even when the result is back at A. -/
   | downUp {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} :
       Rule [.form Γ (.lift A), .typing Γ t A] (.termEq Γ (.down A (.up A t)) t A)
@@ -322,6 +334,10 @@ inductive Rule : List Goal → Goal → Type
       {tuple : ShapeTuple k arity} {position fiberLevel : Nat} {result : Term k n} :
       Rule [.forcedCode Γ E s tuple position fiberLevel result]
         (.termEq Γ (.eval E s tuple) result (.universe 0))
+  | instanceEquation {Γ : Block k n} {E : Label k n arity level} {s result : Term k n}
+      {tuple : ShapeTuple k arity} {position : Nat} {type : TypeAt k n level} :
+      Rule [.forcedInstance Γ E s tuple position result type]
+        (.termEq Γ (.eval E s tuple) result type)
   | agreementsNil {Γ : Block k n} {body : Term k n} {B : TypeAt k n level} :
       Rule [] (.agreements Γ body B .nil)
   | agreementsCons {Γ : Block k n} {body value : Term k n} {B : TypeAt k n level}
@@ -398,6 +414,17 @@ inductive Rule : List Goal → Goal → Type
         .entails Γ.guard (face.subst tuple.insert), .index requested candidate, .index 1 fiberLevel]
         (.forcedCode Γ (.mk arity ψ (.universe 0) patches tag) t tuple requested fiberLevel
           (instanceTerm value tuple))
+  /-- Keep the selected occurrence even for nonliteral endpoints. Both the result
+  and its type are the actual insertions, fixed by the conclusion indices. -/
+  | forceInstance {Γ : Block k n} {t : Term k n} {ψ : Tope (k + arity)}
+      {patches : PatchList (k + arity) n} {tag : Mark (k + arity) n}
+      {fiber : TypeAt (k + arity) n level} {tuple : ShapeTuple k arity}
+      {face : Tope (k + arity)} {value : Term (k + arity) n} (candidate : Nat) :
+      Rule [.valid Γ, .typing Γ t (.extension (.mk arity ψ fiber patches tag)),
+        .entails Γ.guard (ψ.subst tuple.insert), .patchAt patches candidate face value,
+        .entails Γ.guard (face.subst tuple.insert), .index requested candidate]
+        (.forcedInstance Γ (.mk arity ψ fiber patches tag) t tuple requested
+          (instanceTerm value tuple) (instanceType fiber tuple))
 
 /-- The independent mathematical side condition of each local test. -/
 def Rule.condition : Rule prem goal → Prop
@@ -496,6 +523,11 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact TypeEq.family hA hB he
   | reflTerm =>
     exact TermEq.refl children.1
+  | transTerm =>
+    have h : TermEq .. := children.1
+    have k : TermEq .. := children.2.1
+    exact TermEq.trans h.typings.1 k.typings.2 h k
+  | appEq => exact TermEq.applyCongr children.1 children.2.1 children.2.2.1
   | downUp => exact TermEq.computeDownUp children.1 children.2.1
   | upDown => exact TermEq.computeUpDown children.1 children.2.1
   | piBeta =>
@@ -526,7 +558,7 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | moving =>
     obtain ⟨hB, ho, _⟩ := children
     exact MarkForm.moving hB ho
-  | forcedEquation =>
+  | forcedEquation | instanceEquation =>
     have result : ForcedAt .. := children.1
     exact result.equation.derives
   | forcedCodeEquation =>
@@ -608,6 +640,11 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     change _ = _ at hindex
     exact ⟨⟨hΓ, TermEq.forcePatch hs hΓ hψ hpatch hface⟩, hlevel,
       rfl, hψ, _, _, hindex.symm ▸ hpatch, hface, rfl⟩
+  | forceInstance =>
+    obtain ⟨hΓ, hs, hψ, hpatch, hface, hindex, _⟩ := children
+    change _ = _ at hindex
+    exact ⟨⟨hΓ, TermEq.forcePatch hs hΓ hψ hpatch hface⟩, hψ, _, _,
+      hindex.symm ▸ hpatch, hface, rfl, rfl⟩
 
 /-- A proof-free occurrence forest. Each node stores its rule, ordered children
 and following siblings. Scoped syntax and literal requests are in its indices. -/
@@ -646,6 +683,19 @@ theorem verify_sound {proof : Forest [.forced Γ E s tuple i result type]}
   ((verify proof).get (by simpa using accepted)).down
 
 end
+
+/-- Replay a forcing request whose output is indexed by actual insertion. -/
+def verifyForcedInstance {Γ : Block k n} {E : Label k n arity level} {s result : Term k n}
+    {tuple : ShapeTuple k arity} {i : Nat} {A : TypeAt k n level}
+    (proof : Forest [.forcedInstance Γ E s tuple i result A]) :
+    Option (PLift (ForcedAt Γ E s tuple i result A)) :=
+  proof.replay.map (fun evidence => ⟨evidence.down.1⟩)
+
+theorem verifyForcedInstance_sound {Γ : Block k n} {E : Label k n arity level} {s result : Term k n}
+    {tuple : ShapeTuple k arity} {i : Nat} {A : TypeAt k n level}
+    {proof : Forest [.forcedInstance Γ E s tuple i result A]}
+    (accepted : (verifyForcedInstance proof).isSome = true) : ForcedAt Γ E s tuple i result A :=
+  ((verifyForcedInstance proof).get (by simpa using accepted)).down
 
 /-- Replay selection at the explicitly written position and fiber level. -/
 def verifyForcedCode {Γ : Block k n} {E : Label k n arity 1} {s result : Term k n}
@@ -801,6 +851,18 @@ theorem verify_iff_decorated {k n arity : Nat} {Γ : Block k n} {E : Label k n a
     exact proof.decorates (by simpa [verify] using h)
   · rintro ⟨d, rfl⟩
     exact verify_complete d
+
+/-- A certificate for a nonliteral endpoint must decorate every written premise. -/
+theorem verifyForcedInstance_iff_decorated {Γ : Block k n} {E : Label k n arity level}
+    {s result : Term k n} {tuple : ShapeTuple k arity} {i : Nat} {A : TypeAt k n level}
+    (proof : Forest [.forcedInstance Γ E s tuple i result A]) :
+    (verifyForcedInstance proof).isSome = true ↔
+      ∃ d : Decorated [.forcedInstance Γ E s tuple i result A], d.erase = proof := by
+  constructor
+  · intro h
+    exact proof.decorates (by simpa [verifyForcedInstance] using h)
+  · rintro ⟨d, rfl⟩
+    simpa [verifyForcedInstance] using d.replays
 
 /-- Typing replay succeeds exactly when the supplied forest has a decoration. -/
 theorem verifyTyping_iff_decorated {Γ : Block k n} {t : Term k n} {A : TypeAt k n level}
