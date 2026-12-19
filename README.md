@@ -291,6 +291,53 @@ corresponding source and dependencies. Interpreting them still requires a
 model with enough levels for each proof and the relevant comparison. There
 is no single finite height for the unrestricted family of identities.
 
+## Check an explicit mRsk section
+
+[Section.check](RzkSource/C1/SectionElaboration.lean) reads one canonical
+UTF-8 section in a supplied directed environment. Use LF, one space at
+each printed separator and a final newline. This Lean API has no CLI flag.
+
+```text
+#import Lib
+#section S
+#variable (x : A)
+#variable (y : A)
+#define pick : A := Lib.relay.{0} x
+#end S
+```
+
+The [tests](tests/source/c1/SectionElaboration.lean) supply the exact
+environment for these bytes, including two earlier declarations and the
+origin key `S.pick`. The public name after section exit is `pick`.
+The prefix contains A : U n, a,b : El[n] A and an external term p supplied
+by a checked projection to a or b. A may require a grant at this very
+level. Section closure keeps that prefix and abstracts x then y, including
+both annotations when the body is ⋆. A separate shape case uses one
+`#variable [i : II]` and `#define pick : D := w i` to form a plain section.
+
+```sh
+lake --wfail build RzkSource.C1.SectionElaboration
+lake env lean -j1 -DwarningAsError=true tests/source/c1/SectionElaboration.lean
+```
+
+Only a transparent identity or a whole-export alias to it can be imported.
+Supply resolved declarations newest first. For a transparent export marked
+`implicit:A`, the checker recovers A from the type El[n] A of an ordinary
+argument, or accepts `Lib.relay.{0} {A := A} x`. An ordinary transparent
+export instead takes `Lib.id.{0} A x`. No inference chooses a level.
+At Unit the pattern cannot recover a code. Supply `{A := quote[0] Unit}`
+or the positional `(quote[0] Unit)`. Both conversions are checked. The
+supported lift uses an explicit `up[n] x` at expected type `Lift[n] A`.
+
+The first argument to `check` limits the input byte count. Success gives
+[Elaborates](RzkSource/C1/SectionSource.lean), the exact source positions,
+import path, grants and insertion decisions, and [C1 replay](RzkSource/C1/SectionReplay.lean)
+with typing and a bound on proof levels. Use `recheck` for untrusted
+evidence. It recomputes against the current bytes and environment.
+The claims are relative to the supplied prefix and resolved earlier
+declarations. Imported file correspondence, arbitrary schema arguments,
+modal elaboration and model interpretation remain open.
+
 ## Replay a forced function endpoint
 
 The [C1 endpoint test](tests/c1/EndpointApplication.lean) uses a variable
