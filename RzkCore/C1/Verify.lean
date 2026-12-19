@@ -275,8 +275,15 @@ inductive Rule : List Goal → Goal → Type
   | familyEq {Γ : Block k n} {t : Term k n} {u : Term k n} : Rule [.form Γ (.family t), .form Γ (.family u), .termEq Γ t u .marked]
       (.typeEq Γ (.family t) (.family u))
   | reflTerm {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A] (.termEq Γ t t A)
+  | symmTerm {Γ : Block k n} {A : TypeAt k n level} {t u : Term k n} :
+      Rule [.termEq Γ t u A] (.termEq Γ u t A)
   | transTerm {Γ : Block k n} {A : TypeAt k n level} {t u v : Term k n} :
       Rule [.termEq Γ t u A, .termEq Γ u v A] (.termEq Γ t v A)
+  /-- Only the second premise is under the new ordinary binder. -/
+  | lamEq {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {t u : Term k (n + 1)} :
+      Rule [.form Γ (.pi (.mk A B)), .termEq (Γ.snoc A) t u B]
+        (.termEq Γ (.lam (.mk A B) t) (.lam (.mk A B) u) (.pi (.mk A B)))
   /-- The fixed product annotation determines both instances. The argument
   equality supplies the right-to-left conversion by single insertion. -/
   | appEq {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
@@ -523,10 +530,14 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact TypeEq.family hA hB he
   | reflTerm =>
     exact TermEq.refl children.1
+  | symmTerm =>
+    have h : TermEq .. := children.1
+    exact TermEq.symm h.typings.2 h.typings.1 h
   | transTerm =>
     have h : TermEq .. := children.1
     have k : TermEq .. := children.2.1
     exact TermEq.trans h.typings.1 k.typings.2 h k
+  | lamEq => exact TermEq.abstractCongr children.1 children.2.1
   | appEq => exact TermEq.applyCongr children.1 children.2.1 children.2.2.1
   | downUp => exact TermEq.computeDownUp children.1 children.2.1
   | upDown => exact TermEq.computeUpDown children.1 children.2.1

@@ -72,15 +72,15 @@ local infixr:65 " ::ᶠ " => prepend
 
 variable {u v : Nat}
 
-private def varAt {Γ : Block k n} (h : Forest [.valid Γ]) (i : Fin n) :
+def varAt {Γ : Block k n} (h : Forest [.valid Γ]) (i : Fin n) :
     Forest [.typing Γ (.var i) (Γ.lookup i).type] :=
   .cons (.lookup i) h .nil
 
-private def extend {Γ : Block k n} {A : TypeAt k n level}
+def extend {Γ : Block k n} {A : TypeAt k n level}
     (h : Forest [.valid Γ]) (hA : Forest [.form Γ A]) : Forest [.valid (Γ.snoc A)] :=
   .cons .snoc (h ::ᶠ hA) .nil
 
-private def validContext (u v : Nat) : Forest [.valid (context u v)] :=
+def validContext (u v : Nat) : Forest [.valid (context u v)] :=
   let h : Forest [.valid (codes u v)] :=
     extend (extend (leaf .empty) (leaf .universeForm)) (leaf .universeForm)
   let hb : Forest [.valid (pointed u v)] := extend h (.cons .elForm (varAt h 1) .nil)

@@ -591,13 +591,13 @@ private def introducedDeclaration (address : Address) (position : Nat) :
     Rule premises goal → Option DeclarationOrigin
   | .fixed (n := n) | .moving (n := n) =>
     if position == n then some (.observer address) else none
-  | .pi (n := n) | .lam (n := n) | .piBeta (n := n) =>
+  | .pi (n := n) | .lam (n := n) | .lamEq (n := n) | .piBeta (n := n) =>
     if position == n then some (.root (address ++ [1]) position) else none
   | _ => none
 
 /-- Resolve a position read in a node's scope to its declaration address.
 Child 1 introduces a declaration for observer typing, product codomain
-formation, and the two ordinary abstraction-body premises. Premises-first
+formation, and ordinary abstraction bodies for typing, equality or β. Premises-first
 order selects the innermost introducing scope at that position. Earlier
 declarations retain their original prefix positions. -/
 def Report.declarationOrigin (report : Report) (node : Occurrence)
