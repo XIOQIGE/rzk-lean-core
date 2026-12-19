@@ -458,6 +458,32 @@ the map v, its section law and the contraction remain open. These maps
 use no η or FunExt. The source, installed CLI and model comparison for
 constant finality need separate checks.
 
+### Applying the forward map
+
+[FinalityApplication](RzkSource/C1/FinalityApplication.lean) checks the
+two ordinary applications that expose the component. Write s for the
+forward map and h for an incoming section. The new variable a is
+introduced after h.
+
+```text
+s h      ≡ λ a. λ [j]. (h @ j) a   : Π a, hom (El B) (f a) b
+(s h) a  ≡ λ [j]. (h @ j) a        : hom (El B) (f a) b
+```
+
+`accept` replays the original map and the section with the same patch
+requests. `sound` derives both equalities from those checked typings.
+The left sides retain the exact applications and their weakened
+annotations. `compute` also works when a preceding equality supplies
+the lambda on the right. It preserves a dependent codomain by lifting
+the projection under the binder before inserting the standing variable.
+These are derived judgments using existing replay rules. To use the
+second equality inside evaluation still requires congruence there.
+
+```sh
+lake --wfail build RzkSource.C1.FinalityApplication
+lake env lean -j1 -DwarningAsError=true tests/source/c1/FinalityApplication.lean
+```
+
 ### Directed β in the composite
 
 [FinalityBeta](RzkSource/C1/FinalityBeta.lean) starts with the
