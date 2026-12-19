@@ -259,6 +259,14 @@ inductive TermEq : {k n level : Nat} →
   | line {Γ : Block k n} {a b : IntervalExpr k} :
       HasType Γ (.line a) .marked → HasType Γ (.line b) .marked →
       ShapeEqual Γ.guard a b → TermEq Γ (.line a) (.line b) .marked
+  /-- Fixed product annotation. The only changing slot is the body,
+  compared in the extended block. Both abstractions are typed at that product. -/
+  | lamCongr {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {t u : Term k (n + 1)} :
+      HasType Γ (.lam (.mk A B) t) (.pi (.mk A B)) →
+      HasType Γ (.lam (.mk A B) u) (.pi (.mk A B)) →
+      TermEq (Γ.snoc A) t u B →
+      TermEq Γ (.lam (.mk A B) t) (.lam (.mk A B) u) (.pi (.mk A B))
   /-- Fixed-binder application congruence. Both terms are typed at the left
   instance, including the conversion of the right result. -/
   | appCongr {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
@@ -914,6 +922,10 @@ private theorem transportTermEq (T : Transport) {k n level : Nat} {Γ : Block k 
   | .line ht hu heq => by
     exact .line (transportTyping T ht hs) (transportTyping T hu hs)
       ⟨(T.guarded hs).entails heq.1, (T.guarded hs).entails heq.2⟩
+  | .lamCongr hl hr htu =>
+    have hl' := transportTyping T hl hs
+    .lamCongr hl' (transportTyping T hr hs)
+      (transportTermEq T htu (T.bind hs hl'.formation.piPremises.1))
   | .appCongr hl hr hfg hab => by
     have hl' := transportTyping T hl hs
     have hr' := transportTyping T hr hs
@@ -1373,6 +1385,14 @@ theorem HasType.apply {Γ : Block k n} {A : TypeAt k n domainLevel}
     (hf : HasType Γ f (.pi (.mk A B))) (hΓ : Valid Γ) (ha : HasType Γ a A) :
     HasType Γ (.app (.mk A B) f a) (B.subst (Substitution.single a)) :=
   .app hf.formation hf ha (hf.formation.piPremises.2.subst (.single hΓ ha))
+
+/-- The two body typings supply both abstractions at one and the same
+dependent product. The binder and its annotations remain fixed. -/
+theorem TermEq.abstractCongr {Γ : Block k n} {A : TypeAt k n domainLevel}
+    {B : TypeAt k (n + 1) bodyLevel} {t u : Term k (n + 1)}
+    (hPi : Form Γ (.pi (.mk A B))) (htu : TermEq (Γ.snoc A) t u B) :
+    TermEq Γ (.lam (.mk A B) t) (.lam (.mk A B) u) (.pi (.mk A B)) :=
+  .lamCongr (.lam hPi htu.typings.1) (.lam hPi htu.typings.2) htu
 
 /-- Apply equal functions to equal arguments with the identical annotation.
 The right result starts at B[b]. Single insertion converts it back to B[a]. -/

@@ -397,6 +397,37 @@ with a different evaluation tuple fails Lean's type check.
 template at the supplied levels. Inverse laws, the contraction argument,
 and correspondence with mRsk source bytes remain open.
 
+## Transpose a pointwise family of arrows
+
+[FinalityTranspose](RzkSource/C1/FinalityTranspose.lean) uses the same
+four standing declarations. Put `g = λ _. b` and `L = λ w. λ a. w a` on T.
+The input P weakens to the result of the forward map above.
+
+```text
+P = Π a : El A, hom (El B) (f a) b
+λ z. λ [i]. λ a. (z a) @ i  :  P → hom T (L f) (L g)
+```
+
+```sh
+lake --wfail build RzkSource.C1.FinalityTranspose
+lake env lean -j1 -DwarningAsError=true tests/c1/LambdaCongruence.lean
+lake env lean -j1 -DwarningAsError=true tests/source/c1/FinalityTranspose.lean
+```
+
+`FinalityTranspose.checked u v .expanded` gives the endpoints
+`λ a. f a` and `λ a. g a`. On the terminal face the verifier forces
+`(z a) @ i` to b, then reverses β for `g a`. Ordinary abstraction
+congruence checks a common product and the body equality under its binder.
+`FinalityTranspose.checked u v .applied` also reverses β at T to give
+the displayed applications of L. Both certificates type the whole interval.
+
+The verifier checks the supplied derivations. A wrong patch or a missing
+face entailment invalidates that derivation. The second form supplies an
+input to v in [the one-sided proof](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/707#issuecomment-7630089798).
+Building v, its section law and the contraction still requires further
+work. Neither judgment uses η or FunExt. Source elaboration, CLI support
+for this map and model validity remain open.
+
 ## Check evaluation at the identity
 
 [YonedaEvaluation](RzkSource/C1/YonedaEvaluation.lean) checks this map in
