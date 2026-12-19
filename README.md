@@ -278,6 +278,33 @@ or an inadmissible tuple fails replay. These Lean certificates cover an
 endpoint step of constant finality. Source elaboration, the contraction
 proof and model interpretation remain open.
 
+## Check the forward components map
+
+[FinalityComponents](RzkSource/C1/FinalityComponents.lean) checks the first
+map used in constant finality. For supplied levels u and v take A : U u,
+B : U v, b : El B and f : T with T = El A → El B in that order.
+
+```text
+λ η. λ a. λ [i]. (η @ i) a
+  : hom T f (λ _. b) → Π a : El A, hom (El B) (f a) b
+```
+
+```sh
+lake --wfail build RzkSource.C1.FinalityComponents
+lake env lean -DwarningAsError=true tests/source/c1/FinalityComponents.lean
+```
+
+[PlainHom](RzkSource/C1/PlainHom.lean) puts the two endpoint patches at
+positions 0 and 1 on a fresh final coordinate. The verifier checks the
+body on the entire interval. The left face uses the first patch and the
+right face uses the second patch followed by ordinary β. Reversing an
+occurrence fails replay. Attaching the original certificate to a term
+with a different evaluation tuple fails Lean's type check.
+
+`FinalityComponents.checked u v` proves the judgment for this annotated
+template at the supplied levels. Inverse laws, the contraction argument,
+and correspondence with mRsk source bytes remain open.
+
 ## Check explicit mark instructions
 
 [MarkInstruction.check](RzkSource/C1/MarkInstruction.lean) takes scoped syntax
