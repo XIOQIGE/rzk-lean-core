@@ -37,9 +37,9 @@ done
 cmp "$fixtures/mixed.mrsk.md" "$source"
 
 # A binder next to an identifier would fuse with the name in ASCII.
-printf 'fΠ(x:A),gΣ[i:II],B' >tight.mrsk
-printf 'f Pi(x:A),g Sigma[i:II],B' >want-ascii
-printf 'f Π(x:A),g Σ[i:𝕀],B' >want-unicode
+printf 'fΠ(x:A),gΣ[i:II],⟨Π[j:II],D⟩ᵐΠ(y:B),T' >tight.mrsk
+printf 'f Pi(x:A),g Sigma[i:II],<Pi[j:II],D>^mPi(y:B),T' >want-ascii
+printf 'f Π(x:A),g Σ[i:𝕀],⟨Π[j:𝕀],D⟩ᵐΠ(y:B),T' >want-unicode
 for style in ascii unicode; do
   run format "--$style" tight.mrsk >spaced.mrsk
   cmp "want-$style" spaced.mrsk

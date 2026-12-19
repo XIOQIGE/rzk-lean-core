@@ -291,7 +291,11 @@ private def render (style : Style) (doc : Document) : ByteArray := Id.run do
         output := output.push 32
       output := output ++ (piece.print style).toUTF8
       cursor := t.span.stop
-    wordEnd := if wordChar t.text.back then some t.span.stop else none
+    -- The m/f in a closing tag belongs to the operator. Consult its
+    -- grammatical role so that the decision is independent of style.
+    wordEnd := match piece with
+      | .verbatim text => if wordChar text.back then some t.span.stop else none
+      | .builtin .. => none
   return output ++ doc.revision.extract cursor doc.revision.size
 
 -- Only the complete, comment-free selector profile has a canonical layout.
@@ -319,6 +323,8 @@ def format (style : Style) (bytes : ByteArray) (markdown := false) : Except Diag
     | throw ⟨0, "could not reparse formatted output"⟩
   unless src.canonical == dst.canonical do
     throw ⟨0, "formatting changed the concrete syntax"⟩
+  unless render style dst == out do
+    throw ⟨0, "formatted token boundaries are unstable"⟩
   return out
 
 end RzkSource.C1.Format

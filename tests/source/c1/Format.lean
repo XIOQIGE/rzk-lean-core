@@ -131,6 +131,26 @@ private def locations : Bool := Id.run do
 #guard roundTrips "(f)Π(x:A),B" "(f)Π(x:A),B" "(f)Pi(x:A),B"
 #guard roundTrips "f{-Π-}Π(x:A),B" "f{-Π-}Π(x:A),B" "f{-Π-}Pi(x:A),B"
 
+-- The ASCII tag's last letter does not make the tag a word. Exercise
+-- both paths even when the entire expression has no spaces.
+#guard roundTrips "⟨Π[i:II],D⟩ᵐΠ(x:A),B"
+  "⟨Π[i:𝕀],D⟩ᵐΠ(x:A),B" "<Pi[i:II],D>^mPi(x:A),B"
+#guard roundTrips "<Π[i:𝕀],D>^fΣ(x:A),B"
+  "⟨Π[i:𝕀],D⟩ᶠΣ(x:A),B" "<Pi[i:II],D>^fSigma(x:A),B"
+
+private def adjacency : Bool := Id.run do
+  for lead in ["f", "0", "φ", "X'", "(f)", "\"Pi\"", "f{-comment-}", "s@i", "t[i↦j]",
+      "⟨Π[i:II],D⟩", "⟨Π[i:II],D⟩ᵐ", "⟨Π[i:II],D⟩ᶠ", "<Pi[i:II],D>^m", "<Pi[i:II],D>^f"] do
+    for op in ["Π", "Σ", "λ", "\\"] do
+      for arg in ["(x:A)", "[i:II]", "[j≤i]"] do
+        let sep := if op == "λ" || op == "\\" then "⇒" else ","
+        let s := lead ++ op ++ arg ++ sep ++ "A"
+        let some u := prints .unicode s | return false
+        let some a := prints .ascii s | return false
+        unless roundTrips s u a do return false
+  return true
+#guard adjacency
+
 #print axioms parse
 #print axioms format
 
