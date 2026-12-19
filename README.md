@@ -484,6 +484,26 @@ lake --wfail build RzkSource.C1.FinalityApplication
 lake env lean -j1 -DwarningAsError=true tests/source/c1/FinalityApplication.lean
 ```
 
+### Evaluating the actual component
+
+[FinalityEvaluation](RzkSource/C1/FinalityEvaluation.lean) starts with
+the unreduced ordinary applications of s. For a free i, it proves
+
+```text
+((s h) a) @ i      ≡ (h @ i) a   : El B
+λ a. ((s h) a) @ i ≡ L (h @ i)   : El A → El B
+```
+
+Apply λ z. z @ i to the equal sections, then compute both applications
+by ordinary β. This supplies the comparison with the explicit redex
+below. The outer directed abstraction and the neutral shape path
+remain open.
+
+```sh
+lake --wfail build RzkSource.C1.FinalityEvaluation
+lake env lean -j1 -DwarningAsError=true tests/source/c1/FinalityEvaluation.lean
+```
+
 ### Directed β in the composite
 
 [FinalityBeta](RzkSource/C1/FinalityBeta.lean) starts with the
