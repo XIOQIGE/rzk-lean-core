@@ -213,6 +213,49 @@ The first proof of `usePick` then fails against the regenerated module.
 The second proves `Generated.pick x (!x) = !x` using the new
 `Generated.pick_eq`. Both runs are for the bounded Bool interpretation.
 
+## Check one supplied mRsk level assignment
+
+[Instance.check](RzkSource/C1/UniverseInstance.lean) is a Lean API for
+[resolved declarations](RzkSource/C1/LevelPlan.lean). Supply the earlier
+exports newest first, the declaration, one natural number per declared
+level in order, a strict height, and the grants for external assumptions.
+
+```sh
+lake --wfail build RzkSource.C1.UniverseInstance
+lake env lean -DwarningAsError=true tests/source/c1/UniverseInstance.lean
+```
+
+For example, the same identity succeeds at level 0 with height 2 and at
+level 1 with height 3. The second assignment fails at height 2.
+
+```lean
+import RzkSource.C1.UniverseInstance
+open RzkSource.C1.Instance
+
+def ident : Decl :=
+  { key := { repository := "demo", revision := "r1", path := "Main.mrsk",
+             name := "id", profile := "Decl 0.1" }
+    names := ["u"]
+    bounds := []
+    body := .identity (some (.var 0)) (.var 0) (.var 0) .value }
+
+#guard (check [] ident [0] 2 []).toOption.isSome
+#guard (check [] ident [1] 3 []).toOption.isSome
+#guard (check [] ident [1] 2 []).toOption.isNone
+```
+
+The fragment covers id, dependent pack, explicit up and down, a quoted
+universe, Unit with conversion evidence, and authorized Unit or code
+variables. Each import applies a whole earlier export to a level vector.
+The trace keeps its source, arguments, original maxima and proof fields.
+Use `recheck` with the current inputs to reject a stale cached result.
+
+`check_sound` gives the instantiated constraints and checked C1 typing
+for this assignment. Both the target and every written premise must fit
+strictly below the height. An authorized variable remains in the context.
+Reading bytes into these plans, applying ordinary term arguments, and
+validity for every assignment are separate obligations.
+
 ## Check explicit mark instructions
 
 [MarkInstruction.check](RzkSource/C1/MarkInstruction.lean) takes scoped syntax

@@ -647,6 +647,14 @@ def Report.targetLevel (report : Report) : Nat := maxLevel report.targetLevels
 /-- Maximum written level in the supplied certificate, with every premise. -/
 def Report.proofLevel (report : Report) : Nat := maxLevel report.proofLevels
 
+theorem Report.le_targetLevel (report : Report) {level : Nat}
+    (h : level ∈ report.targetLevels) : level ≤ report.targetLevel :=
+  level_le_maxLevel h
+
+theorem Report.le_proofLevel (report : Report) {level : Nat}
+    (h : level ∈ report.proofLevels) : level ≤ report.proofLevel :=
+  level_le_maxLevel h
+
 /-- Localization L §1 asks for one level above the indexed data, as well as
 room for all certificate levels. Classifier and collecting universes are
 separate semantic choices. -/
@@ -660,11 +668,11 @@ theorem Report.proof_le_reserve (report : Report) : report.proofLevel ≤ report
 
 theorem Report.targetLevel_bounded (report : Report) {level : Nat}
     (h : level ∈ report.targetLevels) : level < report.reserve :=
-  Nat.lt_of_le_of_lt (level_le_maxLevel h) report.target_lt_reserve
+  Nat.lt_of_le_of_lt (report.le_targetLevel h) report.target_lt_reserve
 
 theorem Report.proofLevel_bounded (report : Report) {level : Nat}
     (h : level ∈ report.proofLevels) : level ≤ report.reserve :=
-  Nat.le_trans (level_le_maxLevel h) report.proof_le_reserve
+  Nat.le_trans (report.le_proofLevel h) report.proof_le_reserve
 
 /-- Compute the occurrence report of a written forest. Use `audit` to require
 successful replay at the supported forcing boundary. -/
