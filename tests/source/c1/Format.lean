@@ -120,6 +120,17 @@ private def locations : Bool := Id.run do
 #guard badAt "#define bad-name- : A := x" "#define bad-name".utf8ByteSize
 #guard badAt "A <= " "A <= ".utf8ByteSize
 
+-- A Unicode binder can be adjacent to a word. Both styles introduce the
+-- necessary separator without merging identifiers or shifting source spans.
+#guard roundTrips "fΠ(x:A),B" "f Π(x:A),B" "f Pi(x:A),B"
+#guard roundTrips "fΣ(x:A),B" "f Σ(x:A),B" "f Sigma(x:A),B"
+#guard roundTrips "xΣ[i:II],F" "x Σ[i:𝕀],F" "x Sigma[i:II],F"
+#guard roundTrips "aΠ[i:II],B" "a Π[i:𝕀],B" "a Pi[i:II],B"
+#guard roundTrips "φ'Π(x:A),x" "φ' Π(x:A),x" "φ' Pi(x:A),x"
+#guard roundTrips "φΠ(x:A),x" "φ Π(x:A),x" "φ Pi(x:A),x"
+#guard roundTrips "(f)Π(x:A),B" "(f)Π(x:A),B" "(f)Pi(x:A),B"
+#guard roundTrips "f{-Π-}Π(x:A),B" "f{-Π-}Π(x:A),B" "f{-Π-}Pi(x:A),B"
+
 #print axioms parse
 #print axioms format
 

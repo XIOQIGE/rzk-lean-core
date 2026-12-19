@@ -281,10 +281,17 @@ def parse (bytes : ByteArray) (markdown := false) : Except Diagnostic Document :
 private def render (style : Style) (doc : Document) : ByteArray := Id.run do
   let mut cursor := 0
   let mut output := ByteArray.empty
+  let mut wordEnd : Option Nat := none
   for t in doc.tokens, piece in doc.canonical do
-    if let .builtin _ _ := piece then
-      output := output ++ doc.revision.extract cursor t.span.start ++ (piece.print style).toUTF8
+    if let .builtin _ ascii := piece then
+      output := output ++ doc.revision.extract cursor t.span.start
+      -- In fΠ(x:A),B the glyph delimits a new token but the word Pi
+      -- would fuse with f. Normalize the gap in both styles.
+      if wordEnd == some t.span.start && ascii.toList.head?.any initial then
+        output := output.push 32
+      output := output ++ (piece.print style).toUTF8
       cursor := t.span.stop
+    wordEnd := if wordChar t.text.back then some t.span.stop else none
   return output ++ doc.revision.extract cursor doc.revision.size
 
 -- Only the complete, comment-free selector profile has a canonical layout.
@@ -308,7 +315,8 @@ def format (style : Style) (bytes : ByteArray) (markdown := false) : Except Diag
         pure printed
       | .error _ => pure (render style src)
     else pure (render style src)
-  let dst ← parse out markdown
+  let .ok dst := parse out markdown
+    | throw ⟨0, "could not reparse formatted output"⟩
   unless src.canonical == dst.canonical do
     throw ⟨0, "formatting changed the concrete syntax"⟩
   return out

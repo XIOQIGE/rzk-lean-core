@@ -36,6 +36,19 @@ for style in unicode ascii; do
 done
 cmp "$fixtures/mixed.mrsk.md" "$source"
 
+# A binder next to an identifier would fuse with the name in ASCII.
+printf 'fΠ(x:A),gΣ[i:II],B' >tight.mrsk
+printf 'f Pi(x:A),g Sigma[i:II],B' >want-ascii
+printf 'f Π(x:A),g Σ[i:𝕀],B' >want-unicode
+for style in ascii unicode; do
+  run format "--$style" tight.mrsk >spaced.mrsk
+  cmp "want-$style" spaced.mrsk
+  for next in unicode ascii; do
+    run format "--$next" spaced.mrsk >twice
+    cmp "want-$next" twice
+  done
+done
+
 # A changed layout already invalidates the exact-source export, before any
 # change of the selected binder. Generating fresh evidence restores verification.
 printf '#define\tpick(A:U 0)(x:A)(y:A):A:=x\r\n' >in.mrsk

@@ -93,7 +93,9 @@ and [ASCII](tests/source/format/ascii.mrsk.md) examples.
   double-quoted literals, `--` comments, nested `{- ... -}` comments, prose
   and inactive fences in both styles. Expression nesting is bounded at 128.
 * It normalizes internal spacing in bare selector v1 declarations and
-  retains their outer whitespace. Other forms retain all gaps. The reader
+  retains their outer whitespace. Both styles insert a space where a
+  binder keyword would fuse with the previous word, as in `fΠ(x:A),B`.
+  Other gaps remain unchanged. The reader
   compares the complete sequence of grammatical tokens after printing.
   It leaves binding, operator interpretation, levels and typing to the
   selected language profile.
