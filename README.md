@@ -424,9 +424,39 @@ the displayed applications of L. Both certificates type the whole interval.
 The verifier checks the supplied derivations. A wrong patch or a missing
 face entailment invalidates that derivation. The second form supplies an
 input to v in [the one-sided proof](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/707#issuecomment-7630089798).
-Building v, its section law and the contraction still requires further
-work. Neither judgment uses η or FunExt. Source elaboration, CLI support
-for this map and model validity remain open.
+
+### Postcomposition in the induction motive
+
+[FinalityPostcomposition](RzkSource/C1/FinalityPostcomposition.lean)
+checks θ before the proposed induction on a path from identity to L.
+Write H = hom T f g and D(k) = hom T (k f) (k g). The two live face
+equations for h give the endpoints of the following map by congruence
+in the argument of k.
+
+```text
+λ k. λ h. λ [i]. k (h @ i) : Π (k : T → T), H → D(k)
+```
+
+`checked` proves this typing at all supplied levels u and v. `applied`
+checks the outer β step at both operators. At L the codomain is the
+literal applied label from the transpose. At identity it still displays
+the two applications of the identity function.
+
+[FinalityIdentity](RzkSource/C1/FinalityIdentity.lean) uses ordinary β
+and two typed insertions to compare D(id) with H, keeping the original
+patch order. The intermediate type is hom T f (id g). After weakening
+this comparison under h, `Identity.imageTyping` checks θ(id)(h) at H.
+
+```sh
+lake --wfail build RzkSource.C1.FinalityIdentity
+lake env lean -j1 -DwarningAsError=true tests/source/c1/FinalityPostcomposition.lean
+lake env lean -j1 -DwarningAsError=true tests/source/c1/FinalityIdentity.lean
+```
+
+The propositional equation θ(id)(h) = h, the path from identity to L,
+the map v, its section law and the contraction remain open. These maps
+use no η or FunExt. The source, installed CLI and model comparison for
+constant finality need separate checks.
 
 ## Check evaluation at the identity
 
