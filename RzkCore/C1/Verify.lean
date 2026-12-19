@@ -13,7 +13,8 @@ the guard, selected index and literal result comparisons at their occurrences.
 
 This fragment covers formation of marked extensions with arbitrary ordered
 patch lists, the displayed atomic rules, level-indexed quotation and decoding,
-family conversion, evaluation typing on admitted tuples, and forced evaluation
+both composites of explicit lift maps, family conversion, evaluation typing
+on admitted tuples, and forced evaluation
 at level zero with a variable, line or star result at an atomic type. The lookup and
 forcing nodes expand to `Valid.variable` and `TermEq.forcePatch`. The latter
 builds both endpoint typings by insertion from the checked section, patch and
@@ -196,6 +197,8 @@ inductive Rule : List Goal → Goal → Type
   | universeForm {Γ : Block k n} : Rule [] (.form Γ (.universe uLevel))
   | elForm {Γ : Block k n} {code : Term k n} :
       Rule [.typing Γ code (.universe level)] (.form Γ (.el level code))
+  | liftForm {Γ : Block k n} {A : TypeAt k n level} :
+      Rule [.form Γ A] (.form Γ (.lift A))
   | family {Γ : Block k n} {t : Term k n} : Rule [.typing Γ t .marked] (.form Γ (.family t))
   | identity {Γ : Block k n} {A : TypeAt k n level} {a b : Term k n} :
       Rule [.form Γ A, .typing Γ a A, .typing Γ b A] (.form Γ (.identity A a b))
@@ -236,6 +239,10 @@ inductive Rule : List Goal → Goal → Type
   | line {Γ : Block k n} : Rule [.form Γ .marked] (.typing Γ (.line r) .marked)
   | quote {Γ : Block k n} {A : TypeAt k n level} :
       Rule [.form Γ A, .form Γ (.universe level)] (.typing Γ (.quote A) (.universe level))
+  | up {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} :
+      Rule [.form Γ (.lift A), .typing Γ t A] (.typing Γ (.up A t) (.lift A))
+  | down {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} :
+      Rule [.form Γ A, .typing Γ t (.lift A)] (.typing Γ (.down A t) A)
   | identityRefl {Γ : Block k n} {A : TypeAt k n level} {a : Term k n} :
       Rule [.typing Γ a A] (.typing Γ (.refl A a) (.identity A a a))
   | j {Γ : Block k n} {A : TypeAt k n carrierLevel} {N : TypeAt k (n + 2) motiveLevel}
@@ -264,6 +271,11 @@ inductive Rule : List Goal → Goal → Type
   | familyEq {Γ : Block k n} {t : Term k n} {u : Term k n} : Rule [.form Γ (.family t), .form Γ (.family u), .termEq Γ t u .marked]
       (.typeEq Γ (.family t) (.family u))
   | reflTerm {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} : Rule [.typing Γ t A] (.termEq Γ t t A)
+  /-- Keep the intermediate lift formation visible even when the result is back at A. -/
+  | downUp {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} :
+      Rule [.form Γ (.lift A), .typing Γ t A] (.termEq Γ (.down A (.up A t)) t A)
+  | upDown {Γ : Block k n} {A : TypeAt k n level} {t : Term k n} :
+      Rule [.form Γ A, .typing Γ t (.lift A)] (.termEq Γ (.up A (.down A t)) t (.lift A))
   /-- Typed insertion supplies both endpoints at the same substituted codomain. -/
   | piBeta {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
       {body : Term k (n + 1)} {a : Term k n} :
@@ -424,6 +436,7 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | marked => exact Form.marked
   | universeForm => exact Form.universe
   | elForm => exact Form.el children.1
+  | liftForm => exact Form.lift children.1
   | family =>
     exact Form.family children.1
   | identity =>
@@ -454,6 +467,8 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
   | line =>
     exact HasType.line children.1
   | quote => exact HasType.quote children.1 children.2.1
+  | up => exact HasType.up children.1 children.2.1
+  | down => exact HasType.down children.1 children.2.1
   | identityRefl => exact HasType.identityReflexivity children.1
   | j =>
     obtain ⟨hΓ, ha, hN, hd, hb, he, _⟩ := children
@@ -481,6 +496,8 @@ theorem Rule.sound (rule : Rule prem goal) (side : rule.condition)
     exact TypeEq.family hA hB he
   | reflTerm =>
     exact TermEq.refl children.1
+  | downUp => exact TermEq.computeDownUp children.1 children.2.1
+  | upDown => exact TermEq.computeUpDown children.1 children.2.1
   | piBeta =>
     obtain ⟨hPi, hBody, hΓ, ha, _⟩ := children
     exact TermEq.computeLam (HasType.lam hPi hBody) hBody hΓ ha

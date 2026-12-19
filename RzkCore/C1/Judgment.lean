@@ -11,8 +11,9 @@ within a single block. Its extension types can use ordinary dependent
 variables in the body, ordered patches and observer.
 
 The fragment includes unit, the directed signature, universe formation,
-quotation and decoding at each natural level, dependent products
-with annotated abstraction, application and beta, dependent sums with pairing,
+quotation and decoding at each natural level, explicit lifts with both
+round trips, dependent products with annotated abstraction, application
+and beta, dependent sums with pairing,
 projections and typed beta, homogeneous identity with reflexivity, based
 elimination and reflexive computation, and directed extensions. Congruence is
 provided for the line term, family type and a single insertion into a fixed
@@ -23,9 +24,8 @@ ambient block. Executable verification and model interpretation are separate
 obligations under #705 and #710.
 
 The wider rule set tracked under #1590 still needs congruence for products, sums,
-identity, extensions and their terms (including entailed equal tuples), modal
-formation and box/open, lifts with up/down, and the equations for the
-missing constructors.
+identity, lifts, extensions and their terms (including entailed equal tuples),
+modal formation and box/open, and the equations for the missing constructors.
 Flat and locked contexts and block maps, general functionality of equal
 substitutions, context conversion and specified coercions (structural §§6–7)
 are further work.
@@ -141,6 +141,7 @@ inductive Form : {k n level : Nat} → Block k n → TypeAt k n level → Prop
   | marked : Form Γ .marked
   | universe : Form Γ (.universe u)
   | el : HasType Γ code (.universe level) → Form Γ (.el level code)
+  | lift {A : TypeAt k n level} : Form Γ A → Form Γ (.lift A)
   | family : HasType Γ t .marked → Form Γ (.family t)
   | pi {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel} :
       Form Γ A → Form (Γ.snoc A) B → Form Γ (.pi (.mk A B))
@@ -167,6 +168,10 @@ inductive HasType : {k n level : Nat} → Block k n → Term k n → TypeAt k n 
   | line : Form Γ .marked → HasType Γ (.line r) .marked
   | quote {A : TypeAt k n level} : Form Γ A → Form Γ (.universe level) →
       HasType Γ (.quote A) (.universe level)
+  | up {A : TypeAt k n level} : Form Γ (.lift A) → HasType Γ t A →
+      HasType Γ (.up A t) (.lift A)
+  | down {A : TypeAt k n level} : Form Γ A → HasType Γ t (.lift A) →
+      HasType Γ (.down A t) A
   | lam {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
       {body : Term k (n + 1)} :
       Form Γ (.pi (.mk A B)) → HasType (Γ.snoc A) body B →
@@ -244,6 +249,12 @@ inductive TermEq : {k n level : Nat} →
   | symm : HasType Γ u A → HasType Γ t A → TermEq Γ t u A → TermEq Γ u t A
   | trans : HasType Γ t A → HasType Γ v A → TermEq Γ t u A → TermEq Γ u v A → TermEq Γ t v A
   | convert : HasType Γ t B → HasType Γ u B → TermEq Γ t u A → TypeEq Γ A B → TermEq Γ t u B
+  | downUp {A : TypeAt k n level} :
+      HasType Γ (.down A (.up A t)) A → HasType Γ t A → HasType Γ (.up A t) (.lift A) →
+      TermEq Γ (.down A (.up A t)) t A
+  | upDown {A : TypeAt k n level} :
+      HasType Γ (.up A (.down A t)) (.lift A) → HasType Γ t (.lift A) → HasType Γ (.down A t) A →
+      TermEq Γ (.up A (.down A t)) t (.lift A)
   | line {Γ : Block k n} {a b : IntervalExpr k} :
       HasType Γ (.line a) .marked → HasType Γ (.line b) .marked →
       ShapeEqual Γ.guard a b → TermEq Γ (.line a) (.line b) .marked
@@ -393,6 +404,7 @@ private theorem Form.constructorPremises {Γ : Block k n} {P : TypeAt k n level}
     | .sigma (.mk A B) => Form Γ A ∧ Form (Γ.snoc A) B
     | .identity A a b => Form Γ A ∧ HasType Γ a A ∧ HasType Γ b A
     | .el u code => HasType Γ code (.universe u)
+    | .lift A => Form Γ A
     | .extension (.mk arity ψ B patches _) =>
       ∀ {i j face other value right}, i < j →
         PatchAt patches i face value → PatchAt patches j other right →
@@ -403,6 +415,7 @@ private theorem Form.constructorPremises {Γ : Block k n} {P : TypeAt k n level}
   case sigma hA hB => exact ⟨hA, hB⟩
   case identity hA ha hb => exact ⟨hA, ha, hb⟩
   case el hCode => exact hCode
+  case lift hA => exact hA
   case extension _ _ hOverlaps _ => exact hOverlaps
   all_goals trivial
 
@@ -410,6 +423,11 @@ private theorem Form.constructorPremises {Γ : Block k n} {P : TypeAt k n level}
 theorem Form.piPremises {Γ : Block k n} {A : TypeAt k n domainLevel}
     {B : TypeAt k (n + 1) bodyLevel} (h : Form Γ (.pi (.mk A B))) :
     Form Γ A ∧ Form (Γ.snoc A) B :=
+  h.constructorPremises
+
+/-- The lift remembers the exact lower type. -/
+theorem Form.liftPremise {Γ : Block k n} {A : TypeAt k n level} (h : Form Γ (.lift A)) :
+    Form Γ A :=
   h.constructorPremises
 
 /-- Recover the two formation premises of the shared sum annotation. -/
@@ -438,6 +456,20 @@ theorem Form.extensionOverlaps {Γ : Block k n} {ψ : Tope (k + arity)}
 
 theorem TypeEq.formations (h : TypeEq Γ A B) : Form Γ A ∧ Form Γ B := by
   cases h <;> exact ⟨by assumption, by assumption⟩
+
+/-- The two composites use the input typing for the formation of its own type.
+The other formation is a written premise of the replay node. -/
+theorem TermEq.computeDownUp {Γ : Block k n} {A : TypeAt k n level} {t : Term k n}
+    (hL : Form Γ (.lift A)) (ht : HasType Γ t A) :
+    TermEq Γ (.down A (.up A t)) t A :=
+  let hu := HasType.up hL ht
+  .downUp (.down ht.formation hu) ht hu
+
+theorem TermEq.computeUpDown {Γ : Block k n} {A : TypeAt k n level} {t : Term k n}
+    (hA : Form Γ A) (ht : HasType Γ t (.lift A)) :
+    TermEq Γ (.up A (.down A t)) t (.lift A) :=
+  let hd := HasType.down hA ht
+  .upDown (.up ht.formation hd) ht hd
 
 theorem TermEq.typings (h : TermEq Γ t u A) : HasType Γ t A ∧ HasType Γ u A := by
   cases h <;> exact ⟨by assumption, by assumption⟩
@@ -741,6 +773,7 @@ private theorem transportForm (T : Transport) {k n level : Nat} {Γ : Block k n}
   | .marked => .marked
   | .«universe» => .universe
   | .el hc => .el (transportTyping T hc hs)
+  | .lift hA => .lift (transportForm T hA hs)
   | .family ht => .family (transportTyping T ht hs)
   | .pi hA hB =>
     have hA' := transportForm T hA hs
@@ -771,6 +804,8 @@ private theorem transportTyping (T : Transport) {k n level : Nat} {Γ : Block k 
   | .star hA => .star (transportForm T hA hs)
   | .line hA => .line (transportForm T hA hs)
   | .quote hA hU => .quote (transportForm T hA hs) (transportForm T hU hs)
+  | .up hL ht => .up (transportForm T hL hs) (transportTyping T ht hs)
+  | .down hA ht => .down (transportForm T hA hs) (transportTyping T ht hs)
   | .lam hProduct hb =>
     have hProduct' := transportForm T hProduct hs
     .lam hProduct' (transportTyping T hb (T.bind hs hProduct'.piPremises.1))
@@ -863,6 +898,10 @@ private theorem transportTermEq (T : Transport) {k n level : Nat} {Γ : Block k 
   | .convert ht hu htu hAB => by
     exact .convert (transportTyping T ht hs) (transportTyping T hu hs)
       (transportTermEq T htu hs) (transportTypeEq T hAB hs)
+  | .downUp hl hr hu =>
+    .downUp (transportTyping T hl hs) (transportTyping T hr hs) (transportTyping T hu hs)
+  | .upDown hl hr hd =>
+    .upDown (transportTyping T hl hs) (transportTyping T hr hs) (transportTyping T hd hs)
   | .line ht hu heq => by
     exact .line (transportTyping T ht hs) (transportTyping T hu hs)
       ⟨(T.guarded hs).entails heq.1, (T.guarded hs).entails heq.2⟩

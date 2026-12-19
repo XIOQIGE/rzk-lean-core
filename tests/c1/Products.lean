@@ -43,8 +43,13 @@ private theorem argumentControl {Γ : Block k n} {A : TypeAt k n level} {t : Ter
   | .app _ _ ha _ => ha
   | .convert ht _ _ => argumentControl ht
   | .var .. | .line .. | .quote .. | .lam .. | .pair .. | .fst .. | .snd ..
-  | .abs .. | .eval .. | .identityRefl .. | .j .. => trivial
+  | .up .. | .down .. | .abs .. | .eval .. | .identityRefl .. | .j .. => trivial
 termination_by structural h
+
+-- Implicit promotion of star cannot be recovered by a chain of conversions.
+example {Γ : Block k n} : ¬ HasType Γ .star (.lift .unit) := by
+  intro h
+  exact Nat.succ_ne_zero 0 (argumentControl h)
 
 -- Changing only the earlier argument to star breaks the application, including
 -- derivations that follow it with conversion.

@@ -87,7 +87,7 @@ private theorem quoteAndBranchControl {Γ : Block k n} {A : TypeAt k n level} {t
   | .j _ _ _ hd _ _ _ => hd
   | .convert ht _ _ => quoteAndBranchControl ht
   | .var .. | .star .. | .line .. | .lam .. | .app .. | .pair .. | .fst .. | .snd ..
-  | .abs .. | .eval .. | .identityRefl .. => trivial
+  | .up .. | .down .. | .abs .. | .eval .. | .identityRefl .. => trivial
 termination_by structural h
 
 -- Even a chain of conversions cannot classify Uᵤ at its own level.
