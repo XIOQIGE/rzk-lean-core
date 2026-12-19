@@ -79,7 +79,7 @@ example : True := by
 private theorem quoteAndBranchControl {Γ : Block k n} {A : TypeAt k n level} {t : Term k n}
     (h : HasType Γ t A) :
     match (generalizing := false) t with
-    | .quote _ => level = 1
+    | .quote (level := u) _ => level = u + 1
     | .j A a N d _ _ => HasType Γ d (instantiateMotive N a (.refl A a))
     | _ => True :=
   match h with
@@ -89,6 +89,12 @@ private theorem quoteAndBranchControl {Γ : Block k n} {A : TypeAt k n level} {t
   | .var .. | .star .. | .line .. | .lam .. | .app .. | .pair .. | .fst .. | .snd ..
   | .abs .. | .eval .. | .identityRefl .. => trivial
 termination_by structural h
+
+-- Even a chain of conversions cannot classify Uᵤ at its own level.
+example {Γ : Block k n} (u : Nat) : ¬ HasType Γ (.quote (.universe u)) (.universe u) := by
+  intro h
+  have e : u + 1 = (u + 1) + 1 := quoteAndBranchControl h
+  exact Nat.ne_of_lt (Nat.lt_succ_self _) e
 
 example : ¬ CheckedTyping origin (.j carrier code motive code code (.refl carrier code)) branchType := by
   intro h
