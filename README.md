@@ -257,6 +257,27 @@ strictly below the height. An authorized variable remains in the context.
 Reading bytes into these plans, applying ordinary term arguments, and
 validity for every assignment are separate obligations.
 
+## Replay a forced function endpoint
+
+The [C1 endpoint test](tests/c1/EndpointApplication.lean) uses a variable
+section `η` of the plain interval extension from `f` to `λ _. b`. In the
+open block with codes A and B, `a : El₀ A`, `b : El₀ B` and
+`f : El₀ A → El₀ B`, the verifier checks `(η @ 0) a ≡ f a` and
+`(η @ 1) a ≡ b`. Both equalities hold at `El₀ B`.
+
+```sh
+lake --wfail build RzkCore.C1.Levels
+lake env lean -DwarningAsError=true tests/c1/EndpointApplication.lean
+```
+
+Use `verifyForcedInstance` for a selected occurrence with the exact inserted
+term and type. Application congruence keeps one product annotation and
+converts the right result to the left instance. The second endpoint also
+uses ordinary β and transitivity. An incorrect position, a missing face
+or an inadmissible tuple fails replay. These Lean certificates cover an
+endpoint step of constant finality. Source elaboration, the contraction
+proof and model interpretation remain open.
+
 ## Check explicit mark instructions
 
 [MarkInstruction.check](RzkSource/C1/MarkInstruction.lean) takes scoped syntax

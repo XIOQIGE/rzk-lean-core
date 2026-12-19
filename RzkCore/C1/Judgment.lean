@@ -15,9 +15,10 @@ quotation and decoding at each natural level, explicit lifts with both
 round trips, dependent products with annotated abstraction, application
 and beta, dependent sums with pairing,
 projections and typed beta, homogeneous identity with reflexivity, based
-elimination and reflexive computation, and directed extensions. Congruence is
-provided for the line term, family type and a single insertion into a fixed
-family. Decoding congruence keeps the code equality at the same universe.
+elimination and reflexive computation, and directed extensions. Congruence
+covers the line term, family type, a single insertion into a fixed family,
+and ordinary application at a shared product annotation. Decoding congruence
+keeps the code equality at the same universe.
 Hub #1666 supplies the initial set of rules for explicit replay in
 #1667. A `Checked` judgment pairs an open derivation with validity of its
 ambient block. Executable verification and model interpretation are separate
@@ -258,6 +259,14 @@ inductive TermEq : {k n level : Nat} →
   | line {Γ : Block k n} {a b : IntervalExpr k} :
       HasType Γ (.line a) .marked → HasType Γ (.line b) .marked →
       ShapeEqual Γ.guard a b → TermEq Γ (.line a) (.line b) .marked
+  /-- Fixed-binder application congruence. Both terms are typed at the left
+  instance, including the conversion of the right result. -/
+  | appCongr {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
+      {f g a b : Term k n} :
+      HasType Γ (.app (.mk A B) f a) (B.subst (Substitution.single a)) →
+      HasType Γ (.app (.mk A B) g b) (B.subst (Substitution.single a)) →
+      TermEq Γ f g (.pi (.mk A B)) → TermEq Γ a b A →
+      TermEq Γ (.app (.mk A B) f a) (.app (.mk A B) g b) (B.subst (Substitution.single a))
   | piBeta {Γ : Block k n} {A : TypeAt k n domainLevel} {B : TypeAt k (n + 1) bodyLevel}
       {body : Term k (n + 1)} {a : Term k n} :
       HasType Γ (.app (.mk A B) (.lam (.mk A B) body) a) (B.subst (Substitution.single a)) →
@@ -905,6 +914,11 @@ private theorem transportTermEq (T : Transport) {k n level : Nat} {Γ : Block k 
   | .line ht hu heq => by
     exact .line (transportTyping T ht hs) (transportTyping T hu hs)
       ⟨(T.guarded hs).entails heq.1, (T.guarded hs).entails heq.2⟩
+  | .appCongr hl hr hfg hab => by
+    have hl' := transportTyping T hl hs
+    have hr' := transportTyping T hr hs
+    rw (config := { transparency := .default }) [Ty.subst_single] at hl' hr' ⊢
+    exact TermEq.appCongr hl' hr' (transportTermEq T hfg hs) (transportTermEq T hab hs)
   | .piBeta hl hr hLam hBody hArg => by
     rw (config := { transparency := .default }) [Ty.subst_single, Tm.subst_single]
     have hArg' := transportTyping T hArg hs
@@ -1359,6 +1373,19 @@ theorem HasType.apply {Γ : Block k n} {A : TypeAt k n domainLevel}
     (hf : HasType Γ f (.pi (.mk A B))) (hΓ : Valid Γ) (ha : HasType Γ a A) :
     HasType Γ (.app (.mk A B) f a) (B.subst (Substitution.single a)) :=
   .app hf.formation hf ha (hf.formation.piPremises.2.subst (.single hΓ ha))
+
+/-- Apply equal functions to equal arguments with the identical annotation.
+The right result starts at B[b]. Single insertion converts it back to B[a]. -/
+theorem TermEq.applyCongr {Γ : Block k n} {A : TypeAt k n domainLevel}
+    {B : TypeAt k (n + 1) bodyLevel} {f g a b : Term k n}
+    (hΓ : Valid Γ) (hfg : TermEq Γ f g (.pi (.mk A B))) (hab : TermEq Γ a b A) :
+    TermEq Γ (.app (.mk A B) f a) (.app (.mk A B) g b) (B.subst (Substitution.single a)) := by
+  have left := hfg.typings.1.apply hΓ hab.typings.1
+  have right := hfg.typings.2.apply hΓ hab.typings.2
+  have piParts := hfg.typings.1.formation.piPremises
+  have same := TypeEq.singleInsertion piParts.1 piParts.2 hab left.formation right.formation
+  have back := TypeEq.symm right.formation left.formation same
+  exact .appCongr left (.convert right back left.formation) hfg hab
 
 private theorem insertShapesProjection (tuple : ShapeTuple k arity) :
     (Substitution.insertShapes (Guard := Tope) (scope := root k n) arity tuple).comp
