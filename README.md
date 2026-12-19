@@ -451,9 +451,47 @@ before substitution, then check the specialized type. A false-guard proof
 on the terminal face fails replay even though reflexivity works there.
 
 `YonedaEvaluation.checked u v` proves the annotated map at the supplied
-levels. No covariance or Segal witness is needed for evaluation. Reading
-the declarations from mRsk source and proving that evaluation is an
-equivalence remain open.
+levels. No covariance or Segal witness is needed for evaluation.
+
+### Check the three mRsk declarations
+
+[Examples 0.1 Y](https://github.com/higher-category-formalization/synthetic-and-analytic-higher-categories/issues/1993#issuecomment-7858163291)
+writes `hom`, `id-hom` and `evid` in that order. The open body is
+`φ a (id-hom A a)`. Use
+[`Yoneda.Source.check`](RzkSource/C1/YonedaCheck.lean) on the original
+UTF-8 bytes of one virtual directed module, `Y.mrsk`, without imports,
+marks, locks or grants. It accepts the three canonical layouts (Unicode,
+ASCII built-ins and mixed) and fresh local renamings in the
+[fragment](RzkSource/C1/YonedaSource.lean). Keep the final LF. A changed
+program can fail this particular comparison even when it is well typed.
+
+```sh
+lake --wfail build RzkSource.C1.YonedaCheck
+lake env lean -j1 -DwarningAsError=true tests/source/c1/YonedaSource.lean
+lake env lean -j1 -DwarningAsError=true tests/source/c1/YonedaProgram.lean
+```
+
+The [reader](RzkSource/C1/YonedaReader.lean) proposes names, byte spans,
+bindings and insertions. The written relation checks the proposal against
+the complete input. `check_sound` links all 29 uses to their C1 positions
+and to nine replayed derivations with a strict height bound of 2.
+`check_result` types the reconstructed ordinary application at the
+reconstructed decoding of `C a`. Use `recheck` when reading cached evidence.
+
+- [hom](RzkSource/C1/YonedaHom.lean) quotes the plain extension over
+  the full interval. The two ordered patches are checked at distinct x, y.
+- [id-hom](RzkSource/C1/YonedaIdentity.lean) decodes the earlier call
+  and checks the constant section. The transformation type uses a, z
+  before substituting a for z. The final argument retains the earlier
+  definition applied to A and a.
+- [evid](RzkSource/C1/YonedaProgram.lean) agrees with the expanded map
+  above by typed equality. At supplied levels u, v the value is at v and
+  the closed declaration is at max(u+1, v+1). Only the zero instance is
+  read here, with value level 0 and closed level 1.
+
+This Lean API leaves the installed driver unchanged. The inverse, both
+laws, the degreewise comparison and the transport of the equivalence
+remain open.
 
 ## Check explicit mark instructions
 
