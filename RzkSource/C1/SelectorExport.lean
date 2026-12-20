@@ -49,11 +49,11 @@ private def moduleText (text : String) (e : Evidence) : String :=
     "  " ++ src ++ "check_sound rfl",
     "theorem " ++ fn ++ ".declared : " ++ ref ++ ".evidence.name.text = " ++ reprStr name ++ " := rfl",
     "",
-    "def " ++ fn ++ ".codes : " ++ sel ++ "Codes := ⟨_root_.Unit, fun _ => _root_.Bool⟩",
-    "def " ++ fn ++ " (x y : _root_.Bool) : _root_.Bool :=",
-    "  " ++ ref ++ ".accepted.checked.denote " ++ ref ++ ".codes () x y",
-    "theorem " ++ eqn ++ " (x y : _root_.Bool) : " ++ ref ++ " x y = " ++ arg ++ " :=",
-    "  " ++ ref ++ ".accepted.checked.denote_eq " ++ ref ++ ".codes () x y",
+    "def " ++ fn ++ ".codes (α : Type) : " ++ sel ++ "Codes := ⟨_root_.Unit, fun _ => α⟩",
+    "def " ++ fn ++ " {α : Type} (x y : α) : α :=",
+    "  " ++ ref ++ ".accepted.checked.denote (" ++ ref ++ ".codes α) () x y",
+    "@[simp] theorem " ++ eqn ++ " {α : Type} (x y : α) : " ++ ref ++ " x y = " ++ arg ++ " :=",
+    "  " ++ ref ++ ".accepted.checked.denote_eq (" ++ ref ++ ".codes α) () x y",
     ""]
 
 /-- The initial kernel-reduced export targets small files. Native checking

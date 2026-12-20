@@ -45,6 +45,26 @@ example (x y : Bool) : Generated.pick x y = x := Generated.pick_eq x y
 LEAN
 fresh "$work/Use.lean"
 
+# The generated selector is generic in the carrier type: both binders are
+# exported for an arbitrary α : Type, and the equation is a simp lemma.
+cp "$out" "$work/Generic.lean"
+cat >>"$work/Generic.lean" <<'LEAN'
+example {α : Type} (x y : α) : Generated.pick x y = x := by simp
+example {α : Type} (x y : α) : Generated.pick x y = x := by rw [Generated.pick_eq]
+#check Generated.pick
+#check Generated.pick_eq
+LEAN
+fresh "$work/Generic.lean"
+cp "$out" "$work/NoSimp.lean"
+cat >>"$work/NoSimp.lean" <<'LEAN'
+attribute [-simp] Generated.pick_eq
+example {α : Type} (x y : α) : Generated.pick x y = x := by simp
+LEAN
+if fresh "$work/NoSimp.lean" >"$work/nosimp.log" 2>&1; then
+  echo "expected the simp proof to fail without the generated attribute" >&2
+  exit 1
+fi
+
 # Same bytes and name, different evidence. Test the manifest and the kernel.
 sed 's/\.left⟩/.right⟩/' "$work/Left.lean" >"$out"
 run 1 'stale or modified' verify-lean
