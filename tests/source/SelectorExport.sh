@@ -64,6 +64,11 @@ if fresh "$work/NoSimp.lean" >"$work/nosimp.log" 2>&1; then
   echo "expected the simp proof to fail without the generated attribute" >&2
   exit 1
 fi
+if ! grep -Eq 'simp.*made no progress' "$work/nosimp.log"; then
+  echo "expected the failure to be simp made-no-progress" >&2
+  cat "$work/nosimp.log" >&2
+  exit 1
+fi
 
 # Same bytes and name, different evidence. Test the manifest and the kernel.
 sed 's/\.left⟩/.right⟩/' "$work/Left.lean" >"$out"

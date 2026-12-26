@@ -88,6 +88,7 @@ import Lean
 #print axioms Generated.pick.accepted
 #print axioms Generated.pick_eq
 #print axioms usePick
+#print axioms usePickGen
 
 open Lean in
 run_cmd do
